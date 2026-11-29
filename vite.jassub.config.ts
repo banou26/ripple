@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { defineConfig } from 'vite-plus'
@@ -38,6 +38,16 @@ export default defineConfig({
         const { size } = statSync(path)
         if (size < floor) throw new Error(`${path} is ${size} bytes, under the ${floor} floor; that is a stub rather than the real artefact`)
       }
+      // Chromium DirectComposition / MPO overlays fed by `desynchronized: true`
+      // on OffscreenCanvas can blank the video plane beneath ASS subtitles.
+      const worker = readFileSync(join(dir, 'worker.js'), 'utf8')
+      if (/desynchronized\s*:\s*(?:!0|true)\b/.test(worker)) {
+        throw new Error('build/jassub/worker.js still enables desynchronized canvas contexts')
+      }
+      const disabledCount = (worker.match(/desynchronized\s*:\s*(?:!1|false)\b/g) ?? []).length
+      if (disabledCount < 3) {
+        throw new Error(`expected at least 3 disabled desynchronized canvas contexts in build/jassub/worker.js, found ${disabledCount}`)
+      }
     },
   }],
   // The worker gets its own output names too: vite names worker chunks from `worker.rollupOptions`
@@ -45,6 +55,14 @@ export default defineConfig({
   // the main output is configured.
   worker: {
     format: 'es',
+    plugins: () => [{
+      name: 'jassub-no-desynchronized',
+      transform (code, id) {
+        if (!/[\\/]jassub[\\/]/.test(id)) return null
+        const next = code.replace(/desynchronized\s*:\s*true\b/g, 'desynchronized: false')
+        return next === code ? null : { code: next, map: null }
+      },
+    }],
     rollupOptions: {
       output: {
         entryFileNames: '[name].js',
