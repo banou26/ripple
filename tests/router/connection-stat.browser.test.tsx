@@ -1,3 +1,4 @@
+import type { Account, AccountInfo } from '../../src/torrent/use-account'
 import type { InboundNow } from '../../src/torrent/inbound'
 import type { Reachability } from '../../src/torrent/client'
 
@@ -49,9 +50,9 @@ const current = (over: Partial<Reachability> = {}): Reachability => ({
  *
  * Omitting it is the older-engine case and has to render, which is why the prop is optional.
  */
-const mount = async (reachable: Reachability | null, inboundNow?: InboundNow, signedOut?: boolean) => {
+const mount = async (reachable: Reachability | null, inboundNow?: InboundNow, account?: Pick<Account, 'ready' | 'info'>) => {
   const { ConnectionStat } = await import('../../src/router/home')
-  return render(<IntlRoot><ConnectionStat reachable={reachable} inboundNow={inboundNow} signedOut={signedOut}/></IntlRoot>)
+  return render(<IntlRoot><ConnectionStat reachable={reachable} inboundNow={inboundNow} account={account}/></IntlRoot>)
 }
 
 const live = (byTransport: Record<string, number>): InboundNow => ({
@@ -208,43 +209,51 @@ describe('the inbound stat of a visitor whose listener needs an account', () => 
       { transport: 'tcp', port: null, up: false, healing: false, attempts: 0, ...authRequired === undefined ? {} : { authRequired } },
     ],
   })
-  const tooltip = (screen: Awaited<ReturnType<typeof mount>>) => screen.container.querySelector('.stat')?.getAttribute('data-tooltip-content')
+  const signedOut = { ready: true, info: null }
+  const tooltip = (element: Element | null | undefined) => element?.getAttribute('data-tooltip-content')
+  const button = (screen: Awaited<ReturnType<typeof mount>>) => screen.container.querySelector('.stat button')
 
-  it('offers to connect an account in place of the port', async () => {
-    const screen = await mount(refused(true), live({}), true)
-    expect(screen.container.querySelector('.stat button')?.textContent).toBe('Connect FKN')
-    expect(tooltip(screen)).toBe('Connect an FKN account so peers can connect to you while seeding.')
+  it('offers to sign in to FKN in place of the port', async () => {
+    const screen = await mount(refused(true), live({}), signedOut)
+    expect(button(screen)?.textContent).toBe('Sign in to FKN')
+    expect(tooltip(screen.container.querySelector('.stat'))).toBe('Connect an FKN account so peers can connect to you while seeding.')
     expect(screen.container.querySelector('.stat')?.textContent).not.toContain('41337')
+  })
+
+  // react-tooltip opens on the anchor's own focus event, which does not bubble up from the button to the cell
+  it('gives the button the tooltip too, so a keyboard reaches it', async () => {
+    const screen = await mount(refused(true), live({}), signedOut)
+    expect(tooltip(button(screen))).toBe('Connect an FKN account so peers can connect to you while seeding.')
   })
 
   it('asks FKN to connect, once, when pressed', async () => {
     fkn.connect.mockClear()
-    const screen = await mount(refused(true), live({}), true)
-    await userEvent.click(screen.getByRole('button', { name: 'Connect FKN' }))
+    const screen = await mount(refused(true), live({}), signedOut)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in to FKN' }))
     expect(fkn.connect).toHaveBeenCalledTimes(1)
   })
 
   it('shows the port once an account is connected', async () => {
-    const screen = await mount(refused(true), live({}), false)
-    expect(screen.container.querySelector('.stat button')).toBeNull()
+    const screen = await mount(refused(true), live({}), { ready: true, info: { name: 'banou', premium: false } as unknown as AccountInfo })
+    expect(button(screen)).toBeNull()
     expect(text(screen)).toBe(':41337')
   })
 
   it('shows the port while the account is not known yet', async () => {
-    const screen = await mount(refused(true), live({}))
-    expect(screen.container.querySelector('.stat button')).toBeNull()
+    const screen = await mount(refused(true), live({}), { ready: false, info: null })
+    expect(button(screen)).toBeNull()
     expect(text(screen)).toBe(':41337')
   })
 
   it('shows the port to an engine that never says a listener needs an account', async () => {
-    const screen = await mount(refused(), live({}), true)
-    expect(screen.container.querySelector('.stat button')).toBeNull()
+    const screen = await mount(refused(), live({}), signedOut)
+    expect(button(screen)).toBeNull()
     expect(text(screen)).toBe(':41337')
   })
 
   it('shows the port when no listener needs an account', async () => {
-    const screen = await mount(refused(false), live({}), true)
-    expect(screen.container.querySelector('.stat button')).toBeNull()
+    const screen = await mount(refused(false), live({}), signedOut)
+    expect(button(screen)).toBeNull()
     expect(text(screen)).toBe(':41337')
   })
 })

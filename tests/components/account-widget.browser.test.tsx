@@ -27,7 +27,6 @@ const account = {
   ready: true,
   logout: vi.fn(async () => {}),
 }
-vi.mock('../../src/torrent/use-account', () => ({ useAccount: () => account }))
 // so a test never creates a cross-origin iframe to fkn.app
 vi.mock('@fkn/lib/react', () => ({ ConnectButton: () => <div data-testid="connect"/> }))
 
@@ -54,7 +53,7 @@ const onToast = vi.fn()
  */
 const mount = () => render(
   <IntlRoot><div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%', boxSizing: 'border-box', paddingRight: 24 }}>
-    <AccountWidget onToast={onToast}/>
+    <AccountWidget onToast={onToast} account={account}/>
   </div></IntlRoot>,
 )
 
@@ -106,7 +105,7 @@ const drawn = () => {
 }
 
 describe('the account tag before it has an account', () => {
-  it('holds Connect FKN\'s room, empty, while the broker has not answered', async () => {
+  it('holds Sign in to FKN\'s room, empty, while the broker has not answered', async () => {
     account.ready = false
     await settled()
     expect(trigger()).toBeNull()
@@ -310,10 +309,10 @@ describe('disconnecting', () => {
     const screen = await mounted()
     await openMenu()
     account.info = null
-    // the widget re-renders from the hook, which the mock drives off the next render
+    // the widget reads the account it is handed, so the change shows on the next render
     screen.rerender(
       <IntlRoot><div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}>
-        <AccountWidget onToast={onToast}/>
+        <AccountWidget onToast={onToast} account={account}/>
       </div></IntlRoot>,
     )
     await expect.poll(menu).toBeNull()
@@ -362,7 +361,7 @@ describe('disconnecting', () => {
     account.info = null
     screen.rerender(
       <IntlRoot><div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%', boxSizing: 'border-box', paddingRight: 24 }}>
-        <AccountWidget onToast={onToast}/>
+        <AccountWidget onToast={onToast} account={account}/>
       </div></IntlRoot>,
     )
     await expect.poll(connect).not.toBeNull()

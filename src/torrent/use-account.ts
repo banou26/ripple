@@ -39,3 +39,5 @@ export const useAccount = () => {
 
   return { info, ready, logout }
 }
+
+export type Account = ReturnType<typeof useAccount>

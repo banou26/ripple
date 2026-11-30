@@ -6,7 +6,7 @@ import { useIntl } from 'react-intl'
 import { ConnectButton } from '@fkn/lib/react'
 
 import { MenuSurface } from './menu'
-import { useAccount } from '../torrent/use-account'
+import type { Account } from '../torrent/use-account'
 import {
   BORDER,
   BORDER_STRONG,
@@ -114,7 +114,7 @@ const triggerStyle = css`
   &[aria-expanded='true'] .chevron { transform: rotate(180deg); }
 
   /* A phone's header is one row, so the name gives way first, to an ellipsis. Cut at 100 px, it keeps the tag narrower
-     than Connect FKN, whose room is held until the broker answers, so the add field never folds when it does. */
+     than Sign in to FKN, whose room is held until the broker answers, so the add field never folds when it does. */
   @media (max-width: 700px) {
     flex: 0 1 auto;
     min-width: 0;
@@ -175,9 +175,10 @@ const rowStyle = css`
   }
 `
 
-export const AccountWidget = ({ onToast }: { onToast: (message: string) => void }) => {
+/** `account` is the page's one `useAccount()`, which the Inbound readout reads too, so the two never disagree. */
+export const AccountWidget = ({ onToast, account }: { onToast: (message: string) => void, account: Account }) => {
   const intl = useIntl()
-  const { info, ready, logout } = useAccount()
+  const { info, ready, logout } = account
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)

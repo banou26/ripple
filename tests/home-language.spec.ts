@@ -32,7 +32,7 @@ const ACCOUNT = { name: 'A person', premium: false }
 
 /**
  * The account tag and its menu read one hook, so a stand-in for it draws them with nobody signed in: `spec:account`
- * holds the account, or 'out' for fkn.app's Connect FKN frame, or nothing for no answer yet. The FKN quota and the
+ * holds the account, or 'out' for fkn.app's Sign in to FKN frame, or nothing for no answer yet. The FKN quota and the
  * library's sync read `spec:quota` and `spec:sync` the same way, the readouts a signed-in person sees.
  */
 const signedIn = (): Plugin => ({
@@ -235,7 +235,7 @@ const SYNCING = { status: 'syncing', reason: null }
 const SYNC_FAILED = { status: 'error', reason: 'write-failed' }
 
 /**
- * Opens the page signed in, as `account` or with the Connect FKN frame for 'out', with these readouts. The offer to
+ * Opens the page signed in, as `account` or with the Sign in to FKN frame for 'out', with these readouts. The offer to
  * switch the VPN off once the quota is used up counts as answered today, so it covers none of them.
  */
 const signIn = async (page: Page, quota: object | null, sync: object | null, account: object | 'out' = ACCOUNT) => {
@@ -292,6 +292,11 @@ const READOUTS = [
   { reachable: { ...PORT, port: 0 }, inboundNow: { total: 0, byTransport: {} } },
   { reachable: { ...PORT, listenFailed: ['tcp 0.0.0.0'] }, inboundNow: { total: 0, byTransport: {} } },
 ]
+// the relay refused the TCP listener to a session with no account, while the UDP socket keeps the port
+const ACCOUNT_NEEDED = {
+  reachable: { ...PORT, inbound: 0, listeners: [{ transport: 'udp', up: true }, { transport: 'tcp', up: false, authRequired: true }] },
+  inboundNow: { total: 0, byTransport: {} },
+}
 
 /** A page, or the frame another site shows ripple in. */
 type Shown = Page | Frame
@@ -1625,8 +1630,8 @@ test.describe('the header', () => {
 
   /*
    * A phone's field folds to its glyph only where the row leaves it under its 240 px floor, which the account's width
-   * decides as much as the window's: at 499 px, a 748 px window at 150 %, a short name leaves it that room and Connect
-   * FKN does not. The row's neighbours stand 8 px apart, 4 under 375 px, and 12 on a wide window. Arabic and Hebrew
+   * decides as much as the window's: at 499 px, a 748 px window at 150 %, a short name leaves it that room and Sign in
+   * to FKN does not. The row's neighbours stand 8 px apart, 4 under 375 px, and 12 on a wide window. Arabic and Hebrew
    * run the row from the right, the logo first there too.
    */
   for (const language of ['en', ...Object.keys(catalogues())]) {
@@ -2376,22 +2381,40 @@ test.describe('right to left', () => {
 test.describe('the stats strip', () => {
   for (const language of ['en', ...Object.keys(catalogues())]) {
     test(`${language}: two rows at most from 320 to 1440 px, signed in with the quota and the sync, and signed out`, async ({ page }) => {
-      test.setTimeout(90_000)
+      test.setTimeout(120_000)
       await opening(page, language)
       await page.goto(origin)
-      for (const [quota, sync, readouts] of [[THROTTLED, SYNCING, 7], [QUOTA_LEFT, SYNC_FAILED, 7], [null, null, 5]] as const) {
+      // the last is a visitor whose listener the relay refused for want of an account, so Inbound offers to sign in
+      for (const [quota, sync, readouts, needed] of [[THROTTLED, SYNCING, 7, false], [QUOTA_LEFT, SYNC_FAILED, 7, false], [null, null, 5, false], [null, null, 5, true]] as const) {
         if (quota) await signIn(page, quota, sync)
+        else if (needed) await signIn(page, null, null, 'out')
         else await signOut(page)
-        await library(page, LIST, TORRENTS)
+        await library(page, LIST, TORRENTS, needed ? ACCOUNT_NEEDED : undefined)
         for (const width of [320, 360, 390, 412, 701, 760, 820, 900, 1000, 1100, 1280, 1440]) {
           await page.setViewportSize({ width, height: 844 })
           await drawn(page)
           const strip = await stripRows(page)
-          const at = `${width} px, ${quota ? `signed in, ${sync.status}` : 'signed out'}`
+          const at = `${width} px, ${quota ? `signed in, ${sync.status}` : needed ? 'signed out, an account needed' : 'signed out'}`
           // Inbound shows from 701 px
           expect(strip.readouts, `${at}: the control, the speeds, the VPN, storage${quota ? ', the quota and the sync' : ''} were read`).toBe(readouts + (width > 700 ? 1 : 0))
           expect(strip.rows, at).toBeLessThanOrEqual(2)
           expect(strip.sideways, at).toBe(0)
+          if (!needed || width <= 700) continue
+          const inbound = page.locator('.stats .stat.inbound')
+          await expect(inbound.locator('button'), `${at}: the control, the offer is drawn`).toBeVisible()
+          expect(await cutOff(page, '.stats .stat.inbound'), at).toEqual([])
+          // the cell keeps the height the port gives it, so its label stays level with its neighbours' in both
+          const offered = await inbound.evaluate(cell => cell.getBoundingClientRect().height)
+          await post(page, { type: 'state', torrents: TORRENTS, ...READOUTS[2] })
+          await expect(inbound.locator('button'), `${at}: the control, the port is back`).toHaveCount(0)
+          expect(await inbound.evaluate(cell => cell.getBoundingClientRect().height), `${at}: Inbound as tall with the offer as with the port`).toBeCloseTo(offered, 1)
+          await post(page, { type: 'state', torrents: TORRENTS, ...ACCOUNT_NEEDED })
+        }
+        if (needed && language !== 'en') {
+          await expect(page.locator('.stats .stat.inbound button')).toBeVisible()
+          const words = await wordsOf(page, '.stats .stat.inbound')
+          expect(words, 'the control: the label, the offer and its hint were read').toHaveLength(3)
+          expect(englishIn(words, english(), catalogues()[language])).toEqual([])
         }
       }
     })

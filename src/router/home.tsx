@@ -21,7 +21,7 @@ import { useTorrents } from '../torrent/use-torrents'
 import { onSettingApplied, recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
 import { useFolder } from '../torrent/use-folder'
 import { useQuota } from '../torrent/use-quota'
-import { useAccount } from '../torrent/use-account'
+import { useAccount, type Account } from '../torrent/use-account'
 import { LOW_STORAGE_BYTES, useStorageUsage } from '../torrent/use-storage-usage'
 import { storageRelief } from '../torrent/storage-relief'
 import { usePersistentStorage } from '../torrent/use-persistent-storage'
@@ -253,12 +253,12 @@ const SyncStat = ({ state }: { state: SyncState }) => {
  * uTP arrives through the DHT's implied port while TCP depends on the announced number being real.
  */
 /** Exported for its own test: a stat that throws takes the whole route with it. */
-export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, signedOut = false }: {
+export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: {
   reachable: Reachability | null
   /** Peers dialled in RIGHT NOW. Defaults to none so an older engine renders the port and no count. */
   inboundNow?: InboundNow
-  /** This site is known to have no FKN account connected; false while that is not known yet. */
-  signedOut?: boolean
+  /** `useAccount()`'s answer: the offer to sign in waits for it to say no account is connected. */
+  account?: Pick<Account, 'ready' | 'info'>
 }) => {
   const intl = useIntl()
   if (!reachable) return null
@@ -281,7 +281,7 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, signedOut =
   const failed = listenFailed.length > 0
   const detail = inboundLabel(inboundNow)
   // the relays refuse a TCP listener without an account, while the UDP socket keeps the port and `portOpen` true
-  const needsAccount = signedOut && listeners.some((l) => l.authRequired)
+  const needsAccount = !!account?.ready && !account.info && listeners.some((l) => l.authRequired)
   // The announced port is fixed for the session and the sockets holding it are not, so a reserved
   // port is not by itself evidence anyone can still reach it. `portOpen` is the live half: after a
   // dropped tunnel the acceptor heals itself, and until it does this readout would otherwise keep
@@ -338,8 +338,9 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, signedOut =
       <label>{intl.formatMessage({ id: 'Inbound', defaultMessage: 'Inbound' })}</label>
       {/* the port stays visible once peers arrive: it is what a user checks against a router or a
           firewall, and hiding it exactly when the feature starts working is the wrong trade */}
+      {/* in the value's line box, so the cell keeps the height of its neighbours and its label stays level with theirs */}
       {needsAccount
-        ? <button type="button" onClick={() => void connect()}>{intl.formatMessage({ id: 'Connect FKN', defaultMessage: 'Connect FKN' })}</button>
+        ? <strong><button type="button" {...hint(title)} onClick={() => void connect()}>{intl.formatMessage({ id: 'Sign in to FKN', defaultMessage: 'Sign in to FKN' })}</button></strong>
         : <strong className={inbound > 0 && portOpen ? 'ok' : undefined}>{label}</strong>}
     </div>
   )
@@ -903,7 +904,6 @@ export const style = css`
       }
 
       &.inbound button {
-        align-self: flex-start;
         padding: 0;
         border: none;
         background: none;
@@ -1894,7 +1894,7 @@ export const style = css`
     }
   }
 
-  /* a phone: one row, of which fkn.app's 140 px Connect FKN frame takes nearly half at 320 px */
+  /* a phone: one row, of which fkn.app's 140 px Sign in to FKN frame takes nearly half at 320 px */
   @media (max-width: ${PHONE_MAX}px) {
     header {
       --gap: 8px;
@@ -1914,7 +1914,7 @@ export const style = css`
         min-width: 100px;
       }
 
-      /* 38 px tall, as Connect FKN and the account are, so the row keeps its height while they give way to it */
+      /* 38 px tall, as Sign in to FKN and the account are, so the row keeps its height while they give way to it */
       .field {
         padding-block: 3px;
 
@@ -4574,7 +4574,7 @@ const Home = () => {
           </button>
         )}
         <Link className="tool settings" to={getRoutePath(Route.SETTINGS)} aria-label={settingsLabel} {...hint(settingsLabel)}><Gear/></Link>
-        <AccountWidget onToast={showToast}/>
+        <AccountWidget onToast={showToast} account={account}/>
       </header>
 
       {embedOpen && (
@@ -4684,7 +4684,7 @@ const Home = () => {
               {torrents.length > 0 && (
                 <>
                   {/* with the VPN off nothing passes through the relay, so nobody can dial in through it, and the DHT is off */}
-                  {transport !== 'direct' && <ConnectionStat reachable={reachable} inboundNow={inboundNow} signedOut={account.ready && !account.info}/>}
+                  {transport !== 'direct' && <ConnectionStat reachable={reachable} inboundNow={inboundNow} account={account}/>}
                   {transport !== 'direct' && dhtNodes !== null && <DhtStat nodes={dhtNodes}/>}
                   {storage && <StorageStat storage={storage} low={lowStorage}/>}
                   {quota && <QuotaStat quota={quota}/>}
