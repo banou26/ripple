@@ -1,6 +1,6 @@
 {
   "name": "@banou/ripple",
-  "version": "0.0.114",
+  "version": "0.0.115",
   "description": "Download and stream torrents in your browser",
   "license": "MIT",
   "type": "module",
