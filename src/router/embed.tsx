@@ -52,78 +52,81 @@ const playerStyle = css`
      be the page grey rather than the black it used to be: nothing here is normally on screen, and
      no colour is allowed to live outside the palette. */
   background: ${PAGE_BG};
+`
+
+/**
+ * The whole top row, drawn by this app rather than by the player.
+ *
+ * The player will render a `title` of its own across the full width, and on a phone that is the
+ * problem: the filename ellipsizes against the WHOLE width and then runs underneath the readout
+ * painted on top of it, because the two sit in separate layers and neither can see the other. One
+ * flex row is the only arrangement where the filename can give way to the numbers, so this app owns
+ * both and passes the player no title at all.
+ *
+ * An overlay item is handed a layer covering the whole picture, so this is ordinary positioning
+ * against the video, sized against the player's own unit rather than `rem`, which is root relative
+ * and belongs to whatever page is embedding this.
+ *
+ * On the row itself rather than on the box around the player: a Document Picture-in-Picture window takes
+ * the player out of that box, where a rule written against the box no longer reaches it.
+ */
+const overlayStyle = css`
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  /* longhands per breakpoint: a shorthand inside a media query is hoisted after the rule above it
+     and would silently drop the safe-area inset, which clears a notch in fullscreen */
+  padding-top: calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
+  /* deeper than the top, and it is not spacing: it is the room the gradient below needs to reach
+     transparent. The row's content is centred between the two, so this also keeps the text up in
+     the dark end of the fade where it is protected. */
+  padding-bottom: calc(3.6 * var(--mp-unit));
+  padding-left: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
+  padding-right: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
+  @media (min-width: 768px) {
+    padding-top: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(6 * var(--mp-unit));
+    padding-left: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
+    padding-right: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
+  }
+
+  display: flex;
+  align-items: center;
+  /* the one spacing of this row and of the readouts in it, tighter on a phone: with 12px gaps a
+     360px row holding both links and four readouts cut an ordinary "10.4 MB/s", and a 480px one,
+     where the upload speed joins them, cut Turkish's "10,4 MB/sn" in DejaVu Sans (2026-11-03) */
+  --ripple-gap: calc(0.8 * var(--mp-unit));
+  @media (min-width: 560px) {
+    --ripple-gap: calc(1.2 * var(--mp-unit));
+  }
+  gap: var(--ripple-gap);
+
+  font-weight: 400;
+  font-size: calc(1.2 * var(--mp-unit));
+  line-height: calc(1.7 * var(--mp-unit));
+  @media (min-width: 960px) {
+    font-size: calc(1.4 * var(--mp-unit));
+    line-height: calc(2 * var(--mp-unit));
+  }
+  text-shadow: 0 0 4px ${VIDEO_TEXT_SHADOW};
+  color: ${TEXT};
+  white-space: nowrap;
 
   /**
-   * The whole top row, drawn by this app rather than by the player.
+   * The wash under this row, and the only one there is.
    *
-   * The player will render a \`title\` of its own across the full width, and on a phone that is the
-   * problem: the filename ellipsizes against the WHOLE width and then runs underneath the readout
-   * painted on top of it, because the two sit in separate layers and neither can see the other. One
-   * flex row is the only arrangement where the filename can give way to the numbers, so this app owns
-   * both and passes the player no title at all.
+   * The player draws a scrim of its own at the top, but it hangs off the \`title\` element, and
+   * this app deliberately passes no title (see the note on the MediaPlayer below), so it never
+   * mounts. That leaves this band plus the per-glyph shadow above as the entire reason the
+   * filename, the peer count and an engine failure stay readable over arbitrary footage.
    *
-   * An overlay item is handed a layer covering the whole picture, so this is ordinary positioning
-   * against the video, sized against the player's own unit rather than \`rem\`, which is root relative
-   * and belongs to whatever page is embedding this.
+   * The token is a gradient, and it is the player's own, mirrored from the control bar at the
+   * other end of the picture. It was a flat fill until somebody had to watch something behind it:
+   * a flat band ends on a hard edge, and an edge across a picture reads as a border on the frame,
+   * so the eye goes to the line instead of to the video. The two ends of the picture now fade the
+   * same way.
    */
-  .ripple-overlay-content {
-    position: absolute;
-    top: 0;
-    inset-inline: 0;
-    /* longhands per breakpoint: a shorthand inside a media query is hoisted after the rule above it
-       and would silently drop the safe-area inset, which clears a notch in fullscreen */
-    padding-top: calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
-    /* deeper than the top, and it is not spacing: it is the room the gradient below needs to reach
-       transparent. The row's content is centred between the two, so this also keeps the text up in
-       the dark end of the fade where it is protected. */
-    padding-bottom: calc(3.6 * var(--mp-unit));
-    padding-left: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
-    padding-right: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
-    @media (min-width: 768px) {
-      padding-top: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
-      padding-bottom: calc(6 * var(--mp-unit));
-      padding-left: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
-      padding-right: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
-    }
-
-    display: flex;
-    align-items: center;
-    /* the one spacing of this row and of the readouts in it, tighter on a phone: with 12px gaps a
-       360px row holding both links and four readouts cut an ordinary "10.4 MB/s", and a 480px one,
-       where the upload speed joins them, cut Turkish's "10,4 MB/sn" in DejaVu Sans (2026-11-03) */
-    --ripple-gap: calc(0.8 * var(--mp-unit));
-    @media (min-width: 560px) {
-      --ripple-gap: calc(1.2 * var(--mp-unit));
-    }
-    gap: var(--ripple-gap);
-
-    font-weight: 400;
-    font-size: calc(1.2 * var(--mp-unit));
-    line-height: calc(1.7 * var(--mp-unit));
-    @media (min-width: 960px) {
-      font-size: calc(1.4 * var(--mp-unit));
-      line-height: calc(2 * var(--mp-unit));
-    }
-    text-shadow: 0 0 4px ${VIDEO_TEXT_SHADOW};
-    color: ${TEXT};
-    white-space: nowrap;
-
-    /**
-     * The wash under this row, and the only one there is.
-     *
-     * The player draws a scrim of its own at the top, but it hangs off the \`title\` element, and
-     * this app deliberately passes no title (see the note on the MediaPlayer below), so it never
-     * mounts. That leaves this band plus the per-glyph shadow above as the entire reason the
-     * filename, the peer count and an engine failure stay readable over arbitrary footage.
-     *
-     * The token is a gradient, and it is the player's own, mirrored from the control bar at the
-     * other end of the picture. It was a flat fill until somebody had to watch something behind it:
-     * a flat band ends on a hard edge, and an edge across a picture reads as a border on the frame,
-     * so the eye goes to the line instead of to the video. The two ends of the picture now fade the
-     * same way.
-     */
-    background: ${VIDEO_SCRIM};
-  }
+  background: ${VIDEO_SCRIM};
 
   /* The one thing here that may be cut: a release filename is long and its tail is the least of it,
      where a peer count that loses a digit is simply wrong. So this yields the width and nothing else
@@ -726,7 +729,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   // the player stays left to right, as time runs in every language, and what ripple draws in it follows the page
   const dir = isRightToLeft(intl.locale) ? 'rtl' : 'ltr'
   const overlay = (
-    <div className="ripple-overlay-content" dir={dir}>
+    <div css={overlayStyle} className="ripple-overlay-content" dir={dir}>
       {/* always rendered, empty or not: it is what takes the width the rest of the row leaves */}
       <div className="file-name" dir="auto">{fileName}</div>
       {/* The way back to the whole torrent, and to its files. At the head of the row, and drawn as

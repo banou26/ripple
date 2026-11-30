@@ -1356,6 +1356,38 @@ describe('the time a plugin reads on /watch', () => {
   })
 })
 
+describe('the top row on /watch, in a picture in picture window', () => {
+  beforeEach(() => { state.current = torrent() })
+
+  // the window copies the page's stylesheets and the player root's classes, and nothing of the box around the player
+  it('keeps its layout while the player is out of its box', async () => {
+    const screen = await mount(DESKTOP, WITH_LINKS)
+    await expect.poll(() => screen.container.querySelector('.ripple-overlay-content .file-name')).not.toBeNull()
+    const row = screen.container.querySelector<HTMLElement>('.ripple-overlay-content')!
+    const laidOut = () => {
+      const style = getComputedStyle(row)
+      const name = getComputedStyle(row.querySelector('.file-name')!)
+      const report = getComputedStyle(row.querySelector('.torrent-report')!)
+      return [style.position, style.display, name.textOverflow, report.display]
+    }
+    expect(laidOut()).toEqual(['absolute', 'flex', 'ellipsis', 'flex'])
+
+    const stage = row.closest<HTMLElement>('.media-player-stage')!
+    const home = stage.parentElement!
+    const className = stage.className
+    stage.className = `${home.className} ${className}`
+    const away = document.body.appendChild(document.createElement('div'))
+    away.append(stage)
+    expect(screen.container.contains(row)).toBe(false)
+    expect(laidOut()).toEqual(['absolute', 'flex', 'ellipsis', 'flex'])
+
+    stage.className = className
+    home.prepend(stage)
+    away.remove()
+    await screen.unmount()
+  })
+})
+
 /** The top row's words in each state, by name: what it shows and names, then each readout's chip, hovered, by its id. */
 const everyState = async () => {
   const { wordsIn } = await import('../i18n/words-in')
