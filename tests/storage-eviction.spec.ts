@@ -18,6 +18,12 @@
 // Every test below that needs pressure MEASURES that through `squeezeTo` and skips with the reason,
 // rather than failing. Four of them were `test.fixme` for months over exactly this. See
 // storage-budget.ts, and scripts/probe-headroom.mjs for the measurement.
+//
+// That float is Chromium's StaticStorageQuota: estimate() reports usage plus a fixed headroom (10 GiB,
+// or 3 GiB on CI, where Playwright's off-the-record context sizes the pool from the runner's 16 GiB of
+// RAM) while writes are still refused at the real quota, about 1 GB there. Chromium 145 (Playwright
+// 1.58) had it off and 149 (Playwright 1.61, since 0.0.111) has it on, so every squeeze stalled with
+// the headroom unmoved. This spec turns it off, which puts the real quota back in estimate().
 
 import type { Page } from '@playwright/test'
 
@@ -44,7 +50,21 @@ const BUNNY_VIDEO = 1
 const embedUrl = (magnet: string, fileIndex = SINTEL_VIDEO) =>
   `/watch?magnet=${Buffer.from(magnet).toString('base64')}&fileIndex=${fileIndex}`
 
-test.use({ headless: false })
+test.use({
+  headless: false,
+  // Chromium keeps only the last --disable-features, so a bare one turns back on everything Playwright's
+  // own list turns off (measured: storage partitioning came back). Playwright exports no such list, so
+  // a throwaway launch reads it back and the feature joins it.
+  launchOptions: [async ({ browserName, playwright, launchOptions }, use) => {
+    if (browserName !== 'chromium') return use(launchOptions)
+    const args = launchOptions.args ?? []
+    const probe = await playwright.chromium.launch({ ...launchOptions, args: [...args, '--enable-automation'] })
+    const { arguments: argv } = await (await probe.newBrowserCDPSession()).send('Browser.getBrowserCommandLine')
+    await probe.close()
+    const disabled = argv.find((arg) => arg.startsWith('--disable-features=')) ?? '--disable-features='
+    await use({ ...launchOptions, args: [...args, `${disabled},StaticStorageQuota`] })
+  }, { scope: 'worker' }],
+})
 
 const estimate = (page: Page) =>
   page.evaluate(async () => {
@@ -310,7 +330,8 @@ test.describe('orphan sweep', () => {
  *
  * So the engine was right the whole time and the rig could not ask it the question. Each test now
  * MEASURES that, through `squeezeTo`, and skips with the measured reason rather than failing. Where
- * the origin does squeeze - Firefox, or a runner short of disk - they run and assert for real.
+ * the origin does squeeze - Firefox, or Chromium with StaticStorageQuota off as above - they run
+ * and assert for real.
  *
  * The negative ones skip too, and that is the point rather than a concession. "The watched torrent
  * was not evicted" is true for free on an origin that was never under pressure, so the one test here
