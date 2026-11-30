@@ -61,7 +61,7 @@ test.use({
     const probe = await playwright.chromium.launch({ ...launchOptions, args: [...args, '--enable-automation'] })
     const { arguments: argv } = await (await probe.newBrowserCDPSession()).send('Browser.getBrowserCommandLine')
     await probe.close()
-    const disabled = argv.find((arg) => arg.startsWith('--disable-features=')) ?? '--disable-features='
+    const disabled = argv.findLast((arg) => arg.startsWith('--disable-features=')) ?? '--disable-features='
     await use({ ...launchOptions, args: [...args, `${disabled},StaticStorageQuota`] })
   }, { scope: 'worker' }],
 })
