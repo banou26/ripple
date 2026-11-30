@@ -4,11 +4,11 @@ import { account } from '@fkn/lib'
 
 export type AccountInfo = Awaited<ReturnType<typeof account.info>>
 
-// info() awaits the broker iframe, which has no built-in timeout, so resolve to null if it stalls
-const readAccount = (): Promise<AccountInfo> =>
+// info() has no deadline, so a stalled broker resolves undefined: not observed, never signed out
+const readAccount = (): Promise<AccountInfo | undefined> =>
   Promise.race([
     account.info(),
-    new Promise<AccountInfo>((resolve) => setTimeout(() => resolve(null), 4_000)),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 4_000)),
   ])
 
 export const useAccount = () => {
@@ -16,7 +16,7 @@ export const useAccount = () => {
   const [ready, setReady] = useState(false)
 
   const refresh = useCallback(
-    () => readAccount().then((next) => { setInfo(next); setReady(true) }).catch(() => setReady(true)),
+    () => readAccount().then((next) => { if (next !== undefined) setInfo(next); setReady(true) }).catch(() => setReady(true)),
     [],
   )
 
