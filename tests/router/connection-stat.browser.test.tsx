@@ -1,10 +1,14 @@
 import type { InboundNow } from '../../src/torrent/inbound'
 import type { Reachability } from '../../src/torrent/client'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { userEvent } from '@vitest/browser/context'
 
 import { IntlRoot } from '../../src/i18n'
+
+const fkn = vi.hoisted(() => ({ connect: vi.fn(async () => false) }))
+vi.mock('@fkn/lib', async (importOriginal) => ({ ...(await importOriginal<typeof import('@fkn/lib')>()), connect: fkn.connect }))
 
 /**
  * The inbound stat, and specifically its tolerance of an engine older than itself.
@@ -45,9 +49,9 @@ const current = (over: Partial<Reachability> = {}): Reachability => ({
  *
  * Omitting it is the older-engine case and has to render, which is why the prop is optional.
  */
-const mount = async (reachable: Reachability | null, inboundNow?: InboundNow) => {
+const mount = async (reachable: Reachability | null, inboundNow?: InboundNow, signedOut?: boolean) => {
   const { ConnectionStat } = await import('../../src/router/home')
-  return render(<IntlRoot><ConnectionStat reachable={reachable} inboundNow={inboundNow}/></IntlRoot>)
+  return render(<IntlRoot><ConnectionStat reachable={reachable} inboundNow={inboundNow} signedOut={signedOut}/></IntlRoot>)
 }
 
 const live = (byTransport: Record<string, number>): InboundNow => ({
@@ -190,6 +194,58 @@ describe('the inbound stat', () => {
       const screen = await mount(current({ port: null, portOpen: false, listeners: [] }))
       expect(text(screen)).toBe('Unreachable')
     })
+  })
+})
+
+/**
+ * The relays refuse a TCP listener to a session with no FKN account, and the engine parks it with `authRequired`. The
+ * UDP socket still holds the port, so `portOpen` stays true and the port alone would read as reachable.
+ */
+describe('the inbound stat of a visitor whose listener needs an account', () => {
+  const refused = (authRequired?: boolean) => current({
+    listeners: [
+      { transport: 'udp', port: 41337, up: true, healing: false, attempts: 0 },
+      { transport: 'tcp', port: null, up: false, healing: false, attempts: 0, ...authRequired === undefined ? {} : { authRequired } },
+    ],
+  })
+  const tooltip = (screen: Awaited<ReturnType<typeof mount>>) => screen.container.querySelector('.stat')?.getAttribute('data-tooltip-content')
+
+  it('offers to connect an account in place of the port', async () => {
+    const screen = await mount(refused(true), live({}), true)
+    expect(screen.container.querySelector('.stat button')?.textContent).toBe('Connect FKN')
+    expect(tooltip(screen)).toBe('Connect an FKN account so peers can connect to you while seeding.')
+    expect(screen.container.querySelector('.stat')?.textContent).not.toContain('41337')
+  })
+
+  it('asks FKN to connect, once, when pressed', async () => {
+    fkn.connect.mockClear()
+    const screen = await mount(refused(true), live({}), true)
+    await userEvent.click(screen.getByRole('button', { name: 'Connect FKN' }))
+    expect(fkn.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the port once an account is connected', async () => {
+    const screen = await mount(refused(true), live({}), false)
+    expect(screen.container.querySelector('.stat button')).toBeNull()
+    expect(text(screen)).toBe(':41337')
+  })
+
+  it('shows the port while the account is not known yet', async () => {
+    const screen = await mount(refused(true), live({}))
+    expect(screen.container.querySelector('.stat button')).toBeNull()
+    expect(text(screen)).toBe(':41337')
+  })
+
+  it('shows the port to an engine that never says a listener needs an account', async () => {
+    const screen = await mount(refused(), live({}), true)
+    expect(screen.container.querySelector('.stat button')).toBeNull()
+    expect(text(screen)).toBe(':41337')
+  })
+
+  it('shows the port when no listener needs an account', async () => {
+    const screen = await mount(refused(false), live({}), true)
+    expect(screen.container.querySelector('.stat button')).toBeNull()
+    expect(text(screen)).toBe(':41337')
   })
 })
 

@@ -67,6 +67,8 @@
   "Completed on": "Selesai pada",
   "Completed#filter": "Selesai",
   "Confirm the prompt to route magnet links to Ripple.": "Sahkan gesaan supaya pautan magnet dibuka dalam Ripple.",
+  "Connect FKN": "Sambungkan FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "Sambungkan akaun FKN supaya rakan boleh bersambung kepada anda semasa menyemai.",
   "Connect an account to sync your library.": "Sambungkan akaun untuk menyegerakkan pustaka anda.",
   "Connected peers: {count}": "Rakan disambungkan: {count}",
   "Connecting": "Menyambung",

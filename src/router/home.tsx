@@ -1,6 +1,7 @@
 import type { Torrent } from '../torrent/types'
 
 import { css } from '@emotion/react'
+import { connect } from '@fkn/lib'
 import { PoweredByFkn } from '@fkn/lib/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -20,6 +21,7 @@ import { useTorrents } from '../torrent/use-torrents'
 import { onSettingApplied, recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
 import { useFolder } from '../torrent/use-folder'
 import { useQuota } from '../torrent/use-quota'
+import { useAccount } from '../torrent/use-account'
 import { LOW_STORAGE_BYTES, useStorageUsage } from '../torrent/use-storage-usage'
 import { storageRelief } from '../torrent/storage-relief'
 import { usePersistentStorage } from '../torrent/use-persistent-storage'
@@ -251,10 +253,12 @@ const SyncStat = ({ state }: { state: SyncState }) => {
  * uTP arrives through the DHT's implied port while TCP depends on the announced number being real.
  */
 /** Exported for its own test: a stat that throws takes the whole route with it. */
-export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND }: {
+export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, signedOut = false }: {
   reachable: Reachability | null
   /** Peers dialled in RIGHT NOW. Defaults to none so an older engine renders the port and no count. */
   inboundNow?: InboundNow
+  /** This site is known to have no FKN account connected; false while that is not known yet. */
+  signedOut?: boolean
 }) => {
   const intl = useIntl()
   if (!reachable) return null
@@ -276,6 +280,8 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND }: {
   const portOpen = reachable.portOpen ?? true
   const failed = listenFailed.length > 0
   const detail = inboundLabel(inboundNow)
+  // the relays refuse a TCP listener without an account, while the UDP socket keeps the port and `portOpen` true
+  const needsAccount = signedOut && listeners.some((l) => l.authRequired)
   // The announced port is fixed for the session and the sockets holding it are not, so a reserved
   // port is not by itself evidence anyone can still reach it. `portOpen` is the live half: after a
   // dropped tunnel the acceptor heals itself, and until it does this readout would otherwise keep
@@ -319,7 +325,8 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND }: {
     ? intl.formatMessage({ id: '{sentence} {count} accepted this session.', defaultMessage: '{sentence} {count} accepted this session.' }, { sentence, count: inbound })
     : sentence
   const title =
-    failed ? listenFailed.join('\n')
+    needsAccount ? intl.formatMessage({ id: 'Connect an FKN account so peers can connect to you while seeding.', defaultMessage: 'Connect an FKN account so peers can connect to you while seeding.' })
+    : failed ? listenFailed.join('\n')
     : healing ? intl.formatMessage({ id: 'Connection dropped. Reconnecting.', defaultMessage: 'Connection dropped. Reconnecting.' })
     : port && !portOpen ? intl.formatMessage({ id: 'Port {port} is closed. Reload to get a new one.', defaultMessage: 'Port {port} is closed. Reload to get a new one.' }, { port })
     : !port ? undefined
@@ -331,7 +338,9 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND }: {
       <label>{intl.formatMessage({ id: 'Inbound', defaultMessage: 'Inbound' })}</label>
       {/* the port stays visible once peers arrive: it is what a user checks against a router or a
           firewall, and hiding it exactly when the feature starts working is the wrong trade */}
-      <strong className={inbound > 0 && portOpen ? 'ok' : undefined}>{label}</strong>
+      {needsAccount
+        ? <button type="button" onClick={() => void connect()}>{intl.formatMessage({ id: 'Connect FKN', defaultMessage: 'Connect FKN' })}</button>
+        : <strong className={inbound > 0 && portOpen ? 'ok' : undefined}>{label}</strong>}
     </div>
   )
 }
@@ -880,7 +889,7 @@ export const style = css`
          the accent gone the underline is the only thing left saying it is a link. That frees colour
          to do the hover instead: it rests a tier down and climbs to the top one under the cursor,
          which is the whole feedback this link gets. */
-      &.quota a {
+      &.quota a, &.inbound button {
         font-size: 0.62rem;
         font-weight: 700;
         text-transform: uppercase;
@@ -889,8 +898,19 @@ export const style = css`
         text-decoration: underline;
       }
 
-      &.quota a:hover {
+      &.quota a:hover, &.inbound button:hover {
         color: ${TEXT};
+      }
+
+      &.inbound button {
+        align-self: flex-start;
+        padding: 0;
+        border: none;
+        background: none;
+        font-family: inherit;
+        cursor: pointer;
+
+        &:focus-visible { outline: 2px solid ${FOCUS_RING}; outline-offset: 2px; }
       }
 
       &.sync strong.ok {
@@ -4309,6 +4329,7 @@ const Home = () => {
   const hasLive = torrents.some((t) => t.state !== 'missing')
   const quota = useQuota(hasLive)
   const syncState = useCloudBackup()
+  const account = useAccount()
   const retrying = torrents.filter((t) => t.state === 'retrying').length
   /**
    * The persistent-storage ask, and the reason its key is folded into the reading below.
@@ -4663,7 +4684,7 @@ const Home = () => {
               {torrents.length > 0 && (
                 <>
                   {/* with the VPN off nothing passes through the relay, so nobody can dial in through it, and the DHT is off */}
-                  {transport !== 'direct' && <ConnectionStat reachable={reachable} inboundNow={inboundNow}/>}
+                  {transport !== 'direct' && <ConnectionStat reachable={reachable} inboundNow={inboundNow} signedOut={account.ready && !account.info}/>}
                   {transport !== 'direct' && dhtNodes !== null && <DhtStat nodes={dhtNodes}/>}
                   {storage && <StorageStat storage={storage} low={lowStorage}/>}
                   {quota && <QuotaStat quota={quota}/>}

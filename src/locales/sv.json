@@ -67,6 +67,8 @@
   "Completed on": "Slutförd",
   "Completed#filter": "Klara",
   "Confirm the prompt to route magnet links to Ripple.": "Bekräfta frågan för att öppna magnetlänkar i Ripple.",
+  "Connect FKN": "Anslut FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "Anslut ett FKN-konto så att jämlikar kan ansluta till dig medan du distribuerar.",
   "Connect an account to sync your library.": "Anslut ett konto för att synkronisera ditt bibliotek.",
   "Connected peers: {count}": "Anslutna jämlikar: {count}",
   "Connecting": "Ansluter",

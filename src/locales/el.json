@@ -67,6 +67,8 @@
   "Completed on": "Ολοκληρώθηκε στις",
   "Completed#filter": "Ολοκληρωμένα",
   "Confirm the prompt to route magnet links to Ripple.": "Επιβεβαιώστε το αίτημα ώστε οι σύνδεσμοι magnet να ανοίγουν στο Ripple.",
+  "Connect FKN": "Σύνδεση FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "Συνδέστε έναν λογαριασμό FKN για να μπορούν οι peers να συνδέονται μαζί σας κατά τον διαμοιρασμό.",
   "Connect an account to sync your library.": "Συνδέστε έναν λογαριασμό για να συγχρονίζεται η βιβλιοθήκη σας.",
   "Connected peers: {count}": "Συνδεδεμένοι peers: {count}",
   "Connecting": "Σύνδεση",

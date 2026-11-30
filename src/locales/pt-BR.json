@@ -67,6 +67,8 @@
   "Completed on": "Concluído em",
   "Completed#filter": "Concluídos",
   "Confirm the prompt to route magnet links to Ripple.": "Confirme o aviso para abrir links magnéticos com o Ripple.",
+  "Connect FKN": "Conectar FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "Conecte uma conta FKN para que pares possam se conectar a você enquanto semeia.",
   "Connect an account to sync your library.": "Conecte uma conta para sincronizar sua biblioteca.",
   "Connected peers: {count}": "Pares conectados: {count}",
   "Connecting": "Conectando",

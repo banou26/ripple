@@ -67,6 +67,8 @@
   "Completed on": "Tamamlanma tarihi",
   "Completed#filter": "Tamamlananlar",
   "Confirm the prompt to route magnet links to Ripple.": "Magnet bağlantılarını Ripple ile açmak için istemi onaylayın.",
+  "Connect FKN": "FKN hesabı bağlayın",
+  "Connect an FKN account so peers can connect to you while seeding.": "Gönderirken kişilerin size bağlanabilmesi için bir FKN hesabı bağlayın.",
   "Connect an account to sync your library.": "Kütüphanenizi eşitlemek için bir hesap bağlayın.",
   "Connected peers: {count}": "Bağlı kişiler: {count}",
   "Connecting": "Bağlanıyor",

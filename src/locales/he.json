@@ -67,6 +67,8 @@
   "Completed on": "הושלם בתאריך",
   "Completed#filter": "הושלמו",
   "Confirm the prompt to route magnet links to Ripple.": "אשרו את הבקשה כדי לפתוח קישורי מגנט ב-Ripple.",
+  "Connect FKN": "קישור FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "קשרו חשבון FKN כדי שעמיתים יוכלו להתחבר אליכם בזמן הזריעה.",
   "Connect an account to sync your library.": "קשרו חשבון כדי לסנכרן את הספרייה שלכם.",
   "Connected peers: {count}": "עמיתים מחוברים: {count}",
   "Connecting": "מתחבר",

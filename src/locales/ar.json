@@ -67,6 +67,8 @@
   "Completed on": "تاريخ الاكتمال",
   "Completed#filter": "المكتملة",
   "Confirm the prompt to route magnet links to Ripple.": "وافق على الطلب لفتح الروابط المغناطيسية في Ripple.",
+  "Connect FKN": "ربط FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "اربط حساب FKN ليتمكن القرناء من الاتصال بك أثناء البذر.",
   "Connect an account to sync your library.": "اربط حسابًا لمزامنة مكتبتك.",
   "Connected peers: {count}": "القرناء المتصلون: {count}",
   "Connecting": "جارٍ الاتصال",

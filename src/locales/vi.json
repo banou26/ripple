@@ -67,6 +67,8 @@
   "Completed on": "Hoàn tất lúc",
   "Completed#filter": "Hoàn tất",
   "Confirm the prompt to route magnet links to Ripple.": "Xác nhận lời nhắc để mở liên kết magnet bằng Ripple.",
+  "Connect FKN": "Kết nối FKN",
+  "Connect an FKN account so peers can connect to you while seeding.": "Kết nối tài khoản FKN để các máy ngang hàng có thể kết nối với bạn khi đang chia sẻ.",
   "Connect an account to sync your library.": "Kết nối tài khoản để đồng bộ thư viện của bạn.",
   "Connected peers: {count}": "Máy ngang hàng đã kết nối: {count}",
   "Connecting": "Đang kết nối",

@@ -67,6 +67,8 @@
   "Completed on": "Voltooid op",
   "Completed#filter": "Voltooid",
   "Confirm the prompt to route magnet links to Ripple.": "Bevestig de vraag om magneetkoppelingen naar Ripple te sturen.",
+  "Connect FKN": "FKN koppelen",
+  "Connect an FKN account so peers can connect to you while seeding.": "Koppel een FKN-account zodat peers verbinding met je kunnen maken tijdens het seeden.",
   "Connect an account to sync your library.": "Koppel een account om je bibliotheek te synchroniseren.",
   "Connected peers: {count}": "Verbonden peers: {count}",
   "Connecting": "Verbinden",

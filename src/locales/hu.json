@@ -67,6 +67,8 @@
   "Completed on": "Befejezve",
   "Completed#filter": "Befejezett",
   "Confirm the prompt to route magnet links to Ripple.": "Erősítsd meg a kérdést, hogy a magnetlinkek a Ripple-ben nyíljanak meg.",
+  "Connect FKN": "FKN összekapcsolása",
+  "Connect an FKN account so peers can connect to you while seeding.": "Kapcsolj össze egy FKN-fiókot, hogy seedelés közben a peerek csatlakozhassanak hozzád.",
   "Connect an account to sync your library.": "Kapcsolj össze egy fiókot a könyvtárad szinkronizálásához.",
   "Connected peers: {count}": "Csatlakozott peerek: {count}",
   "Connecting": "Csatlakozás",
