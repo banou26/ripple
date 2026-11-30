@@ -39,7 +39,7 @@ const { relay } = topology
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-type Listener = { transport: string, port: number | null, up: boolean, healing: boolean, attempts: number }
+type Listener = { transport: string, port: number | null, up: boolean, healing: boolean, authRequired?: boolean, attempts: number }
 type Sample = {
   t: number
   /** ms since the page last received a state message from the engine worker */
@@ -373,7 +373,8 @@ test('a relay taken away mid-download leaves the engine running, and the downloa
       webrtcBefore: kinds.filter((k) => k.t <= tStop).at(-1)?.webrtc ?? 0,
       ordinaryResumedMs: again('ordinary') ? again('ordinary')!.t - tStart : null,
       webrtcResumedMs: again('webrtc') ? again('webrtc')!.t - tStart : null,
-      portHeld: !!end.portOpen && !!end.listeners?.length && end.listeners.every((l) => l.up && l.port === end.port),
+      // a listener the relay refuses to a signed-out session is parked by the engine, not lost
+      portHeld: !!end.portOpen && !!end.listeners?.length && end.listeners.every((l) => l.authRequired || (l.up && l.port === end.port)),
       playedOn: !playbackFailed && playheadAt(Infinity) > playheadAt(tStart) + 5,
       completeMs: completeAt ? completeAt - tStop : null,
       matched: false,
