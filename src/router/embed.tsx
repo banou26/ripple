@@ -508,11 +508,13 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     tellPicked(picked)
   }
   // The player keeps no volume of its own: it writes it onto its <video> and reads it back from there, and in
-  // local mode that element is rendered on the first commit, so it is already here.
+  // local mode that element is rendered on the first commit, so it is already here. Kept rather than looked up
+  // again: a Document Picture-in-Picture window takes the same node out of the box.
   const box = useRef<HTMLDivElement>(null)
+  const video = useRef<HTMLVideoElement | null>(null)
   useEffect(() => {
-    const video = box.current?.querySelector('video')
-    return video ? keepPlayerVolume(video) : undefined
+    video.current = box.current?.querySelector('video') ?? null
+    return video.current ? keepPlayerVolume(video.current) : undefined
   }, [played])
   /**
    * Whether anything is carrying peer traffic, drawn beside the peer count it explains, and the switch for it.
@@ -671,7 +673,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
       infoHash: unreadable ? null : infoHash,
       file: fileIndex,
       time: () => {
-        const t = box.current?.querySelector('video')?.currentTime
+        const t = video.current?.currentTime
         return typeof t === 'number' && Number.isFinite(t) ? t : 0
       },
     })

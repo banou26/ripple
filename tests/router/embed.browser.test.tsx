@@ -1328,6 +1328,34 @@ describe('the volume on /watch', () => {
   })
 })
 
+describe('the time a plugin reads on /watch', () => {
+  beforeEach(() => { state.current = torrent() })
+
+  // media-player's Document Picture-in-Picture window takes the player's stage, the <video> in it, out of the page
+  it('stays the video\'s position while the player is out of its box', async () => {
+    const { renderHook } = await import('vitest-browser-react')
+    const { usePlayerSlot } = await import('../../src/plugins/player-slot')
+    const screen = await mount()
+    const slot = await renderHook(() => usePlayerSlot())
+    await expect.poll(() => screen.container.querySelector('video')).not.toBeNull()
+    const video = screen.container.querySelector('video')!
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => 12.5 })
+    await expect.poll(() => slot.result.current?.time()).toBe(12.5)
+
+    const stage = video.closest('.media-player-stage')!
+    const home = stage.parentElement!
+    const away = document.body.appendChild(document.createElement('div'))
+    away.append(stage)
+    expect(screen.container.contains(video)).toBe(false)
+    expect(slot.result.current?.time()).toBe(12.5)
+
+    home.prepend(stage)
+    away.remove()
+    await slot.unmount()
+    await screen.unmount()
+  })
+})
+
 /** The top row's words in each state, by name: what it shows and names, then each readout's chip, hovered, by its id. */
 const everyState = async () => {
   const { wordsIn } = await import('../i18n/words-in')
