@@ -6,11 +6,12 @@ import { renderHook } from 'vitest-browser-react'
 
 import { useAccount } from '../../src/torrent/use-account'
 
-const fkn = vi.hoisted(() => ({ info: vi.fn<() => Promise<AccountInfo>>(), changed: () => {} }))
+type Change = { switched: boolean }
+const fkn = vi.hoisted(() => ({ info: vi.fn<() => Promise<AccountInfo>>(), changed: (_: Change) => {} }))
 vi.mock('@fkn/lib', () => ({
   account: {
     info: fkn.info,
-    onChange: async (callback: () => void) => { fkn.changed = callback; return () => {} },
+    onChange: async (callback: (change: Change) => void) => { fkn.changed = callback; return () => {} },
     logout: async () => {},
   },
 }))
@@ -29,12 +30,26 @@ it('keeps the account when a later lookup outlasts the timer', async () => {
   await expect.poll(() => result.current.info).toEqual(banou)
 
   fkn.info.mockImplementation(hangs)
-  fkn.changed()
+  fkn.changed({ switched: false })
   await vi.advanceTimersByTimeAsync(4_100)
   await settle()
   expect(fkn.info).toHaveBeenCalledTimes(2)
   expect(result.current.info).toEqual(banou)
   expect(result.current.ready).toBe(true)
+})
+
+it('drops the old account on a switch, even when the next lookup outlasts the timer', async () => {
+  fkn.info.mockResolvedValueOnce(banou)
+  const { result } = await renderHook(() => useAccount())
+  await expect.poll(() => result.current.info).toEqual(banou)
+
+  fkn.info.mockImplementation(hangs)
+  fkn.changed({ switched: true })
+  await expect.poll(() => result.current.info).toBeNull()
+  expect(result.current.ready).toBe(false)
+  await vi.advanceTimersByTimeAsync(4_100)
+  await expect.poll(() => result.current.ready).toBe(true)
+  expect(result.current.info).toBeNull()
 })
 
 it('reads as signed out when the broker answers null', async () => {
@@ -43,7 +58,7 @@ it('reads as signed out when the broker answers null', async () => {
   await expect.poll(() => result.current.info).toEqual(banou)
 
   fkn.info.mockResolvedValue(null)
-  fkn.changed()
+  fkn.changed({ switched: false })
   await expect.poll(() => result.current.info).toBeNull()
 })
 

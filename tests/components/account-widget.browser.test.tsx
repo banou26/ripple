@@ -343,9 +343,9 @@ describe('disconnecting', () => {
    *
    * A boolean flag has no way to expire. After a logout that hung past the cap the session is still
    * alive, so no null ever arrives to clear the flag, and it sits armed for the life of the page
-   * waiting to hand its credit to something else. The something else is ordinary: the hook's own
-   * four second `info()` race resolves null for a broker that is merely slow. The user then reads
-   * "Disconnected" about an account they are still signed into.
+   * waiting to hand its credit to something else. The something else is ordinary: a logout in
+   * another tab, or a switch to another account. The user then reads "Disconnected" about a
+   * disconnect this tab never made.
    */
   it('does not blame a later broker hiccup on a disconnect that already gave up', async () => {
     account.logout = vi.fn(() => new Promise<void>(() => {}))

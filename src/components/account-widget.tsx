@@ -199,13 +199,12 @@ export const AccountWidget = ({ onToast, account }: { onToast: (message: string)
   /**
    * The menu belongs to a signed-in account and cannot outlive one.
    *
-   * This covers every path the click handler never sees: the thirty second poll, a logout in
-   * another tab, and the hook's own four second `info()` race resolving null for a merely slow
-   * broker. Left set, `open` survives the swap to the ConnectButton and the menu is already showing
-   * when an account reconnects.
+   * This covers every path the click handler never sees: the thirty second poll finding no account,
+   * a logout in another tab, and a switch to another account, which drops the old one at once. Left
+   * set, `open` survives the swap to the ConnectButton and the menu is already showing when an
+   * account reconnects.
    *
-   * The toast is gated on the window above, so a logout somewhere else cannot claim credit here and
-   * a timed-out read cannot announce a disconnect that did not happen.
+   * The toast is gated on the window above, so a logout somewhere else cannot claim credit here.
    */
   useEffect(() => {
     if (info) return

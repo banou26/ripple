@@ -22,7 +22,12 @@ export const useAccount = () => {
 
   useEffect(() => {
     let cancelled = false
-    const unsubscribe = account.onChange(() => { if (!cancelled) refresh() })
+    const unsubscribe = account.onChange((change) => {
+      if (cancelled) return
+      // another account, or none: the old one's answer is not kept through a read that stalls
+      if (change.switched) { setInfo(null); setReady(false) }
+      refresh()
+    })
     refresh()
     const id = window.setInterval(() => { if (!cancelled) refresh() }, 30_000)
     return () => {
