@@ -903,11 +903,14 @@ export const style = css`
         color: ${TEXT};
       }
 
+      /* a set line height: normal makes room for the fallback font drawing its words (Devanagari in WebKit on macOS 15),
+         and the cell grew 0.7 px taller than with the port */
       &.inbound button {
         padding: 0;
         border: none;
         background: none;
         font-family: inherit;
+        line-height: 1.2;
         cursor: pointer;
 
         &:focus-visible { outline: 2px solid ${FOCUS_RING}; outline-offset: 2px; }

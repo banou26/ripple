@@ -2420,6 +2420,41 @@ test.describe('the stats strip', () => {
     })
   }
 
+  // The offer's words can come from a fallback font taller than the port's digits, as Hindi's did in WebKit on macOS 15
+  // (0.7 px taller), which this machine's fonts may not show: its letters are drawn here at 250% by a font of their own.
+  test('en: Inbound as tall with the offer as with the port, the offer\'s letters in a taller font', async ({ page }) => {
+    await page.goto(origin)
+    await signIn(page, null, null, 'out')
+    await page.setViewportSize({ width: 1280, height: 844 })
+    await library(page, LIST, TORRENTS, ACCOUNT_NEEDED)
+    const inbound = page.locator('.stats .stat.inbound')
+    await expect(inbound.locator('button'), 'the control, the offer is drawn').toBeVisible()
+    const family = await inbound.locator('strong').evaluate(strong => getComputedStyle(strong).fontFamily)
+    // letters only, so the colon and digits keep the page's font, and so does the line's strut, which a space decides
+    await page.addStyleTag({ content: `
+      @font-face { font-family: spec-taller; src: local('Arial'), local('Helvetica'), local('Liberation Sans'), local('DejaVu Sans'), local('Noto Sans'); unicode-range: U+41-5A, U+61-7A; size-adjust: 250%; }
+      .stats .stat.inbound strong { font-family: spec-taller, ${family}; }
+    ` })
+    const taller = await page.evaluate(async (family) => {
+      await document.fonts.load('700 10px spec-taller', 'Sign')
+      const height = (fonts: string) => {
+        const probe = document.body.appendChild(document.createElement('span'))
+        probe.style.cssText = `display: inline-block; font: 700 10px ${fonts}`
+        probe.textContent = 'Sign'
+        const { height } = probe.getBoundingClientRect()
+        probe.remove()
+        return height
+      }
+      return height(`spec-taller, ${family}`) - height(family)
+    }, family)
+    expect(taller, 'the control: the stand-in font draws the letters taller').toBeGreaterThan(5)
+    await drawn(page)
+    const offered = await inbound.evaluate(cell => cell.getBoundingClientRect().height)
+    await post(page, { type: 'state', torrents: TORRENTS, ...READOUTS[2] })
+    await expect(inbound.locator('button'), 'the control, the port is back').toHaveCount(0)
+    expect(await inbound.evaluate(cell => cell.getBoundingClientRect().height), 'Inbound as tall with the offer as with the port').toBeCloseTo(offered, 1)
+  })
+
   test('en: no Active readout, and the VPN switch in its place after the speeds, starting the second row on a phone', async ({ page }) => {
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
