@@ -514,7 +514,7 @@ const untrack = (h: number) => {
   totalsAtAdd.delete(h); totalsStored.delete(h)
   ephemeralHandles.delete(h); lastReadAt.delete(h); wokenByRead.delete(h); needsRootEntry.delete(h); holdingUpload.delete(h)
   headFirst.delete(h)
-  windows.delete(h); roomByHandle.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
+  windows.delete(h); roomByHandle.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
   exporting.delete(h); noPeersSince.delete(h); folderUnchecked.delete(h)
 }
 
@@ -822,6 +822,8 @@ type Windowed = WindowPlan & { fileIndex: number, file: FileGeometry, chunkBytes
 const windows = new Map<number, Windowed>()
 // what each watched cache file may take on disk, from the last budget pass, while the ceiling is fixed
 const roomByHandle = new Map<number, number>()
+// torrents whose unwatched files the last budget pass gave up, for a watched file short of room
+const giving = new Set<number>()
 const trickling = new Set<number>()
 let ceiling: Ceiling | undefined
 // whether the ceiling was fixed when a session last saw, so a window is planned on the first pass
@@ -910,6 +912,29 @@ const keepSlackMissing = (h: number) => {
   if (held.length && w.slack.end - w.slack.start - held.length < 2) session?.forgetPieces(h, held)
 }
 
+// a cache torrent only players and prepared files are on, so nothing writes a file none of them is on: a held or bulk
+// claim, or a stored plan, is a download page still wanting the others
+const onlyViewed = (h: number) => isCacheSavePath(savePathByHandle.get(h)) && ephemeralHandles.has(h)
+  && ![...viewers.get(h)?.values() ?? []].some((v) => v.held || v.bulk) && planIsDefault(planByHandle.get(h) ?? {})
+
+/**
+ * The chunks of a watched cache torrent's files that no claim is on, as an episode left for the next one in a batch.
+ * A piece can span two files, so a chunk with a piece reaching into a claimed file or a read in flight stays.
+ */
+const leftBehind = (h: number) => {
+  const claims = [...viewers.get(h)?.values() ?? []]
+  const files = session?.files(h)
+  const savePath = savePathByHandle.get(h)
+  if (!files || savePath === undefined || !onlyViewed(h) || !claims.some((v) => !v.prepare) || !ceiling?.fixed || exported(h)) return []
+  const claimed = new Set(claims.map((v) => v.fileIndex))
+  const chunkBytes = cache.chunkBytesOf(savePath)
+  const geometry = ({ offset, size }: { offset: number, size: number }) => ({ offset, size, pieceLength: files.pieceLength })
+  const guarded = files.files.flatMap((f, i) => (claimed.has(i) ? [piecesOf(geometry(f), 0, f.size)] : pinnedOf(h, i, geometry(f))))
+  return files.files.flatMap((f, i) => (f.pad || claimed.has(i) ? [] : cache.chunksOf(savePath, i)
+    .map((chunk) => ({ chunk, fileIndex: i, pieces: piecesOfChunk(geometry(f), chunkBytes, chunk) }))
+    .filter(({ pieces }) => !guarded.some((g) => g.start < pieces.end && pieces.start < g.end))))
+}
+
 // how soon a drop that found a piece in flight, or a save already running, tries again
 const DROP_RETRY_MS = 1_000
 const dropsRunning = new Set<number>()
@@ -932,11 +957,12 @@ const dropOutside = async (h: number) => {
     const savePath = savePathByHandle.get(h)
     const doomed = () => {
       const w = windows.get(h)
-      if (!w || savePath === undefined) return []
+      const left = giving.has(h) ? leftBehind(h) : []
+      if (!w || savePath === undefined) return left
       // what is being read now, as of now rather than as of the plan
       const keep = new Set([...w.keep, ...chunksReached(w.file, w.chunkBytes, pinnedOf(h, w.fileIndex, w.file))])
-      return cache.chunksOf(savePath, w.fileIndex).filter((chunk) => !keep.has(chunk))
-        .map((chunk) => ({ chunk, fileIndex: w.fileIndex, pieces: piecesOfChunk(w.file, w.chunkBytes, chunk) }))
+      return [...cache.chunksOf(savePath, w.fileIndex).filter((chunk) => !keep.has(chunk))
+        .map((chunk) => ({ chunk, fileIndex: w.fileIndex, pieces: piecesOfChunk(w.file, w.chunkBytes, chunk) })), ...left]
     }
     const forget = ({ start, end }: Range) => session?.forgetPieces(h, Array.from({ length: end - start }, (_, i) => start + i)) ?? null
     const ready = doomed().filter(({ pieces }) => {
@@ -952,10 +978,10 @@ const dropOutside = async (h: number) => {
     if (!ready.length || savePath === undefined) return
     // false while another save is in flight
     if (!await persistResume(h)) { retry = true; return }
-    const still = new Set(doomed().map(({ chunk }) => chunk))
+    const still = new Set(doomed().map(({ fileIndex, chunk }) => `${fileIndex}:${chunk}`))
     const removals: Promise<void>[] = []
     for (const { chunk, fileIndex, pieces } of ready) {
-      if (!still.has(chunk)) continue
+      if (!still.has(`${fileIndex}:${chunk}`)) continue
       const again = forget(pieces)
       if (!again || again.forgotten || again.busy) continue
       removals.push(cache.drop(savePath, fileIndex, chunk))
@@ -967,7 +993,7 @@ const dropOutside = async (h: number) => {
   } finally {
     dropsRunning.delete(h)
     if (dropsAgain.delete(h)) void dropOutside(h)
-    else if (retry && windows.has(h)) setTimeout(() => void dropOutside(h), DROP_RETRY_MS)
+    else if (retry && (windows.has(h) || giving.has(h))) setTimeout(() => void dropOutside(h), DROP_RETRY_MS)
   }
 }
 
@@ -1237,17 +1263,17 @@ const applyViewing = (h: number) => {
   trickle(h)
 }
 
-/** Plan a watched torrent again after a pass moved its room, and give back what its window dropped. */
+/** Plan a watched torrent again after a pass moved its room, and give back what its window and its viewers left. */
 const replan = (h: number) => {
   const files = session?.files(h)
   const players = activeViewers(h).filter((viewer) => !viewer.prepare)
   if (!files || !players.length) return
   const next = windowFor(h, files, players)
   const was = windows.get(h)
-  if (!next && !was) return
-  if (!next || !was || !samePlan(next, was)) { applyViewing(h); return }
-  windows.set(h, next)
-  void dropOutside(h)
+  if (next && was && samePlan(next, was)) { windows.set(h, next); void dropOutside(h); return }
+  // applyViewing drops for a window it plans
+  if (next || was) applyViewing(h)
+  if (!next && giving.has(h)) void dropOutside(h)
 }
 
 const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number, held = false, bulk?: boolean, prepare = false) => {
@@ -1368,12 +1394,16 @@ const bandsCharge = (size: number, pieceLength: number, chunkBytes?: number) => 
  * window then is not called too big meanwhile.
  *
  * `keptRefusedBytes` is the share of `refusedBytes` owed by downloads the person keeps.
+ *
+ * `left` is what giving up the files no viewer is on ({@link leftBehind}) returns, by torrent, and only when a watched
+ * cache file does not fit without it. The rooms count it, and `pendingBytes` does not owe it.
  */
-type Owed = { pendingBytes: number, laterBytes: number, refusedBytes: number, keptRefusedBytes: number, rooms: Map<number, number> }
+type Owed = { pendingBytes: number, laterBytes: number, refusedBytes: number, keptRefusedBytes: number, rooms: Map<number, number>, left: Map<number, number> }
 const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[], graced: EvictionCandidate[] } = { evictable: [], graced: [] }): Promise<Owed> => {
   const owes = (f: { size: number, held: number }) => Math.max(0, f.size - f.held)
   const watched: { h: number, size: number, held: number, cache: boolean, chunkBytes: number }[] = []
   const refused: { h: number, size: number, held: number }[] = []
+  const left = new Map<number, number>()
   for (const [h, watching] of [...viewers]) {
     const live = storage
     const files = session?.files(h)
@@ -1396,7 +1426,17 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
       watched.push({ ...await measure(fileIndex), cache: windowable && fileIndex === player?.fileIndex, chunkBytes })
     }
     const refusal = live.refusedFile(files.storageIndex)
-    if (refusal !== undefined) refused.push(await measure(refusal))
+    // the record outlives the claim, and a file left behind owes nothing for a write nothing makes
+    const unwritten = onlyViewed(h) && ![...watching.values()].some((v) => v.fileIndex === refusal)
+    if (refusal !== undefined && !unwritten) refused.push(await measure(refusal))
+    const gone = leftBehind(h)
+    let spare = 0
+    // a chunk that stays is counted whole, so this is never more than the drop gives back
+    for (const i of new Set(gone.map((c) => c.fileIndex))) {
+      const stays = cache.chunksOf(savePath, i).length - gone.filter((c) => c.fileIndex === i).length
+      spare += Math.max(0, ((await live.usageOfStorage(files.storageIndex, i)) ?? 0) - stays * chunkBytes)
+    }
+    if (spare > 0) left.set(h, spare)
   }
   const owedBy = (list: { size: number, held: number }[]) => list.reduce((sum, f) => sum + owes(f), 0)
   const others = watched.filter((f) => !f.cache)
@@ -1414,14 +1454,18 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
     const owed = mine.reduce((sum, f, i) => sum + (windowed.has(f.h) ? Math.max(0, (shares[i] ?? 0) - f.held) : owes(f)), othersOwe)
     return { shares, windowed, owed }
   }
-  const now = owing(0)
-  const later = owing(bytes(cold.graced))
+  const fits = owing(0)
+  // only for a file that neither fits whole nor windows, so going back an episode finds it still there when it can
+  const spare = mine.some((f, i) => f.size > (fits.shares[i] ?? 0) && !fits.windowed.has(f.h)) ? [...left.values()].reduce((sum, b) => sum + b, 0) : 0
+  if (!spare) left.clear()
+  const now = owing(spare)
+  const later = owing(spare + bytes(cold.graced))
   const refusals = refused.filter((f) => !later.windowed.has(f.h))
   const keptRefused = refusals.filter((f) => !ephemeralHandles.has(f.h))
   const keptRefusedBytes = owedBy(keptRefused) + keptRefused.length * keptReserve(space.limitBytes)
   const refusedBytes = owedBy(refusals.filter((f) => ephemeralHandles.has(f.h))) + keptRefusedBytes
   const rooms = new Map(mine.map((f, i) => [f.h, now.shares[i] ?? 0]))
-  return { pendingBytes: now.owed, laterBytes: later.owed, refusedBytes, keptRefusedBytes, rooms }
+  return { pendingBytes: Math.max(0, now.owed - spare), laterBytes: later.owed, refusedBytes, keptRefusedBytes, rooms, left }
 }
 
 const anchorSequential = (viewer: string | undefined, h: number, fileIndex: number, offset: number, len: number) => {
@@ -1838,7 +1882,7 @@ const runStorageBudget = async () => {
    * knows an honest figure.
    */
   let measured: Space | null = null
-  let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map() }
+  let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map(), left: new Map() }
   let candidates: EvictionCandidate[] = []
   let graced: EvictionCandidate[] = []
   // On a floating ceiling the numbers cannot say it: the ponyfill latches the first quota, so a
@@ -1847,8 +1891,16 @@ const runStorageBudget = async () => {
     ...space,
     pendingBytes: ceiling?.fixed === false ? 0 : owed.laterBytes,
     refusedBytes: owed.refusedBytes,
-    candidates: [...candidates, ...graced],
+    // what the unwatched files give back is cache too, so no pass calls the origin full before their drop lands
+    candidates: [...candidates, ...graced, ...[...owed.left].map(([h, bytesOnDisk]) => ({ infoHash: infoHashByHandle.get(h) ?? '', usedAt: 0, bytesOnDisk }))],
   })
+  const replanAll = () => {
+    roomByHandle.clear()
+    giving.clear()
+    for (const [h, room] of owed.rooms) roomByHandle.set(h, room)
+    for (const h of owed.left.keys()) giving.add(h)
+    for (const h of new Set([...roomByHandle.keys(), ...windows.keys(), ...giving])) replan(h)
+  }
   try {
     let space = await measureSpace()
     if (!space) return
@@ -1915,9 +1967,7 @@ const runStorageBudget = async () => {
     // next try: that can be minutes away, past the 108 s a player's first read waits before the
     // player gives up for good.
     if (gaveUp) for (const h of viewers.keys()) recovery.retry(h, Date.now())
-    roomByHandle.clear()
-    for (const [h, room] of owed.rooms) roomByHandle.set(h, room)
-    for (const h of new Set([...roomByHandle.keys(), ...windows.keys()])) replan(h)
+    replanAll()
     // Out of torrents it may give up, but bytes nothing owns are always fair game and are exactly
     // what an account switch leaves behind, so sweep before calling the origin full.
     if (isOriginFull(verdict(space)) && await runOrphanSweep()) {
@@ -1925,9 +1975,7 @@ const runStorageBudget = async () => {
       await seen(space)
       owed = await owedByViewers(space, { evictable: candidates, graced })
       for (const h of viewers.keys()) recovery.retry(h, Date.now())
-      roomByHandle.clear()
-      for (const [h, room] of owed.rooms) roomByHandle.set(h, room)
-      for (const h of new Set([...roomByHandle.keys(), ...windows.keys()])) replan(h)
+      replanAll()
     }
     measured = space
   } catch (err) {
