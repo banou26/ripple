@@ -58,15 +58,18 @@ const FILM = torrent('Film', [31 * CHUNK], 16 * MiB)
 // the person's own download and a film cached after it, together all but 64 MiB of the room, too little for a window
 const OWN = torrent('Own', [10 * CHUNK], 16 * MiB)
 const CACHED = torrent('Cached', [21 * CHUNK], 16 * MiB)
+// two episodes of one batch, the first watched whole and the second 576 MiB in: together all but 64 MiB of the room
+const PAIR = torrent('Pair', [22 * CHUNK, 22 * CHUNK], 16 * MiB)
 
 type Earlier = { t: Fixture, kind: 'cache' | 'library' }
-type Seed = { earlier: Earlier[], opened: Fixture, fixed: boolean }
+// `chunks` is how many chunk files each of the opened torrent's files has on disk, by file index
+type Seed = { earlier: Earlier[], opened: Fixture, fixed: boolean, fileIndex?: number, chunks?: number[] }
 
 /**
  * The library as the session before left it: the films watched seconds ago and the release opened before, with their
  * metadata, and the films' bytes on disk. A cache film is in chunk files of its own; a library one is one plain file.
  */
-const seed = (page: Page, { earlier, opened, fixed }: Seed) => page.evaluate(async ({ earlier, opened, fixed, CHUNK }) => {
+const seed = (page: Page, { earlier, opened, fixed, chunks = [] }: Seed) => page.evaluate(async ({ earlier, opened, fixed, chunks, CHUNK }) => {
   const now = Date.now()
   const pathOf = ({ t, kind }: typeof earlier[number]) => (kind === 'cache' ? '/cache/' : '/dl/') + t.infoHash
   const list = [
@@ -101,13 +104,16 @@ const seed = (page: Page, { earlier, opened, fixed }: Seed) => page.evaluate(asy
     }
     postMessage('planted')
   }`
-  const files = earlier.flatMap((e) => e.kind === 'cache'
-    ? Array.from({ length: e.t.size / CHUNK }, (_, k) => ({ path: `${pathOf(e)}/${CHUNK}/0-${k}`, size: CHUNK }))
-    : [{ path: `${pathOf(e)}/${e.t.name}`, size: e.t.size }])
+  const files = [
+    ...earlier.flatMap((e) => e.kind === 'cache'
+      ? Array.from({ length: e.t.size / CHUNK }, (_, k) => ({ path: `${pathOf(e)}/${CHUNK}/0-${k}`, size: CHUNK }))
+      : [{ path: `${pathOf(e)}/${e.t.name}`, size: e.t.size }]),
+    ...chunks.flatMap((count, i) => Array.from({ length: count }, (_, k) => ({ path: `/cache/${opened.infoHash}/${CHUNK}/${i}-${k}`, size: CHUNK }))),
+  ]
   const worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })))
   await new Promise((resolve) => { worker.onmessage = resolve; worker.postMessage({ files }) })
   worker.terminate()
-}, { earlier, opened, fixed, CHUNK })
+}, { earlier, opened, fixed, chunks, CHUNK })
 
 // in the player's frame only: what the engine says about the room and the torrents, as it says it
 const spy = () => {
@@ -138,8 +144,7 @@ const open = async (page: Page, seeded: Seed) => {
   await page.addInitScript(spy)
   await page.goto('/legal')
   await seed(page, seeded)
-  const fileIndex = seeded.opened === BATCH ? 3 : 0
-  const src = `/watch?magnet=${Buffer.from(seeded.opened.magnet).toString('base64')}&fileIndex=${fileIndex}`
+  const src = `/watch?magnet=${Buffer.from(seeded.opened.magnet).toString('base64')}&fileIndex=${seeded.fileIndex ?? 0}`
   await page.evaluate((src) => {
     const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src, allow: 'autoplay' })
     Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: 'none' })
@@ -147,21 +152,26 @@ const open = async (page: Page, seeded: Seed) => {
   }, src)
   const lines: string[] = []
   const look = async () => {
-    const seen = await page.evaluate(async ({ earlier, opened }) => {
+    const seen = await page.evaluate(async ({ earlier, opened, CHUNK }) => {
       const frame = (document.getElementById('ripple') as HTMLIFrameElement | null)?.contentWindow as any
       const root = await navigator.storage.getDirectory()
-      const has = async (path: string) => {
+      const dirOf = async (path: string) => {
         let dir: FileSystemDirectoryHandle | null = root
         for (const part of path.split('/').filter(Boolean)) dir = dir ? await dir.getDirectoryHandle(part).catch(() => null) : null
-        return !!dir
+        return dir
       }
       const kept: Record<string, boolean> = {}
-      for (const hash of earlier) kept[hash] = await has('/cache/' + hash) || await has('/dl/' + hash)
+      for (const hash of earlier) kept[hash] = !!await dirOf('/cache/' + hash) || !!await dirOf('/dl/' + hash)
+      // the opened torrent's chunk files, named <file index>-<chunk>
+      const chunks: string[] = []
+      const chunkDir = await dirOf(`/cache/${opened}/${CHUNK}`)
+      if (chunkDir) for await (const name of (chunkDir as unknown as { keys: () => AsyncIterable<string> }).keys()) chunks.push(name)
       const { usage = 0, quota = 0 } = await navigator.storage.estimate()
       const elements: Element[] = [...frame?.document?.querySelectorAll('*') ?? []]
       return {
         line: frame?.document?.querySelector('.loading-information')?.textContent ?? null,
         kept,
+        chunks,
         free: quota - usage,
         full: [...frame?.__room?.full ?? []] as boolean[],
         windowed: frame?.__room?.windowed?.[opened] as boolean | undefined,
@@ -169,7 +179,7 @@ const open = async (page: Page, seeded: Seed) => {
         // the player's spinner is the only thing there that turns for good
         spinning: elements.some((el) => frame.getComputedStyle(el, '::after').animationIterationCount === 'infinite'),
       }
-    }, { earlier: seeded.earlier.map((e) => e.t.infoHash), opened: seeded.opened.infoHash })
+    }, { earlier: seeded.earlier.map((e) => e.t.infoHash), opened: seeded.opened.infoHash, CHUNK })
     if (seen.line) lines.push(seen.line)
     return seen
   }
@@ -183,7 +193,7 @@ test.describe('a room Firefox holds fixed', () => {
 
   test('gives the film watched before up for the episode opened after it, and never calls the episode too big', async ({ page }) => {
     test.setTimeout(120_000)
-    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: BATCH, fixed: true })
+    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: BATCH, fixed: true, fileIndex: 3 })
     // the film's grace is 15 s from when it was last used
     await expect.poll(async () => { const seen = await look(); return !seen.kept[FILM.infoHash] && seen.running && seen.free > 229.5 * MiB }, { timeout: 75_000, intervals: [1_000] }).toBe(true)
     await page.waitForTimeout(2_000)
@@ -204,6 +214,25 @@ test.describe('a room Firefox holds fixed', () => {
     await shot(page, 'window')
     expect(lines.filter((line) => STORAGE_LINE.test(line)), 'the release was called too big').toEqual([])
     expect((await look()).full.filter(Boolean)).toEqual([])
+  })
+
+  // Stub opens the next episode in place, so the one before stays in the same watched torrent, which is no cold cache,
+  // and leaves the next one too little room for a window. Brave 1.100.59 states the same fixed 2 GiB and took this path
+  // too, run once on 2026-12-05.
+  test('gives the episode watched before up for the next one of the same batch, and never calls it too big', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { look, lines } = await open(page, { earlier: [], opened: PAIR, fixed: true, fileIndex: 1, chunks: [22, 9] })
+    const chunksOf = (seen: { chunks: string[] }, fileIndex: number) => seen.chunks.filter((name) => name.startsWith(`${fileIndex}-`)).length
+    await expect.poll(async () => {
+      const seen = await look()
+      return { before: chunksOf(seen, 0), running: seen.running, full: seen.full.some(Boolean) }
+    }, { timeout: 60_000, intervals: [1_000] }).toEqual({ before: 0, running: true, full: false })
+    await page.waitForTimeout(2_000)
+    const last = await look()
+    await shot(page, 'next-episode')
+    expect(lines.filter((line) => STORAGE_LINE.test(line)), 'the next episode was called too big').toEqual([])
+    expect(last.full.filter(Boolean)).toEqual([])
+    expect(chunksOf(last, 1), 'the next episode lost what it held').toBe(9)
   })
 
   // A room held by the person's own download, with too little cache beside it for a window, so giving the cache up
