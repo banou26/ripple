@@ -19,7 +19,7 @@ const KEPT_HASH = 'a'.repeat(40)
 const FILM_HASH = 'f'.repeat(40)
 
 const state = vi.hoisted(() => ({
-  used: 0, floating: false, reads: 0, held: 0, refused: undefined as number | undefined,
+  used: 0, floating: false, reads: 0, held: 0, refused: undefined as number | undefined, filmRefused: undefined as number | undefined,
   // what each temporary torrent a page played seconds ago holds, by hash, and no one has played it since
   graced: new Map<string, number>(),
   // what each storage was built to ask: the person's download is in the shared root, the film in the cache
@@ -71,7 +71,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => ({
     usageOf: async (savePath: string) => state.graced.get(savePath.slice(-40)) ?? 0,
     usageOfStorage: async (id: number) => (id === 1 ? state.held : 0),
-    refusedFile: (id: number) => (id === 1 ? state.refused : undefined),
+    refusedFile: (id: number) => (id === 1 ? state.refused : id === 2 ? state.filmRefused : undefined),
   }),
 }))
 vi.mock('../../src/torrent/opfs-storage', async (importOriginal) => ({
@@ -293,10 +293,15 @@ it('counts a temporary film\'s growth in the cache, and stops it once the person
 
 // Chromium states 10 GiB above whatever is written and takes it all, so a 40 GiB extent was accepted (Chromium 149,
 // 2026-10-19): only the browser refuses there, once a filling disk makes the ceiling read as fixed
-it('leaves a ceiling that floats to the browser', async () => {
+it('leaves a ceiling that floats to the browser, until it refuses a temporary film\'s write', async () => {
   state.floating = true
   await pass()
   expect(grow(2, 128 * MiB)).toBe(true)
   await pass()
   expect(grow(1, 8 * GiB)).toBe(true)
+
+  rig.send({ type: 'watch', viewer: 'player', handle: 2, fileIndex: 0, fromOffset: 0 })
+  state.filmRefused = 0
+  await pass()
+  expect(grow(1, 1)).toBe(false)
 })

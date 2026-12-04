@@ -815,17 +815,27 @@ const newlyWatched = new Set<number>()
 const pendingViewing = new Set<number>()
 
 /**
- * The window over each watched cache file bigger than the room a fixed ceiling leaves it
+ * The window over each watched cache file bigger than the room a known ceiling leaves it
  * (`window-plan.ts`). Absent means the whole file is wanted, as for any other torrent.
  */
 type Windowed = WindowPlan & { fileIndex: number, file: FileGeometry, chunkBytes: number }
 const windows = new Map<number, Windowed>()
-// what each watched cache file may take on disk, from the last budget pass, while the ceiling is fixed
+// what each watched cache file may take on disk, from the last budget pass, while the ceiling is known
 const roomByHandle = new Map<number, number>()
 // torrents whose unwatched files the last budget pass gave up, for a watched file short of room
 const giving = new Set<number>()
 const trickling = new Set<number>()
 let ceiling: Ceiling | undefined
+/**
+ * The usage a pass read after the browser refused a temporary torrent's write, on a ceiling seen to float: the real
+ * ceiling from then on, so a watched film is windowed into it rather than stopped. Until growth shows which kind a
+ * ceiling is, the stated figures decide, as on a fixed one. The limit is never taken under the usage, as writes can
+ * still land past it. It holds until a new session, for the downloads the person keeps too: a ceiling floats on Chrome
+ * with StaticStorageQuota, whose stated headroom never moves, so no later figure could show more room.
+ */
+let refusedCeiling: number | undefined
+// whether the ceiling is known, so a watched cache file and the downloads the person keeps are held to a room
+const bounded = () => !!ceiling?.fixed || refusedCeiling !== undefined
 // whether the ceiling was fixed when a session last saw, so a window is planned on the first pass
 // after a reload rather than once a chunk of growth has shown it again, at full speed meanwhile
 const CEILING_KEY = 'ripple:ceiling-fixed'
@@ -848,7 +858,7 @@ const pinnedOf = (h: number, fileIndex: number, file: FileGeometry): Range[] => 
 const windowFor = (h: number, files: TorrentFiles, active: Viewer[]): Windowed | null => {
   const room = roomByHandle.get(h)
   const [first] = active
-  if (room === undefined || !first || !ceiling?.fixed || !ephemeralHandles.has(h)) return null
+  if (room === undefined || !first || !bounded() || !ephemeralHandles.has(h)) return null
   // one window per torrent, so players on two of its files get the whole-file plan
   if (active.some((v) => v.fileIndex !== first.fileIndex)) return null
   const entry = files.files[first.fileIndex]
@@ -925,7 +935,7 @@ const leftBehind = (h: number) => {
   const claims = [...viewers.get(h)?.values() ?? []]
   const files = session?.files(h)
   const savePath = savePathByHandle.get(h)
-  if (!files || savePath === undefined || !onlyViewed(h) || !claims.some((v) => !v.prepare) || !ceiling?.fixed || exported(h)) return []
+  if (!files || savePath === undefined || !onlyViewed(h) || !claims.some((v) => !v.prepare) || !bounded() || exported(h)) return []
   const claimed = new Set(claims.map((v) => v.fileIndex))
   const chunkBytes = cache.chunkBytesOf(savePath)
   const geometry = ({ offset, size }: { offset: number, size: number }) => ({ offset, size, pieceLength: files.pieceLength })
@@ -1377,7 +1387,7 @@ const bandsCharge = (size: number, pieceLength: number, chunkBytes?: number) => 
 /**
  * What the files someone is watching still have to grow by, and what the file each of those
  * torrents last had a write refused to still owes, and the room each watched cache file may take
- * while the ceiling is fixed, which is what its window is sized to.
+ * while the ceiling is known, which is what its window is sized to.
  *
  * Each file owes its size less its size on disk, not its missing pieces: OPFS charges the extent
  * (see storage-budget.ts), so a film whose tail has landed owes nothing more however many pieces it
@@ -1421,7 +1431,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
       }
     }
     const player = activeViewers(h).find((v) => !v.prepare)
-    const windowable = !!ceiling?.fixed && ephemeralHandles.has(h) && isCacheSavePath(savePath)
+    const windowable = bounded() && ephemeralHandles.has(h) && isCacheSavePath(savePath)
     for (const fileIndex of new Set([...watching.values()].map((v) => v.fileIndex))) {
       watched.push({ ...await measure(fileIndex), cache: windowable && fileIndex === player?.fileIndex, chunkBytes })
     }
@@ -1442,7 +1452,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
   const others = watched.filter((f) => !f.cache)
   // a download the person keeps grows no further than `admit` lets it, so it owes no more than the room past the reserve
   const keptOwe = owedBy(others.filter((f) => !ephemeralHandles.has(f.h)))
-  const keptCap = Math.max(0, keptRoom({ ...space, candidates: [...cold.evictable, ...cold.graced] }, ceiling?.fixed))
+  const keptCap = Math.max(0, keptRoom({ ...space, candidates: [...cold.evictable, ...cold.graced] }, bounded()))
   const othersOwe = owedBy(others) - keptOwe + Math.min(keptOwe, keptCap)
   // what the watched cache files share: what is free, what they hold and the cache that may go, less what the rest owes
   const mine = watched.filter((f) => f.cache)
@@ -1885,11 +1895,12 @@ const runStorageBudget = async () => {
   let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map(), left: new Map() }
   let candidates: EvictionCandidate[] = []
   let graced: EvictionCandidate[] = []
-  // On a floating ceiling the numbers cannot say it: the ponyfill latches the first quota, so a
-  // chunked file that grows past it reads as owing more than is free while every write still lands.
+  // On a floating ceiling the numbers cannot say it until a write is refused: the ponyfill latches
+  // the first quota, so a chunked file that grows past it reads as owing more than is free while
+  // every write still lands.
   const verdict = (space: Space): Verdict => ({
     ...space,
-    pendingBytes: ceiling?.fixed === false ? 0 : owed.laterBytes,
+    pendingBytes: ceiling?.fixed === false && refusedCeiling === undefined ? 0 : owed.laterBytes,
     refusedBytes: owed.refusedBytes,
     // what the unwatched files give back is cache too, so no pass calls the origin full before their drop lands
     candidates: [...candidates, ...graced, ...[...owed.left].map(([h, bytesOnDisk]) => ({ infoHash: infoHashByHandle.get(h) ?? '', usedAt: 0, bytesOnDisk }))],
@@ -1906,18 +1917,28 @@ const runStorageBudget = async () => {
     if (!space) return
     measured = space
     if (remembered === undefined) remembered = await get(CEILING_KEY).catch(() => null) ?? null
-    const seen = async (now: Space) => {
-      lastMeasured = { space: now, footprint: cache.footprint() }
+    // the space the pass judges by, with the limit a refused write showed
+    const seen = async (now: Space): Promise<Space> => {
+      const footprint = cache.footprint()
       const headroomBytes = await platformHeadroom()
-      if (headroomBytes === null) return
-      const reading = { usedBytes: now.usedBytes, headroomBytes }
-      ceiling = watchCeiling(ceiling ?? (typeof remembered === 'boolean' ? { ...reading, fixed: remembered } : undefined), reading, CHUNK_BYTES)
-      if (ceiling.fixed !== undefined && ceiling.fixed !== remembered) {
-        remembered = ceiling.fixed
-        void set(CEILING_KEY, remembered).catch(() => {})
+      if (headroomBytes !== null) {
+        const reading = { usedBytes: now.usedBytes, headroomBytes }
+        ceiling = watchCeiling(ceiling ?? (typeof remembered === 'boolean' ? { ...reading, fixed: remembered } : undefined), reading, CHUNK_BYTES)
+        if (ceiling.fixed !== undefined && ceiling.fixed !== remembered) {
+          remembered = ceiling.fixed
+          void set(CEILING_KEY, remembered).catch(() => {})
+        }
+        const refused = [...viewers.keys()].some((h) => {
+          const id = session?.files(h)?.storageIndex
+          return id !== undefined && ephemeralHandles.has(h) && isCacheSavePath(savePathByHandle.get(h)) && storage?.refusedFile(id) !== undefined
+        })
+        if (refusedCeiling === undefined && ceiling.fixed === false && refused) refusedCeiling = now.usedBytes
       }
+      const judged = refusedCeiling === undefined ? now : { ...now, limitBytes: Math.min(now.limitBytes, Math.max(refusedCeiling, now.usedBytes)) }
+      lastMeasured = { space: judged, footprint }
+      return judged
     }
-    await seen(space)
+    space = measured = await seen(space)
     // before the list is read, so a pass whose list read fails still reports what the watched files owe
     owed = await owedByViewers(space)
     const collected = await collectCandidates(await loadList(), Date.now())
@@ -1957,9 +1978,7 @@ const runStorageBudget = async () => {
       const after = await settleAfterDelete(before, freed)
       // the delete landed and its effect cannot be read back, so there is still nothing honest to say
       if (!after) return
-      space = after
-      measured = after
-      await seen(after)
+      space = measured = await seen(after)
       // the tail may have landed while the delete settled, and then the film owes nothing more
       owed = await owedByViewers(space, { evictable: candidates, graced })
     }
@@ -1971,8 +1990,7 @@ const runStorageBudget = async () => {
     // Out of torrents it may give up, but bytes nothing owns are always fair game and are exactly
     // what an account switch leaves behind, so sweep before calling the origin full.
     if (isOriginFull(verdict(space)) && await runOrphanSweep()) {
-      space = (await settleAfterDelete(space.usedBytes)) ?? space
-      await seen(space)
+      space = await seen((await settleAfterDelete(space.usedBytes)) ?? space)
       owed = await owedByViewers(space, { evictable: candidates, graced })
       for (const h of viewers.keys()) recovery.retry(h, Date.now())
       replanAll()
@@ -1984,7 +2002,7 @@ const runStorageBudget = async () => {
     budgetPassRunning = false
     if (measured) {
       reportSpace(verdict(measured), owed.keptRefusedBytes)
-      kept = { room: keptRoom(verdict(measured), ceiling?.fixed), grownAt: measured.grownAt }
+      kept = { room: keptRoom(verdict(measured), bounded()), grownAt: measured.grownAt }
     }
     if (budgetPassAgain) { budgetPassAgain = false; void runStorageBudget() }
   }

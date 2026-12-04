@@ -133,16 +133,16 @@ const coldBytes = (candidates: EvictionCandidate[]) => candidates.reduce((sum, c
  * What downloads the person keeps may still grow browser storage by: what is free and the cold cache that may be
  * given up, as {@link isOriginFull} counts them, less {@link keptReserve}.
  *
- * Unbounded unless the ceiling is known to be fixed. Chromium's floats 10 GiB above whatever is written and takes it
- * all, so its figures say nothing of what is left until a filling disk makes the headroom fall, which `watchCeiling`
- * reads as fixed. Unknown is unbounded too: a first kept write bigger than a floating headroom would otherwise be
- * refused before any growth could show which kind of ceiling it is.
+ * Unbounded unless the ceiling is known: fixed, or shown by a write the browser refused. Chromium's floats 10 GiB above
+ * whatever is written and takes it all, so its figures say nothing of what is left until a filling disk makes the
+ * headroom fall, which `watchCeiling` reads as fixed. Unknown is unbounded too: a first kept write bigger than a
+ * floating headroom would otherwise be refused before any growth could show which kind of ceiling it is.
  */
 export const keptRoom = (
   { usedBytes, limitBytes, candidates }: Pick<Budget, 'usedBytes' | 'limitBytes' | 'candidates'>,
-  fixed: boolean | undefined,
+  known: boolean | undefined,
 ): number => {
-  if (!fixed || !(limitBytes > 0) || !(usedBytes >= 0)) return Infinity
+  if (!known || !(limitBytes > 0) || !(usedBytes >= 0)) return Infinity
   return limitBytes - usedBytes + coldBytes(candidates) - keptReserve(limitBytes)
 }
 
