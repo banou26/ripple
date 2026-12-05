@@ -118,6 +118,13 @@ export const installBatch = (quota: (used: number) => number) => {
   const added: number[] = []
   let mark = 0
   let dummies = 0
+  // until no usage has been read for 300 ms, as after a pass has ended
+  const ended = async () => {
+    for (let seen = -1; seen !== reads.length;) {
+      seen = reads.length
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+  }
   beforeEach(() => { mark = rig.posted.length })
   afterEach(() => {
     state.saving = Promise.resolve()
@@ -152,10 +159,13 @@ export const installBatch = (quota: (used: number) => number) => {
       const now = usage()
       rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + (++dummies).toString(16).padStart(40, '0') })
       await vi.waitFor(() => expect(reads.slice(from).filter((used) => used === now).length).toBeGreaterThanOrEqual(2))
-      for (let seen = -1; seen !== reads.length;) {
-        seen = reads.length
-        await new Promise((resolve) => setTimeout(resolve, 300))
-      }
+      await ended()
+    },
+    /** The pass the worker runs every 10 s has ended, so the next one is 10 s away. */
+    tick: async () => {
+      const from = reads.length
+      await vi.waitFor(() => expect(reads.length).toBeGreaterThan(from), { timeout: 11_000 })
+      await ended()
     },
   }
 }

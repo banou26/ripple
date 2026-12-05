@@ -807,8 +807,10 @@ let preparing = false
 const playersHeld = () => [...viewers].every(([h, watching]) => [...watching.values()]
   .every((v) => v.held || v.bulk || v.prepare || hasBytes(h, v.fileIndex, v.fromOffset, Infinity)))
 const preparedHandles = () => [...viewers].filter(([, watching]) => [...watching.values()].some((v) => v.prepare)).map(([h]) => h)
-// torrents whose first viewer is still owed a budget pass with the layout known, so the cache is
-// given up before the tail write the stream plan asks for alongside the head
+// torrents owed a budget pass with the layout known: one a first viewer claims, so the cache is given
+// up before the tail write the stream plan asks for alongside the head, and one a new player claim joins
+// while files it left could give room, as Stub's move to the next episode beside the one it prepared
+// makes, so they give it now rather than at the next pass
 const newlyWatched = new Set<number>()
 // the layout arrives with the torrent-ready record, later than the first watch, so a plan that
 // could not be built yet is retried from the pump instead of being dropped
@@ -1312,6 +1314,7 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
   if (first) { touchUsed(h); newlyWatched.add(h); headFirst.add(h) }
   // a seek, or a second viewer, is planned whole at once
   else if (was?.fromOffset !== fromOffset) headFirst.delete(h)
+  if (!first && !was && !prepare && leftBehind(h).length) newlyWatched.add(h)
   // read now rather than at the next pump, which may be half a second away and from before this player
   if (prepare) preparing = playersHeld()
   applyViewing(h)

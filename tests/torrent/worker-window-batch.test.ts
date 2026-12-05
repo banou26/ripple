@@ -37,8 +37,9 @@ const REFUSED = '7'.repeat(40)
 const HELD = '8'.repeat(40)
 const SAVED = '9'.repeat(40)
 const WAITING = '0'.repeat(40)
+const MOVED = 'ab'.repeat(20)
 
-const { rig, add, drops, full, grow, pass, watch, windowed } = installBatch(() => 2 * GiB)
+const { rig, add, drops, full, grow, pass, tick, watch, windowed } = installBatch(() => 2 * GiB)
 
 describe('the file a player left in a batch, on a fixed ceiling', () => {
   it('stays while the next one has room besides it', async () => {
@@ -207,6 +208,18 @@ describe('the file a player left in a batch, on a fixed ceiling', () => {
     expect(drops(PREPARED)).toEqual(chunks(0, 21).map((k) => [0, k]))
     expect(state.torrents.get(PREPARED)!.chunks[2]).toEqual([0, 21])
   })
+
+  // a player lets go of its claim and claims the next file, while the one Stub prepares keeps the torrent claimed
+  it('goes at the move, not at the next 10 s pass, beside the next one Stub prepares', async () => {
+    const h = await add(MOVED, { sizes: [1400 * MiB, 1400 * MiB, 1400 * MiB], chunks: [chunks(0, 22), [0, 21], []] })
+    watch(h, 0)
+    await pass()
+    watch(h, 1, 'next', true)
+    await tick()
+    rig.send({ type: 'unwatch', viewer: 'player' })
+    watch(h, 1)
+    await vi.waitFor(() => expect(drops(MOVED)).toEqual(chunks(0, 21).map((k) => [0, k])), { timeout: 2_000 })
+  }, 15_000)
 
   it('keeps the chunk a read still waits on', async () => {
     const h = await add(READ, { sizes: [1400 * MiB, 1400 * MiB], chunks: [chunks(0, 22), []] })
