@@ -177,6 +177,14 @@ describe('the inbound stat', () => {
       expect(text(screen)).toBe(':41337 · reconnecting')
     })
 
+    it('still says the port is being reclaimed once the VPN switch calls it unreachable', async () => {
+      const screen = await mount({
+        ...current({ portOpen: false, listeners: [{ transport: 'udp', port: 41337, up: false, healing: true, attempts: 90 }] }),
+        healingLong: true,
+      })
+      expect(text(screen)).toBe(':41337 · reconnecting')
+    })
+
     /** Healed onto a different number: nothing is in an error state and the announce is now wrong. */
     it('says the port is closed once the acceptor has moved off it', async () => {
       const screen = await mount(current({

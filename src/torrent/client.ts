@@ -1,4 +1,4 @@
-import type { Persisted, Reachability, TorrentDetail, TorrentSnapshot as WorkerTorrentSnapshot } from './worker'
+import type { Persisted, Reachability as EngineReachability, TorrentDetail, TorrentSnapshot as WorkerTorrentSnapshot } from './worker'
 import type { PeerInfo, TrackerInfo } from 'libtorrent-wasm'
 import type { RateLimits } from './rate-limits'
 import type { InboundNow } from './inbound'
@@ -28,12 +28,18 @@ import { ASKS, ENGINE_RESET, hasWebLocks, isSessionScoped, newClientId } from '.
 import { createGate } from './gate'
 import { ICE_SERVERS } from './vpn-config'
 import { vpnFollower } from './vpn-follow'
+import { engineVpnState } from './vpn-status'
 import { onVpnStored, storeVpn, vpnOn } from './vpn-setting'
 import { hasStoredSeedingPolicy, normalizeSeedingPolicy, onSeedingPolicyStored, readSeedingPolicy } from './seeding-policy'
 import type { SeedingPolicy } from './seeding-policy'
 import { pageWorkRunning } from '../utils/page-work'
 
-export type { Persisted, Reachability, TorrentDetail }
+export type { Persisted, TorrentDetail }
+/**
+ * The engine's reachability as this page holds it. `healingLong` is the page's own: a listener has been healing with
+ * none up for a minute without a break, by this page's clock, since the engine sends no time.
+ */
+export type Reachability = EngineReachability & { healingLong?: boolean }
 export type TorrentSnapshot = WorkerTorrentSnapshot & { displayDownloadRate: number }
 
 // a read waits for the covering pieces to land, which never settles if they never arrive; every caller retries.
@@ -50,6 +56,9 @@ const CLOSE_TIMEOUT = 1_500
 const IMPORT_START_TIMEOUT = 30_000
 // how long a Download on many rows waits for the engine to say it knows the command, which it answers on arrival
 const START_MANY_TIMEOUT = 5_000
+// the engine posts its state every 500 ms, so a reading this old is no longer known: no readout keeps a stale word
+const REACHABLE_STALE_MS = 10_000
+const HEALING_LONG_MS = 60_000
 
 export type TorrentClient = {
   ready: Promise<void>
@@ -64,8 +73,11 @@ export type TorrentClient = {
   onAddFailed: (cb: (message: string) => void) => () => void
   /** The engine's answer, in every tab, to an add sent with an `addId`; `already` when the library kept it before. */
   onAddAnswer: (cb: (answer: { addId: string, added: boolean, already: boolean }) => void) => () => void
-  /** Where inbound peers can reach this session. Latched, so a late subscriber gets the last value. */
-  onReachable: (cb: (reachable: Reachability) => void) => () => void
+  /**
+   * Where inbound peers can reach this session. Latched, so a late subscriber gets the last value; null once the
+   * engine has said nothing for 10 s.
+   */
+  onReachable: (cb: (reachable: Reachability | null) => void) => () => void
   /**
    * How many peers are dialled IN right now, split by transport.
    *
@@ -440,7 +452,7 @@ export const createTorrentClient = (): EngineClient => {
   const ownershipCbs = new Set<(owned: boolean) => void>()
   const engineResetCbs = new Set<() => void>()
   const rawCbs = new Set<(msg: any) => void>()
-  const reachableCbs = new Set<(r: Reachability) => void>()
+  const reachableCbs = new Set<(r: Reachability | null) => void>()
   const inboundNowCbs = new Set<(i: InboundNow) => void>()
   let lastInboundNow: InboundNow | null = null
   const dhtNodesCbs = new Set<(nodes: number) => void>()
@@ -471,6 +483,12 @@ export const createTorrentClient = (): EngineClient => {
   let lastState: TorrentSnapshot[] | null = null
   let lastRawState: WorkerTorrentSnapshot[] | null = null
   let lastReachable: Reachability | null = null
+  let reachableHeard: ReturnType<typeof setTimeout> | undefined
+  let healingSince: number | null = null
+  const hearReachable = (reachable: Reachability | null) => {
+    lastReachable = reachable
+    reachableCbs.forEach((cb) => cb(reachable))
+  }
   // the engine is the only place these are true, and it cannot be asked, so this latches whatever
   // the last broadcast said rather than mirroring a copy the page keeps
   let lastRateLimits: RateLimits | null = null
@@ -551,6 +569,7 @@ export const createTorrentClient = (): EngineClient => {
     lastRawState = null
     // a new engine reserves its own port, so the old one describes a session that no longer exists
     lastReachable = null
+    healingSince = null
     // and may run on the other transport
     lastTransport = null
     lastList = null
@@ -641,7 +660,13 @@ export const createTorrentClient = (): EngineClient => {
         storageIsFull = m.full === 'kept' ? 'kept' : !!m.full
         storageFullCbs.forEach((cb) => cb(storageIsFull))
       } else if (m.type === 'state') {
-        if (m.reachable) { lastReachable = m.reachable; reachableCbs.forEach((cb) => cb(m.reachable)) }
+        if (m.reachable) {
+          const now = Date.now()
+          healingSince = engineVpnState(m.reachable) === 'healing' ? healingSince ?? now : null
+          clearTimeout(reachableHeard)
+          reachableHeard = setTimeout(() => { healingSince = null; hearReachable(null) }, REACHABLE_STALE_MS)
+          hearReachable({ ...m.reachable, healingLong: healingSince !== null && now - healingSince >= HEALING_LONG_MS })
+        }
         if (m.transport && m.transport !== lastTransport) { lastTransport = m.transport; transportCbs.forEach((cb) => cb(m.transport)) }
         // absent rather than empty when an older engine or a synthesized reply omits it, so the strip
         // keeps the last real count instead of blinking to nothing
@@ -840,6 +865,7 @@ export const createTorrentClient = (): EngineClient => {
     prepare: (viewer, handle, fileIndex) => send({ type: 'watch', viewer, handle, fileIndex, fromOffset: 0, prepare: true }),
     unwatch: (viewer) => send({ type: 'unwatch', viewer }),
     destroy: () => {
+      clearTimeout(reachableHeard)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('pagehide', onPageHide)
       stopSeedingPolicy()

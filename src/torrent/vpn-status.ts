@@ -20,7 +20,8 @@ import { intl } from '../i18n'
  *
  * UNREACHABLE is an engine behind the relay with neither: nothing is carrying anything, and every
  * torrent sits on "Loading torrent…" with zero peers and no error anywhere on screen. That is the
- * state this readout was built to name.
+ * state this readout was built to name. A listener healing for a minute without a break reads the same,
+ * with no line under it, while the engine goes on retrying.
  *
  * OFF is the person's choice, and nothing failed: the engine runs with no relay and its peers are
  * the browser's own WebRTC connections.
@@ -50,18 +51,26 @@ const LABEL = defineMessages<VpnState>({
 export const vpnLabels = (): string[] => Object.values(LABEL).map((label) => intl.formatMessage(label))
 
 /**
- * Null while the engine has said nothing: not knowing is not the same as off. `wanted` is the stored choice of
- * the VPN, where the caller draws a switch: an engine on the other transport reads as waiting.
+ * Null while the engine has said nothing, or nothing for 10 s (the client then drops its reading): not knowing is not
+ * the same as off. `wanted` is the stored choice of the VPN, where the caller draws a switch: an engine on the other
+ * transport reads as waiting.
  */
 export const vpnStatus = (reachable: Reachability | null, transport?: EngineTransport | null, wanted?: boolean): VpnStatus | null => {
   const answer = (state: VpnState, detail: string | null = null): VpnStatus => ({ state, label: intl.formatMessage(LABEL[state]), detail })
   if (wanted !== undefined && transport && (transport === 'relay') !== wanted) return answer('waiting')
   if (transport === 'direct') return answer('off')
   if (!reachable) return null
+  const state = engineVpnState(reachable)
+  if (state === 'healing') return reachable.healingLong ? answer('unreachable') : answer('healing')
+  if (state === 'on') return answer('on')
+  return answer('unreachable', intl.formatMessage({ id: 'No peers can connect. Try reloading the page.', defaultMessage: 'No peers can connect. Try reloading the page.' }))
+}
+
+/** What the engine's own reading says, before the page's clock has a say (`healingLong`). */
+export const engineVpnState = (reachable: Reachability): 'on' | 'healing' | 'unreachable' => {
   // an engine older than this readout sends no `listeners` at all, and a missing field cannot be
   // read as a healthy one: nothing is KNOWN to be bound, so it cannot claim On
   const listeners = reachable.listeners ?? []
-  if (reachable.port !== null && listeners.some((l) => l.up)) return answer('on')
-  if (listeners.some((l) => l.healing)) return answer('healing')
-  return answer('unreachable', intl.formatMessage({ id: 'No peers can connect. Try reloading the page.', defaultMessage: 'No peers can connect. Try reloading the page.' }))
+  if (reachable.port !== null && listeners.some((l) => l.up)) return 'on'
+  return listeners.some((l) => l.healing) ? 'healing' : 'unreachable'
 }

@@ -96,7 +96,15 @@ test.afterAll(async () => {
 // browser's answers about storage, which a test sets through `answer`
 const standIns = (folder: string) => {
   const heard = new Set<EventListener>()
-  const engine = (data: unknown) => { for (const listener of heard) listener(new MessageEvent('message', { data })) }
+  // The engine posts its state every 500 ms, and the page forgets a reading it has heard nothing after for 10 s. So the
+  // stand-in says its last state again once a test has been quiet for 5 s, and stops at an engine's reset.
+  let quiet: ReturnType<typeof setTimeout> | undefined
+  const engine = (data: unknown) => {
+    const type = (data as { type?: string } | null)?.type
+    if (type === 'state' || type === 'engine-reset') clearTimeout(quiet)
+    if (type === 'state') quiet = setTimeout(() => engine(data), 5_000)
+    for (const listener of heard) listener(new MessageEvent('message', { data }))
+  }
   // the reads a save asks for, each answered with zeroes once the test calls answerReads, or failed with the words
   // it hands refuseReads
   const reads: { id: number, len: number }[] = []

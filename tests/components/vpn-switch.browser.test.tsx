@@ -76,7 +76,7 @@ const mountOff = (reachable: Reachability | null = NO_PORT, transport: EngineTra
 
 const strong = (c: HTMLElement) => c.querySelector('strong')
 const stat = (c: HTMLElement) => c.querySelector('.stat.vpn') as HTMLElement
-const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement | null
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 
 describe('the VPN switch says what the engine runs on', () => {
   it('says On when the relay holds a port and a socket is bound to it', async () => {
@@ -124,6 +124,13 @@ describe('the VPN switch says what the engine runs on', () => {
   it('says Reconnecting rather than Unreachable while the tunnel is being reclaimed', async () => {
     const { container } = await mount(HEALING)
     expect(strong(container)?.textContent).toBe('Reconnecting')
+  })
+
+  it('says Unreachable with no line once the tunnel has been healing for a minute', async () => {
+    const { container } = await mount({ ...HEALING, healingLong: true })
+    expect(strong(container)?.textContent).toBe('Unreachable')
+    expect(stat(container).classList).toContain('error')
+    expect(stat(container).getAttribute('data-tooltip-content')).toBeNull()
   })
 
   it('survives an engine too old to send listeners, rather than taking the route down', async () => {
