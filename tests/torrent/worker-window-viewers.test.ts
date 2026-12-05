@@ -7,9 +7,9 @@ import { installWorkerGlobals } from '../utils/worker-rig'
  * viewer's chunk and a read in flight are never dropped or have their requests taken back, and the
  * room is shared with every other file being watched.
  *
- * The ceiling is known to be fixed from an earlier session, so the first pass windows without the
- * usage having to move. Numbers as in `worker-window.test.ts`: a fixed 10 GiB, 25 GiB films of
- * 16 MiB pieces in 64 MiB chunks.
+ * The ceiling is known from a write the browser refused at the stated 10 GiB, at the start of the
+ * session. Numbers as in `worker-window.test.ts`: a fixed 10 GiB, 25 GiB films of 16 MiB pieces in
+ * 64 MiB chunks.
  */
 
 const MiB = 1024 * 1024
@@ -22,6 +22,7 @@ const PACK = 'a'.repeat(40)
 const A = 'b'.repeat(40)
 const LIBRARY = 'c'.repeat(40)
 const B = 'd'.repeat(40)
+const REFUSED = 'f0'.repeat(20)
 
 const state = vi.hoisted(() => ({
   chunks: new Map<string, number[]>(),
@@ -36,11 +37,15 @@ const state = vi.hoisted(() => ({
   // whether the pack's every piece is held, which is what lets a prepare beside its film go ahead
   packHeld: false,
   claims: new Map<number, { fileIndex: number }[]>(),
+  // the download whose write the browser refused, and what else the origin held then
+  refused: 0,
+  extra: 0,
+  reads: [] as number[],
 }))
 
 // what every chunk held costs, and a MiB besides
-const usage = () => [...state.chunks.values()].reduce((sum, held) => sum + held.length * C, MiB)
-const rig = installWorkerGlobals({ estimate: async () => ({ usage: usage(), quota: 10 * GiB }) })
+const usage = () => [...state.chunks.values()].reduce((sum, held) => sum + held.length * C, MiB + state.extra)
+const rig = installWorkerGlobals({ estimate: async () => { state.reads.push(usage()); return { usage: usage(), quota: 10 * GiB } } })
 
 const one = (h: number, path: string, size: number) =>
   ({ storageIndex: h, pieceLength: PIECE, numPieces: Math.ceil(size / PIECE), totalSize: size, contentSize: size, files: [{ path, offset: 0, size, pad: false }] })
@@ -58,6 +63,7 @@ vi.mock('libtorrent-wasm', async () => {
         const hash = state.hashes.get(h)
         if (hash === 'a'.repeat(40)) return { storageIndex: h, pieceLength: PIECE, numPieces: (FILM + 4 * PIECE) / PIECE, totalSize: FILM + 4 * PIECE, contentSize: FILM + 4 * PIECE, files: [{ path: 'p/film.mkv', offset: 0, size: FILM, pad: false }, { path: 'p/extra.mkv', offset: FILM, size: 4 * PIECE, pad: false }] }
         if (hash === 'c'.repeat(40)) return one(h, 'library.mkv', 3 * GiB)
+        if (hash === 'f0'.repeat(20)) return one(h, 'other.mkv', C)
         return hash === 'b'.repeat(40) || hash === 'd'.repeat(40) ? one(h, 'film.mkv', FILM) : null
       },
       bitfield: (h: number) => state.packHeld && state.hashes.get(h) === 'a'.repeat(40) ? { pieces: new Uint8Array(256).fill(255) } : null,
@@ -93,7 +99,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
     usageOf: async (savePath: string) => (state.chunks.get(savePath.slice(-40))?.length ?? 0) * C,
     // the engine's storage id here is the handle
     usageOfStorage: async (id: number) => (state.chunks.get(state.hashes.get(id) ?? '')?.length ?? 0) * C,
-    refusedFile: () => undefined,
+    refusedFile: (id: number) => (id === state.refused ? 0 : undefined),
   }),
 }))
 vi.mock('../../src/torrent/chunked-storage', () => ({
@@ -109,8 +115,7 @@ vi.mock('../../src/torrent/chunked-storage', () => ({
   }),
 }))
 vi.mock('idb-keyval', () => {
-  // what an earlier session saw of the ceiling
-  const store = new Map<string, unknown>([['ripple:ceiling-fixed', true]])
+  const store = new Map<string, unknown>()
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },
@@ -141,6 +146,21 @@ describe('a window and everything else reading', () => {
   it('gives players on two files of one torrent the whole-file plan', async () => {
     await import('../../src/torrent/worker')
     await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
+    // a write of another film refused with the origin at its stated 10 GiB: the room from then on. It holds all of
+    // itself, so it owes nothing
+    state.chunks.set(REFUSED, [0])
+    const refused = await add(REFUSED, true)
+    rig.send({ type: 'watch', viewer: 'r', handle: refused, fileIndex: 0, fromOffset: 0 })
+    state.refused = refused
+    state.extra = 10 * GiB - usage()
+    rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '1f'.repeat(20) })
+    await vi.waitFor(() => expect(state.reads).toContain(10 * GiB))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    state.extra = 0
+    state.refused = 0
+    state.chunks.delete(REFUSED)
+    rig.send({ type: 'unwatch', viewer: 'r' })
+    rig.send({ type: 'remove', handle: refused })
     pack = await add(PACK, true)
     rig.send({ type: 'watch', viewer: 'p1', handle: pack, fileIndex: 0, fromOffset: 0 })
     rig.send({ type: 'watch', viewer: 'p2', handle: pack, fileIndex: 1, fromOffset: 0 })
@@ -154,7 +174,7 @@ describe('a window and everything else reading', () => {
     rig.send({ type: 'unwatch', viewer: 'p1' })
   })
 
-  it('plans the window on the first pass, from the ceiling an earlier session saw', async () => {
+  it('plans the window on the first pass once a refused write has shown the ceiling', async () => {
     state.chunks.set(A, [0, LAST])
     a = await add(A, true)
     rig.send({ type: 'watch', viewer: 'a', handle: a, fileIndex: 0, fromOffset: 0 })

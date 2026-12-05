@@ -86,8 +86,7 @@ vi.mock('../../src/torrent/chunked-storage', () => ({
   createChunkedStorage: () => ({ chunkBytesOf: () => 64 * 1024 * 1024, chunksOf: () => [], footprint: () => 0, drop: async () => {} }),
 }))
 vi.mock('idb-keyval', () => {
-  // the session that watched the earlier film saw the ceiling hold, as Firefox's does
-  const store = new Map<string, unknown>([['ripple:torrents', [earlier]], ['ripple:ceiling-fixed', true]])
+  const store = new Map<string, unknown>([['ripple:torrents', [earlier]]])
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },

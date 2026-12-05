@@ -4,11 +4,11 @@ import { C, chunks, GiB, installBatch, MiB, state } from '../utils/batch-rig'
 import { sessions } from '../utils/worker-rig'
 
 /**
- * A batch played in stub's frame on Brave: the same player moves to the next file of one temporary torrent, and the
- * file it left gives its room back once the next one needs it.
+ * A batch played in stub's frame with a fixed 2 GiB room: the same player moves to the next file of one temporary
+ * torrent, and the file it left gives its room back once the next one needs it.
  *
- * Brave 1.100.59 states a fixed 2 GiB in every context and refuses no write past it (measured 2026-12-05, 12 GiB
- * written), so the ceiling reads as fixed and everything is sized to 2 GiB.
+ * The room is known once the browser refuses a write there, as Firefox does at its fixed quota. A stated 2 GiB alone
+ * is no room: Brave states it and refuses nothing past it (`worker-window-batch-brave.test.ts`).
  */
 
 vi.mock('@fkn/lib/net', () => ({}))
@@ -19,7 +19,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: (await import('../utils/batch-rig')).hybridStorage,
 }))
 vi.mock('../../src/torrent/chunked-storage', async () => ({ createChunkedStorage: (await import('../utils/batch-rig')).chunkedStorage }))
-vi.mock('idb-keyval', async () => (await import('../utils/batch-rig')).keyval(true))
+vi.mock('idb-keyval', async () => (await import('../utils/batch-rig')).keyval())
 
 const AMPLE = 'd'.repeat(40)
 const WHOLE = 'a'.repeat(40)
@@ -41,12 +41,13 @@ const MOVED = 'ab'.repeat(20)
 const QUEUED = 'cd'.repeat(20)
 const QUEUED_COLD = 'ef'.repeat(20)
 
-const { rig, add, drops, full, grow, pass, tick, watch, windowed } = installBatch(() => 2 * GiB)
+const { rig, add, drops, full, grow, pass, refuseAt, tick, watch, windowed } = installBatch(() => 2 * GiB)
 
 describe('the file a player left in a batch, on a fixed ceiling', () => {
   it('stays while the next one has room besides it', async () => {
     await import('../../src/torrent/worker')
     await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
+    await refuseAt(2 * GiB)
     const h = await add(AMPLE, { sizes: [320 * MiB, 1400 * MiB], chunks: [chunks(0, 5), []] })
     watch(h, 0)
     await pass()

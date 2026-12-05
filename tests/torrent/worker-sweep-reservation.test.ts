@@ -34,7 +34,8 @@ const dl = fakeDir('dl', [fakeDir(RESERVED), fakeDir(CONTROL)])
  * A FULL origin until the sweep has given something back, and the space it gave back after.
  *
  * Full, because `runOrphanSweep` is called from the pass when `isOriginFull`, which is the extra
- * sweep a large copy provokes: 32 MiB left, under what the film being watched owes. Nothing is
+ * sweep a large copy provokes: 32 MiB left, under what the film being watched owes, and a write of the
+ * film refused, which is what makes the room known. Nothing is
  * watched until the reservation has been sent, so no pass before then sweeps. The drop afterwards
  * is what lets `settleAfterDelete` return on its first poll rather than waiting out four seconds of
  * them, and the count of estimates read after it says the sweep finished.
@@ -69,8 +70,8 @@ vi.mock('libtorrent-wasm', async () => {
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/torrent/hybrid-storage')>()),
-  // nothing of the film on disk yet, so it owes its whole size
-  createHybridStorage: () => ({ usageOf: async () => 0, usageOfStorage: async () => 0, refusedFile: () => undefined }),
+  // nothing of the film on disk yet, so it owes its whole size, and its write was refused
+  createHybridStorage: () => ({ usageOf: async () => 0, usageOfStorage: async () => 0, refusedFile: () => 0 }),
 }))
 vi.mock('idb-keyval', () => ({
   // an empty library, so every hash-named directory down there is an orphan unless something claims it

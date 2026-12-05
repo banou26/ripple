@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  ALLOWANCE_CHUNKS, MIN_WINDOW_CHUNKS, RUNWAY_CHUNKS, SLACK_CHUNKS, chunksReached, isWindowed, piecesOf, planWindow, shareRoom, shouldTrickle, watchCeiling,
+  ALLOWANCE_CHUNKS, MIN_WINDOW_CHUNKS, RUNWAY_CHUNKS, SLACK_CHUNKS, chunksReached, isWindowed, piecesOf, planWindow, shareRoom, shouldTrickle,
 } from '../../src/torrent/window-plan'
 
 const MiB = 1024 * 1024
@@ -144,38 +144,5 @@ describe('the trickle', () => {
     // a full window leaves the allowance, three chunks, and that is not short
     expect(shouldTrickle(false, 3 * C, C)).toBe(false)
     expect(shouldTrickle(false, C, C)).toBe(false)
-  })
-})
-
-describe('telling a fixed ceiling from a floating one', () => {
-  const firefox = (usedBytes: number) => ({ usedBytes, headroomBytes: 10 * GiB - usedBytes })
-  const chromium = (usedBytes: number) => ({ usedBytes, headroomBytes: 10 * GiB })
-
-  it('calls Firefox fixed once usage rose a chunk while its headroom fell with it', () => {
-    let c = watchCeiling(undefined, firefox(128 * MiB), C)
-    expect(c.fixed).toBeUndefined()
-    c = watchCeiling(c, firefox(160 * MiB), C)
-    expect(c.fixed).toBeUndefined()
-    c = watchCeiling(c, firefox(200 * MiB), C)
-    expect(c.fixed).toBe(true)
-    // an eviction lowers usage and changes nothing about the ceiling
-    expect(watchCeiling(c, firefox(50 * MiB), C).fixed).toBe(true)
-  })
-
-  it('calls Chromium floating once usage rose a chunk, where a 25 GiB file with 128 MiB on disk would otherwise window', () => {
-    let c = watchCeiling(undefined, chromium(128 * MiB), C)
-    expect(c.fixed).toBeUndefined()
-    for (let used = 192 * MiB; used < 2 * GiB; used += C) {
-      c = watchCeiling(c, chromium(used), C)
-      expect(c.fixed).toBe(false)
-    }
-    // THE CONTROL: the room those numbers give is one the 25 GiB file would window in
-    expect(isWindowed(FILM.size, 10 * GiB, C)).toBe(true)
-  })
-
-  it('keeps what an earlier session learned until usage moves enough to tell again', () => {
-    const remembered = { ...chromium(3 * GiB), fixed: true }
-    expect(watchCeiling(remembered, chromium(3 * GiB + C / 2), C).fixed).toBe(true)
-    expect(watchCeiling(remembered, chromium(3 * GiB + C), C).fixed).toBe(false)
   })
 })

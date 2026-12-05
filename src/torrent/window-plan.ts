@@ -1,5 +1,5 @@
 /**
- * Which part of a watched cache file stays on disk when the file is bigger than the room a fixed
+ * Which part of a watched cache file stays on disk when the file is bigger than the room a known
  * browser ceiling leaves it, and what the engine downloads meanwhile. Pure, and decided in chunks of
  * the chunked storage (`chunked-storage.ts`).
  *
@@ -174,29 +174,3 @@ export const planWindow = ({ file, chunkBytes, room, reader, held, pinned = [] }
  */
 export const shouldTrickle = (aheadHeld: boolean, roomLeftBytes: number, chunkBytes: number): boolean =>
   aheadHeld || roomLeftBytes < chunkBytes
-
-/** `fixed` is undefined until a chunk of growth has shown which kind of ceiling it is. */
-export type Ceiling = { usedBytes: number, headroomBytes: number, fixed?: boolean }
-
-/**
- * Whether the browser's ceiling is fixed: once usage has risen by a chunk, the headroom the platform
- * states (`quota - usage` from `navigator.storage.estimate()` itself) fell by at least half of it.
- *
- * Firefox holds its quota while usage rises, so its headroom falls byte for byte (measured on Firefox
- * 157 in the stub frame, 2026-10-19). Chromium raises its quota by what was written, so its headroom
- * stays about 10 GiB and the file has room however big it is (measured on Chromium 149 in a frame,
- * 2026-10-19). `@banou/ponyfill`'s `estimate()` reports the narrowest quota it has seen, on purpose,
- * which makes both look fixed, so this reads the platform's own figures. Usage is the ponyfill's
- * measured one, since Chromium's own can leave OPFS out.
- */
-export const watchCeiling = (
-  was: Ceiling | undefined,
-  now: { usedBytes: number, headroomBytes: number },
-  chunkBytes: number,
-): Ceiling => {
-  // a first reading, an eviction, or a grant that raised the ceiling: measure from here
-  if (!was || now.usedBytes < was.usedBytes || now.headroomBytes > was.headroomBytes) return { ...now, fixed: was?.fixed }
-  const rose = now.usedBytes - was.usedBytes
-  if (rose < chunkBytes) return was
-  return { ...now, fixed: was.headroomBytes - now.headroomBytes >= rose / 2 }
-}

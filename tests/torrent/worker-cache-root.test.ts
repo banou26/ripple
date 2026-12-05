@@ -62,7 +62,8 @@ vi.mock('libtorrent-wasm', async () => {
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/torrent/hybrid-storage')>()),
-  createHybridStorage: () => ({ usageOf: async () => 0, usageOfStorage: async () => 0, refusedFile: () => undefined }),
+  // the film's write was refused, which is what makes the origin known to be full
+  createHybridStorage: () => ({ usageOf: async () => 0, usageOfStorage: async () => 0, refusedFile: () => 0 }),
 }))
 vi.mock('idb-keyval', () => {
   const store = new Map<string, unknown>()

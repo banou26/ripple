@@ -7,8 +7,9 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 
 /**
  * The room downloads the person keeps leave for a temporary film (RIPPLE-185), on a room Firefox holds fixed at
- * 10 GiB. The storages ask the engine before a write grows what browser storage is charged; this drives that question
- * the way their writes do, with the browser's own refusal past the real limit.
+ * 10 GiB, known once the browser refuses a write there. The storages ask the engine before a write grows what browser
+ * storage is charged; this drives that question the way their writes do, with the browser's own refusal past the real
+ * limit.
  */
 
 const MiB = 1024 * 1024
@@ -19,7 +20,7 @@ const KEPT_HASH = 'a'.repeat(40)
 const FILM_HASH = 'f'.repeat(40)
 
 const state = vi.hoisted(() => ({
-  used: 0, floating: false, reads: 0, held: 0, refused: undefined as number | undefined, filmRefused: undefined as number | undefined,
+  used: 0, reads: 0, held: 0, refused: undefined as number | undefined, filmRefused: undefined as number | undefined,
   // what each temporary torrent a page played seconds ago holds, by hash, and no one has played it since
   graced: new Map<string, number>(),
   // what each storage was built to ask: the person's download is in the shared root, the film in the cache
@@ -28,8 +29,7 @@ const state = vi.hoisted(() => ({
   slow: null as Promise<void> | null,
 }))
 
-// Chromium's floats 10 GiB above whatever is held
-const quota = () => (state.floating ? state.used + 10 * 1024 * 1024 * 1024 : 10 * 1024 * 1024 * 1024)
+const quota = () => 10 * 1024 * 1024 * 1024
 const rig = installWorkerGlobals({
   estimate: async () => {
     state.reads++
@@ -88,8 +88,7 @@ vi.mock('../../src/torrent/chunked-storage', () => ({
   },
 }))
 vi.mock('idb-keyval', () => {
-  // a session before saw the ceiling hold, as Firefox's does
-  const store = new Map<string, unknown>([['ripple:ceiling-fixed', true]])
+  const store = new Map<string, unknown>()
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },
@@ -111,7 +110,7 @@ let adds = 0
 const pass = async () => {
   const before = state.reads
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + String(++adds).padStart(40, '0') })
-  await vi.waitFor(() => expect(state.reads).toBeGreaterThanOrEqual(before + 2))
+  await vi.waitFor(() => expect(state.reads).toBeGreaterThan(before))
   await new Promise((resolve) => setTimeout(resolve, 300))
 }
 
@@ -123,7 +122,7 @@ const full = () => rig.of('storage-full').at(-1)?.full ?? false
 const ephemeral = (handle: number) => (rig.of('state').at(-1)?.torrents as { handle: number, ephemeral: boolean }[] | undefined)
   ?.find((t) => t.handle === handle)?.ephemeral
 
-it('stops a download the person keeps short of the reserve, and a temporary film then plays through its window', async () => {
+it('stops a download the person keeps short of the reserve once a write was refused, and a temporary film then plays through its window', async () => {
   // room for seven steps past the reserve
   state.used = LIMIT - RESERVE_BYTES - 7 * STEP
   await import('../../src/torrent/worker')
@@ -131,6 +130,30 @@ it('stops a download the person keeps short of the reserve, and a temporary film
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + KEPT_HASH })
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + FILM_HASH, ephemeral: true })
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(2))
+  await pass()
+
+  // THE CONTROL: a stated limit is no ceiling until the browser refuses a temporary film's write, so the download
+  // grows past the reserve to the browser's own limit, and its own refusal shows nothing: one write of it can grow its
+  // file by gigabytes, far under the ceiling
+  for (let round = 0; round < 2; round++) {
+    state.used = LIMIT - RESERVE_BYTES - 7 * STEP
+    let grew = 0
+    for (let step = 0; step < 20 && grow(1, STEP); step++) grew++
+    expect(grew).toBe(10)
+    expect(grow(1, LIMIT - state.used)).toBe(true)
+    expect(grow(1, 1)).toBe(false)
+    state.refused = 0
+    await pass()
+  }
+  // a film's write refused there: the room from then on
+  rig.send({ type: 'watch', viewer: 'player', handle: 2, fileIndex: 0, fromOffset: 0 })
+  state.filmRefused = 0
+  await pass()
+  rig.send({ type: 'unwatch', viewer: 'player' })
+  state.filmRefused = undefined
+  state.refused = undefined
+  // the person then removed other downloads, and the room the refusal showed holds this one to the reserve
+  state.used = LIMIT - RESERVE_BYTES - 7 * STEP
   await pass()
 
   let admitted = 0
@@ -199,7 +222,6 @@ it('counts a write that lands while the browser is being asked, which the figure
   await vi.waitFor(() => expect(state.reads).toBeGreaterThan(before))
   expect(grow(1, GiB)).toBe(true)
   answer()
-  await vi.waitFor(() => expect(state.reads).toBeGreaterThanOrEqual(before + 2))
   await new Promise((resolve) => setTimeout(resolve, 300))
   // the pass measured 5 GiB free, the gigabyte written meanwhile not among it
   const left = 5 * GiB - RESERVE_BYTES - GiB
@@ -289,19 +311,4 @@ it('counts a temporary film\'s growth in the cache, and stops it once the person
   expect(grow(2, 1)).toBe(false)
   rig.send({ type: 'set-temporary', infoHash: FILM_HASH, temporary: true })
   await pass()
-})
-
-// Chromium states 10 GiB above whatever is written and takes it all, so a 40 GiB extent was accepted (Chromium 149,
-// 2026-10-19): only the browser refuses there, once a filling disk makes the ceiling read as fixed
-it('leaves a ceiling that floats to the browser, until it refuses a temporary film\'s write', async () => {
-  state.floating = true
-  await pass()
-  expect(grow(2, 128 * MiB)).toBe(true)
-  await pass()
-  expect(grow(1, 8 * GiB)).toBe(true)
-
-  rig.send({ type: 'watch', viewer: 'player', handle: 2, fileIndex: 0, fromOffset: 0 })
-  state.filmRefused = 0
-  await pass()
-  expect(grow(1, 1)).toBe(false)
 })

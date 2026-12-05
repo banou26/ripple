@@ -5,7 +5,7 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 /**
  * A cache film playing through a window in a frame, handed to Ripple's own tab: the engine answers
  * with a fresh blob and the chunks it holds, and keeps every one of them until the handover ends.
- * The rig is `worker-window.test.ts`'s: a fixed 10 GiB, a 25 GiB film of 16 MiB pieces.
+ * The rig is `worker-window.test.ts`'s: a fixed 10 GiB the browser refused a write at, a 25 GiB film of 16 MiB pieces.
  */
 
 const MiB = 1024 * 1024
@@ -20,6 +20,7 @@ const LAST = FILM / C - 1
 const state = vi.hoisted(() => ({
   used: 0,
   held: 0,
+  refused: false,
   chunks: [] as number[],
   events: [] as (string | number)[][],
   keeps: [] as unknown[],
@@ -66,7 +67,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => ({
     usageOf: async (savePath: string) => (savePath.endsWith(FILM_HASH) ? state.held : 0),
     usageOfStorage: async (id: number) => (id === 0 ? state.held : 0),
-    refusedFile: () => undefined,
+    refusedFile: (id: number) => (state.refused && id === 0 ? 0 : undefined),
   }),
 }))
 vi.mock('../../src/torrent/chunked-storage', () => ({
@@ -120,11 +121,16 @@ describe('a windowed cache film handed to Ripple\'s own tab', () => {
     await vi.waitFor(() => expect(rig.of('added')).toHaveLength(1))
     rig.send({ type: 'watch', viewer: 'player', handle: 1, fileIndex: 0, fromOffset: 0 })
     await vi.waitFor(() => expect(state.keeps.length).toBeGreaterThan(0))
-    // a second estimate with the quota where it was: the ceiling is fixed
-    state.used += C
-    state.held += C
+    // the film fills the stated 10 GiB and the browser refuses a write there, then the drop gives the rest back
+    const [held, used] = [state.held, state.used]
+    state.held = 10 * GiB - MiB
+    state.used = 10 * GiB
+    state.refused = true
     rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '0'.repeat(40) })
     await vi.waitFor(() => expect(windowed()).toBe(true))
+    state.held = held + C
+    state.used = used + C
+    state.refused = false
   })
 
   it('answers with a fresh blob, the magnet and every chunk it holds', async () => {

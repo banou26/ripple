@@ -8,7 +8,7 @@ import type { PeerInfo, Reachability, Session, TorrentFiles, TorrentStatus, Trac
 import type { ObservedStatus, RecoveryState } from './recovery'
 import type { Admit, MeasurableStorage } from './opfs-storage'
 import type { EvictionCandidate, StorageFull, Verdict } from './storage-budget'
-import type { Ceiling, FileGeometry, Range, WindowPlan } from './window-plan'
+import type { FileGeometry, Range, WindowPlan } from './window-plan'
 import type { Persisted, Removal, SaveLocation } from './library'
 
 import { magnetInfoHash, sameInfoHash } from './magnet'
@@ -21,7 +21,7 @@ import type { Totals, Uptime } from './uptime'
 
 import { NO_TOTALS, NO_UPTIME, TOTAL_KEYS, accumulate, mergeTotals, sessionUptime, totalUptime, worthWriting } from './uptime'
 import { MARGIN_BYTES, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
-import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND, chunksReached, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle, watchCeiling } from './window-plan'
+import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND, chunksReached, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
 // aliased: `storage` at module scope here is the hybrid backend, and the ponyfill's is
 // navigator.storage. Two different things that would otherwise want the same name.
 import { storage as originStorage } from '@banou/ponyfill'
@@ -827,21 +827,16 @@ const roomByHandle = new Map<number, number>()
 // torrents whose unwatched files the last budget pass gave up, for a watched file short of room
 const giving = new Set<number>()
 const trickling = new Set<number>()
-let ceiling: Ceiling | undefined
 /**
- * The usage a pass read after the browser refused a temporary torrent's write, on a ceiling seen to float: the real
- * ceiling from then on, so a watched film is windowed into it rather than stopped. Until growth shows which kind a
- * ceiling is, the stated figures decide, as on a fixed one. The limit is never taken under the usage, as writes can
- * still land past it. It holds until a new session, for the downloads the person keeps too: a ceiling floats on Chrome
- * with StaticStorageQuota, whose stated headroom never moves, so no later figure could show more room.
+ * The usage a pass read after the browser first refused a temporary film's write: the real ceiling from then on, so a
+ * watched film is windowed into it, a batch's left episodes are given back, and the downloads the person keeps are held
+ * to it. No stated figure is a ceiling before that: Brave states a fixed 2 GiB and refuses nothing past it, and Chrome
+ * with StaticStorageQuota states a headroom that never moves (2026-12-05). The limit is never taken under the usage,
+ * as writes can still land past it, and it holds until a new session.
  */
 let refusedCeiling: number | undefined
 // whether the ceiling is known, so a watched cache file and the downloads the person keeps are held to a room
-const bounded = () => !!ceiling?.fixed || refusedCeiling !== undefined
-// whether the ceiling was fixed when a session last saw, so a window is planned on the first pass
-// after a reload rather than once a chunk of growth has shown it again, at full speed meanwhile
-const CEILING_KEY = 'ripple:ceiling-fixed'
-let remembered: boolean | null | undefined
+const bounded = () => refusedCeiling !== undefined
 // the last estimate, and the cache's own count when it was read, for the room left between passes
 let lastMeasured: { space: Space, footprint: number } | null = null
 
@@ -1594,14 +1589,6 @@ const measureSpace = async (): Promise<Space | null> => {
   } catch { return null }
 }
 
-// the platform's own figures, not the ponyfill's latched quota; see `watchCeiling` for why
-const platformHeadroom = async (): Promise<number | null> => {
-  try {
-    const { usage, quota } = await navigator.storage.estimate()
-    return quota && usage !== undefined ? quota - usage : null
-  } catch { return null }
-}
-
 // Settled once half of `freed` is back, not at any drop: Firefox reported 1 MiB less while it had yet to count a
 // 1.6 GiB delete (2026-11-06). Half, because what a storage counts and what the browser charges can differ.
 const settleAfterDelete = async (before: number, freed = 0): Promise<Space | null> => {
@@ -1900,12 +1887,11 @@ const runStorageBudget = async () => {
   let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map(), left: new Map() }
   let candidates: EvictionCandidate[] = []
   let graced: EvictionCandidate[] = []
-  // On a floating ceiling the numbers cannot say it until a write is refused: the ponyfill latches
-  // the first quota, so a chunked file that grows past it reads as owing more than is free while
-  // every write still lands.
+  // Until a write is refused the numbers cannot say it: the ponyfill latches the first quota, so a file that grows
+  // past it reads as owing more than is free while every write still lands.
   const verdict = (space: Space): Verdict => ({
     ...space,
-    pendingBytes: ceiling?.fixed === false && refusedCeiling === undefined ? 0 : owed.laterBytes,
+    pendingBytes: bounded() ? owed.laterBytes : 0,
     refusedBytes: owed.refusedBytes,
     // what the unwatched files give back is cache too, so no pass calls the origin full before their drop lands
     candidates: [...candidates, ...graced, ...[...owed.left].map(([h, bytesOnDisk]) => ({ infoHash: infoHashByHandle.get(h) ?? '', usedAt: 0, bytesOnDisk }))],
@@ -1921,29 +1907,25 @@ const runStorageBudget = async () => {
     let space = await measureSpace()
     if (!space) return
     measured = space
-    if (remembered === undefined) remembered = await get(CEILING_KEY).catch(() => null) ?? null
     // the space the pass judges by, with the limit a refused write showed
-    const seen = async (now: Space): Promise<Space> => {
+    let earlier = 0
+    const seen = (now: Space): Space => {
       const footprint = cache.footprint()
-      const headroomBytes = await platformHeadroom()
-      if (headroomBytes !== null) {
-        const reading = { usedBytes: now.usedBytes, headroomBytes }
-        ceiling = watchCeiling(ceiling ?? (typeof remembered === 'boolean' ? { ...reading, fixed: remembered } : undefined), reading, CHUNK_BYTES)
-        if (ceiling.fixed !== undefined && ceiling.fixed !== remembered) {
-          remembered = ceiling.fixed
-          void set(CEILING_KEY, remembered).catch(() => {})
-        }
-        const refused = [...viewers.keys()].some((h) => {
-          const id = session?.files(h)?.storageIndex
-          return id !== undefined && ephemeralHandles.has(h) && isCacheSavePath(savePathByHandle.get(h)) && storage?.refusedFile(id) !== undefined
-        })
-        if (refusedCeiling === undefined && ceiling.fixed === false && refused) refusedCeiling = now.usedBytes
-      }
+      // a cache write grows by a chunk at most, so the browser refuses it within a chunk of the ceiling, where a write
+      // of a download the person keeps can grow its file by gigabytes at once
+      const refused = [...viewers.keys()].some((h) => {
+        const id = session?.files(h)?.storageIndex
+        return id !== undefined && ephemeralHandles.has(h) && isCacheSavePath(savePathByHandle.get(h)) && storage?.refusedFile(id) !== undefined
+      })
+      // a refusal first seen after a delete of this pass may have met the usage before it; only this pass's readings,
+      // as a ceiling that floats can be under a usage an earlier pass read
+      if (refusedCeiling === undefined && refused) refusedCeiling = Math.max(now.usedBytes, earlier)
+      earlier = now.usedBytes
       const judged = refusedCeiling === undefined ? now : { ...now, limitBytes: Math.min(now.limitBytes, Math.max(refusedCeiling, now.usedBytes)) }
       lastMeasured = { space: judged, footprint }
       return judged
     }
-    space = measured = await seen(space)
+    space = measured = seen(space)
     // before the list is read, so a pass whose list read fails still reports what the watched files owe
     owed = await owedByViewers(space)
     const collected = await collectCandidates(await loadList(), Date.now())
@@ -1983,7 +1965,7 @@ const runStorageBudget = async () => {
       const after = await settleAfterDelete(before, freed)
       // the delete landed and its effect cannot be read back, so there is still nothing honest to say
       if (!after) return
-      space = measured = await seen(after)
+      space = measured = seen(after)
       // the tail may have landed while the delete settled, and then the film owes nothing more
       owed = await owedByViewers(space, { evictable: candidates, graced })
     }
@@ -1995,7 +1977,7 @@ const runStorageBudget = async () => {
     // Out of torrents it may give up, but bytes nothing owns are always fair game and are exactly
     // what an account switch leaves behind, so sweep before calling the origin full.
     if (isOriginFull(verdict(space)) && await runOrphanSweep()) {
-      space = await seen((await settleAfterDelete(space.usedBytes)) ?? space)
+      space = seen((await settleAfterDelete(space.usedBytes)) ?? space)
       owed = await owedByViewers(space, { evictable: candidates, graced })
       for (const h of viewers.keys()) recovery.retry(h, Date.now())
       replanAll()

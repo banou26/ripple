@@ -1,9 +1,12 @@
 // What a room held by an earlier film does to the release a frame opens next, with the real engine and the
 // browser's own quota. Firefox holds a frame's room fixed, shrunk here to 2 GiB through its temporary storage limit
-// (the group limit is a fifth of it); Chromium's ceiling floats, and is the control. Nothing needs a byte to arrive,
-// so it runs headless: the torrents are made here and seeded with the library, and the earlier film's chunk files
-// are planted sparse, which the quota charges their whole extent, as it does a film that was watched. CI runs Chromium
-// only, so the fixed room is checked with --project=firefox (RIPPLE_FIREFOX names the store's Firefox on NixOS).
+// (the group limit is a fifth of it); Chromium's ceiling floats, and is the control. No byte arrives, so it runs
+// headless: the torrents are made here and seeded with the library, and the earlier film's chunk files are planted
+// sparse, which the quota charges their whole extent, as it does a film that was watched. With no byte, no write is
+// refused, and a stated room counts only once one is (APP-1292): a window, an episode left in a batch and the line
+// that nothing can make room wait for that, which needs a seeder, so the worker's unit tests carry them
+// (worker-window-room, worker-window-batch, worker-refused-write). CI runs Chromium only, so the fixed room is checked
+// with --project=firefox (RIPPLE_FIREFOX names the store's Firefox on NixOS).
 import type { Page } from '@playwright/test'
 
 import { createHash } from 'node:crypto'
@@ -63,13 +66,13 @@ const PAIR = torrent('Pair', [22 * CHUNK, 22 * CHUNK], 16 * MiB)
 
 type Earlier = { t: Fixture, kind: 'cache' | 'library' }
 // `chunks` is how many chunk files each of the opened torrent's files has on disk, by file index
-type Seed = { earlier: Earlier[], opened: Fixture, fixed: boolean, fileIndex?: number, chunks?: number[] }
+type Seed = { earlier: Earlier[], opened: Fixture, fileIndex?: number, chunks?: number[] }
 
 /**
  * The library as the session before left it: the films watched seconds ago and the release opened before, with their
  * metadata, and the films' bytes on disk. A cache film is in chunk files of its own; a library one is one plain file.
  */
-const seed = (page: Page, { earlier, opened, fixed, chunks = [] }: Seed) => page.evaluate(async ({ earlier, opened, fixed, chunks, CHUNK }) => {
+const seed = (page: Page, { earlier, opened, chunks = [] }: Seed) => page.evaluate(async ({ earlier, opened, chunks, CHUNK }) => {
   const now = Date.now()
   const pathOf = ({ t, kind }: typeof earlier[number]) => (kind === 'cache' ? '/cache/' : '/dl/') + t.infoHash
   const list = [
@@ -84,7 +87,6 @@ const seed = (page: Page, { earlier, opened, fixed, chunks = [] }: Seed) => page
       const tx = open.result.transaction('keyval', 'readwrite')
       const store = tx.objectStore('keyval')
       store.put(list, 'ripple:torrents')
-      if (fixed) store.put(true, 'ripple:ceiling-fixed')
       for (const t of [...earlier.map((e) => e.t), opened]) store.put(new Uint8Array(t.bytes), 'ripple:torrent:' + t.infoHash)
       tx.oncomplete = () => { open.result.close(); resolve() }
       tx.onerror = () => reject(tx.error)
@@ -113,7 +115,7 @@ const seed = (page: Page, { earlier, opened, fixed, chunks = [] }: Seed) => page
   const worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })))
   await new Promise((resolve) => { worker.onmessage = resolve; worker.postMessage({ files }) })
   worker.terminate()
-}, { earlier, opened, fixed, chunks, CHUNK })
+}, { earlier, opened, chunks, CHUNK })
 
 // in the player's frame only: what the engine says about the room and the torrents, as it says it
 const spy = () => {
@@ -193,7 +195,7 @@ test.describe('a room Firefox holds fixed', () => {
 
   test('gives the film watched before up for the episode opened after it, and never calls the episode too big', async ({ page }) => {
     test.setTimeout(120_000)
-    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: BATCH, fixed: true, fileIndex: 3 })
+    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: BATCH, fileIndex: 3 })
     // the film's grace is 15 s from when it was last used
     await expect.poll(async () => { const seen = await look(); return !seen.kept[FILM.infoHash] && seen.running && seen.free > 229.5 * MiB }, { timeout: 75_000, intervals: [1_000] }).toBe(true)
     await page.waitForTimeout(2_000)
@@ -206,43 +208,47 @@ test.describe('a room Firefox holds fixed', () => {
     expect(last.spinning, 'the spinner check cannot see a spinner').toBe(true)
   })
 
-  test('plays a release bigger than the room through a window, once the film before it is given up', async ({ page }) => {
+  // the film before it would give room for a window, and giving it up cannot make the release fit whole
+  test('neither windows a release bigger than the room nor calls it too big before a write of it is refused', async ({ page }) => {
     test.setTimeout(120_000)
-    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: BIG, fixed: true })
-    await expect.poll(async () => { const seen = await look(); return !seen.kept[FILM.infoHash] && seen.windowed && seen.running }, { timeout: 75_000, intervals: [1_000] }).toBe(true)
-    await expect.poll(async () => (await look()).line ?? '', { timeout: 10_000 }).toContain(WINDOW_NOTE)
-    await shot(page, 'window')
-    expect(lines.filter((line) => STORAGE_LINE.test(line)), 'the release was called too big').toEqual([])
-    expect((await look()).full.filter(Boolean)).toEqual([])
+    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: BIG })
+    await expect.poll(async () => (await look()).running, { timeout: 30_000 }).toBe(true)
+    // past the film's grace, when a window would have given it up
+    await page.waitForTimeout(20_000)
+    const seen = await look()
+    await shot(page, 'no-window')
+    expect(seen.windowed).toBe(false)
+    expect(seen.kept[FILM.infoHash], 'the film was given up for a window nothing asked for').toBe(true)
+    expect(lines.filter((line) => STORAGE_LINE.test(line) || line.includes(WINDOW_NOTE))).toEqual([])
+    expect(seen.full.filter(Boolean)).toEqual([])
+    // THE CONTROL: no byte arrives, so the player is still loading, which the spinner check can see
+    expect(seen.spinning, 'the spinner check cannot see a spinner').toBe(true)
   })
 
-  // Stub opens the next episode in place, so the one before stays in the same watched torrent, which is no cold cache,
-  // and leaves the next one too little room for a window. Brave 1.100.59 states the same fixed 2 GiB and took this path
-  // too, run once on 2026-12-05.
-  test('gives the episode watched before up for the next one of the same batch, and never calls it too big', async ({ page }) => {
-    test.setTimeout(120_000)
-    const { look, lines } = await open(page, { earlier: [], opened: PAIR, fixed: true, fileIndex: 1, chunks: [22, 9] })
+  // Stub opens the next episode in place, so the one before stays in the same watched torrent, which is no cold cache.
+  // It is given up for the next one once a write of that one is refused, which takes a byte to arrive.
+  test('keeps the episode watched before beside the next one of the same batch until a write is refused, and never calls it too big', async ({ page }) => {
+    test.setTimeout(180_000)
+    const { look, lines } = await open(page, { earlier: [], opened: PAIR, fileIndex: 1, chunks: [22, 9] })
     const chunksOf = (seen: { chunks: string[] }, fileIndex: number) => seen.chunks.filter((name) => name.startsWith(`${fileIndex}-`)).length
-    await expect.poll(async () => {
-      const seen = await look()
-      return { before: chunksOf(seen, 0), running: seen.running, full: seen.full.some(Boolean) }
-    }, { timeout: 60_000, intervals: [1_000] }).toEqual({ before: 0, running: true, full: false })
-    await page.waitForTimeout(2_000)
+    // nothing is given up before a refusal, so the engine checks both planted episodes first: over 30 s in Firefox 151
+    await expect.poll(async () => (await look()).running, { timeout: 120_000, intervals: [1_000] }).toBe(true)
+    // the 10 s pass, twice
+    await page.waitForTimeout(22_000)
     const last = await look()
     await shot(page, 'next-episode')
+    expect(chunksOf(last, 0), 'THE CONTROL: the planted chunks are seen').toBe(22)
+    expect(chunksOf(last, 1), 'the next episode lost what it held').toBe(9)
     expect(lines.filter((line) => STORAGE_LINE.test(line)), 'the next episode was called too big').toEqual([])
     expect(last.full.filter(Boolean)).toEqual([])
-    expect(chunksOf(last, 1), 'the next episode lost what it held').toBe(9)
   })
 
   // A room held by the person's own download, with too little cache beside it for a window, so giving the cache up
-  // cannot make the release play: the line shows from the numbers, before any write is refused, with no spinner.
-  test('says in one line what to do when nothing can make room', async ({ page }) => {
+  // cannot make the release play. The line that says so waits for the first refused write, and gives nothing up.
+  test('says nothing about the room before a write is refused, and gives nothing up', async ({ page }) => {
     test.setTimeout(120_000)
-    const { look } = await open(page, { earlier: [{ t: OWN, kind: 'library' }, { t: CACHED, kind: 'cache' }], opened: BIG, fixed: true })
-    await expect.poll(async () => (await look()).line ?? '', { timeout: 30_000 }).toMatch(/^Too big for this browser's storage here\. Open it in Ripple to play it\.$/)
-    await expect(page.frameLocator('#ripple').getByRole('link', { name: 'Open it in Ripple' })).toHaveAttribute('href', /\/watch#/)
-    await expect.poll(async () => (await look()).spinning, { timeout: 5_000 }).toBe(false)
+    const { look, lines } = await open(page, { earlier: [{ t: OWN, kind: 'library' }, { t: CACHED, kind: 'cache' }], opened: BIG })
+    await expect.poll(async () => (await look()).running, { timeout: 30_000 }).toBe(true)
     // past the cached film's grace, when it would have gone if giving it up could help
     await page.waitForTimeout(20_000)
     await shot(page, 'nothing-to-give')
@@ -250,8 +256,9 @@ test.describe('a room Firefox holds fixed', () => {
     expect(seen.kept[OWN.infoHash], 'the person\'s own download was given up').toBe(true)
     expect(seen.kept[CACHED.infoHash], 'the cache was given up for nothing').toBe(true)
     expect(seen.windowed).toBe(false)
-    expect(seen.line).toMatch(/^Too big for this browser's storage here\./)
-    expect(seen.spinning).toBe(false)
+    expect(lines.filter((line) => STORAGE_LINE.test(line))).toEqual([])
+    expect(seen.full.filter(Boolean)).toEqual([])
+    expect(seen.spinning, 'THE CONTROL: the player is still loading').toBe(true)
   })
 })
 
@@ -267,7 +274,7 @@ test.describe('a room Chromium floats', () => {
     const fits = Math.min(BIG.size, Math.floor((quota - usage) / 4 / (16 * MiB)) * 16 * MiB)
     test.skip(fits < 256 * MiB, `Chromium's room here is ${Math.round(quota / MiB)} MiB, too small for the control`)
     const release = fits === BIG.size ? BIG : torrent('Floating', [fits], 16 * MiB)
-    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: release, fixed: false })
+    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: release })
     await expect.poll(async () => (await look()).running, { timeout: 30_000 }).toBe(true)
     // past the film's grace, when a fixed room would have planned a window
     await page.waitForTimeout(20_000)

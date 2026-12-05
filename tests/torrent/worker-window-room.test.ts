@@ -5,10 +5,9 @@ import { expect, it, vi } from 'vitest'
 import { installWorkerGlobals, sessions } from '../utils/worker-rig'
 
 /**
- * A windowed film owes only what its room has free, so the cold cache is given up for it, and a
- * write the browser refuses it is the window's to absorb rather than a reason to call the film too
- * big. `worker-window-floating.test.ts` is the control: the same cache and the same refusal on a
- * floating ceiling keep the cache and report the film too big, as before windows existed.
+ * A windowed film owes only what its room has free, so the cold cache is given up for it, and the
+ * write the browser refused it, which is what shows the room, is the window's to absorb rather than a
+ * reason to call the film too big.
  */
 
 const MiB = 1024 * 1024
@@ -91,15 +90,23 @@ it('gives the cold cache up for a windowed film, and does not call it too big wh
   await new Promise((resolve) => setTimeout(resolve, 300))
   expect(sessions[0]!.removed, 'an episode went before the ceiling was known').toEqual([])
 
+  // THE CONTROL: a chunk later, with the quota where it was, a stated quota is still no ceiling
   state.used += C
   state.held += C
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '0'.repeat(40) })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(sessions[0]!.removed).toEqual([])
+  expect(windowed()).toBe(false)
+
+  // the film fills the stated 10 GiB and the browser refuses a write of it
+  const fill = 10 * GiB - usage()
+  state.used += fill
+  state.held += fill
+  state.refused = true
+  rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '1'.repeat(40) })
   await vi.waitFor(() => expect(windowed()).toBe(true), { timeout: 8_000 })
   // all of it, in the pass that planned the window, oldest first
   expect(sessions[0]!.removed).toEqual([1, 2])
-
-  state.refused = true
-  rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '1'.repeat(40) })
   await new Promise((resolve) => setTimeout(resolve, 600))
   expect(rig.of('storage-full').filter((m) => m.full)).toEqual([])
 })

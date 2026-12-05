@@ -5,10 +5,10 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 /**
  * A write the browser refused, for a file the cache cannot make room for, is reported full.
  *
- * The numbers alone never say it for a file over the headroom: on Chromium the ceiling floats 10 GiB
- * above usage, so a 20 GiB file opening owes more than the headroom and still plays. What says it is
- * the refusal, which on Firefox 157 is the tail write of a file over the frame's fixed 10 GiB
- * (2026-10-19), and which `@banou/ponyfill` raises as a `QuotaExceededError` there as on Chromium.
+ * The numbers alone never say it for a file over the stated room: Chromium states 10 GiB above
+ * usage and Brave a fixed 2 GiB it never enforces, so a 20 GiB file opening owes more than the stated
+ * room and still plays. What says it is the refusal, which `@banou/ponyfill` raises as a
+ * `QuotaExceededError` in every engine, and the room is then the usage it was refused at.
  */
 
 const MiB = 1024 * 1024
@@ -18,10 +18,9 @@ const USED = 16 * MiB + 491_520
 const FILE = 20 * GiB
 const HASH = 'f'.repeat(40)
 
-const state = vi.hoisted(() => ({ usageOf: [] as unknown[][], refused: 0 as number | undefined, floating: false }))
+const state = vi.hoisted(() => ({ usageOf: [] as unknown[][], refused: 0 as number | undefined }))
 
-// a ceiling that floats stays 10 GiB above usage, as Chromium's does
-const rig = installWorkerGlobals({ estimate: async () => ({ usage: USED, quota: state.floating ? USED + LIMIT : LIMIT }) })
+const rig = installWorkerGlobals({ estimate: async () => ({ usage: USED, quota: LIMIT }) })
 
 vi.mock('@fkn/lib/net', () => ({}))
 vi.mock('@fkn/lib/dgram', () => ({}))
@@ -72,9 +71,8 @@ it('reports a refused write the cache cannot make room for as full, and the same
   // THE CONTROL: with nothing watched, a refusal is nobody's
   expect(rig.of('storage-full')).toEqual([])
 
-  // and with nothing refused, on a ceiling that floats, a file owing twice the headroom still plays
+  // and with nothing refused, a file owing twice the stated room still plays
   state.refused = undefined
-  state.floating = true
   rig.send({ type: 'watch', viewer: 'player', handle: 1, fileIndex: 0, fromOffset: 0 })
   await vi.waitFor(() => expect(state.usageOf, 'no pass ever asked what the file owes').toContainEqual([0, 0]))
   await new Promise((resolve) => setTimeout(resolve, 200))
@@ -82,11 +80,10 @@ it('reports a refused write the cache cannot make room for as full, and the same
 
   rig.send({ type: 'unwatch', viewer: 'player' })
   state.refused = 0
-  state.floating = false
   state.usageOf.length = 0
   rig.send({ type: 'watch', viewer: 'player', handle: 1, fileIndex: 0, fromOffset: 0 })
   await vi.waitFor(() => expect(state.usageOf, 'no pass ever asked what the file owes').toContainEqual([0, 0]))
   await vi.waitFor(() => expect(rig.of('storage-full')).toEqual([
-    { type: 'storage-full', full: true, usedBytes: USED, limitBytes: LIMIT },
+    { type: 'storage-full', full: true, usedBytes: USED, limitBytes: USED },
   ]))
 })

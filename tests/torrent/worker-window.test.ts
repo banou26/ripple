@@ -8,7 +8,7 @@ import { installWorkerGlobals } from '../utils/worker-rig'
  * trickle.
  *
  * The numbers are the stub frame on Firefox: a fixed 10 GiB, a 25 GiB remux of 16 MiB pieces in
- * 64 MiB chunks. The ceiling is seen to be fixed from two estimates, so the usage moves between them.
+ * 64 MiB chunks. The ceiling is known once the browser refuses a write at it.
  */
 
 const MiB = 1024 * 1024
@@ -24,6 +24,7 @@ type Reply = { forgotten: number, busy: number }
 const state = vi.hoisted(() => ({
   used: 0,
   held: 0,
+  refused: false,
   chunks: [] as number[],
   events: [] as (string | number)[][],
   keeps: [] as unknown[],
@@ -97,7 +98,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => ({
     usageOf: async (savePath: string) => (savePath.endsWith(FILM_HASH) ? state.held : 0),
     usageOfStorage: async (id: number) => (id === 0 ? state.held : 0),
-    refusedFile: () => undefined,
+    refusedFile: (id: number) => (state.refused && id === 0 ? 0 : undefined),
   }),
 }))
 vi.mock('../../src/torrent/chunked-storage', () => ({
@@ -132,7 +133,7 @@ const chunks = (from: number, to: number) => Array.from({ length: to - from }, (
 const LAST = FILM / C - 1
 
 describe('a cache film bigger than a fixed ceiling', () => {
-  it('plays through a window once the ceiling is seen to be fixed', async () => {
+  it('plays through a window once the browser refuses a write at its stated ceiling', async () => {
     state.held = 2 * C
     state.used = 2 * C + MiB
     state.chunks = [0, 1, 2, 200, 399]
@@ -143,17 +144,31 @@ describe('a cache film bigger than a fixed ceiling', () => {
     rig.send({ type: 'watch', viewer: 'player', handle: 1, fileIndex: 0, fromOffset: 0 })
     await vi.waitFor(() => expect(state.keeps.length).toBeGreaterThan(0))
     await new Promise((resolve) => setTimeout(resolve, 100))
-    // THE CONTROL: one estimate says nothing about the ceiling, so the whole film is wanted
-    expect(state.keeps.every((keep) => keep === undefined)).toBe(true)
-    expect(drops()).toEqual([])
-
-    // a chunk later, the quota has not moved: the ceiling is fixed, and a pass plans the window
+    // a chunk later, with a quota that has not moved and nothing refused, the whole film is still wanted
     state.used += C
     state.held += C
     rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + OTHER_HASH })
+    await vi.waitFor(() => expect(rig.of('added')).toHaveLength(2))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // THE CONTROL: a stated quota is no ceiling until the browser refuses a write
+    expect(state.keeps.every((keep) => keep === undefined)).toBe(true)
+    expect(drops()).toEqual([])
+
+    // the film fills the stated 10 GiB and the browser refuses a write there: a pass plans the window into it
+    const [held, used] = [state.held, state.used]
+    state.held = 10 * GiB - MiB
+    state.used = 10 * GiB
+    state.refused = true
+    rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '6'.repeat(40) })
     await vi.waitFor(() => expect(state.keeps.at(-1)).toBeDefined())
     expect(state.keeps.at(-1)).toContainEqual({ start: 0, end: 4 })
     await vi.waitFor(() => expect(windowed()).toBe(true))
+    // and the drop gave the rest back, which lets go the trickle a full room put it at
+    state.held = held
+    state.used = used
+    state.refused = false
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    state.limits.length = 0
   })
 
   it('keeps what it holds outside the stretch while the room has space for it', async () => {

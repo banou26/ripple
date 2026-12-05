@@ -94,9 +94,9 @@ it('judges each watched torrent in the shared root by its own bytes and its own 
   rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([2]) })
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(2), { timeout: 10_000 })
 
-  // THE CONTROL: the one that does not fit is called full
+  // THE CONTROL: the one that does not fit is called full, for the downloads the person keeps, which stops it
   rig.send({ type: 'watch', viewer: 'player', handle: 2, fileIndex: 0, fromOffset: 0 })
-  await vi.waitFor(() => expect(rig.of('storage-full').at(-1)).toEqual({ type: 'storage-full', full: true, usedBytes: USED, limitBytes: LIMIT }), { timeout: 10_000 })
+  await vi.waitFor(() => expect(rig.of('storage-full').at(-1)).toEqual({ type: 'storage-full', full: 'kept', usedBytes: USED, limitBytes: LIMIT }), { timeout: 10_000 })
 
   rig.send({ type: 'unwatch', viewer: 'player' })
   rig.send({ type: 'watch', viewer: 'player', handle: 1, fileIndex: 0, fromOffset: 0 })

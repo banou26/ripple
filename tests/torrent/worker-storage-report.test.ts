@@ -14,8 +14,9 @@ import { installWorkerGlobals } from '../utils/worker-rig'
  *
  * The failure is injected the way a full origin really presents it: the library read throws. Nothing
  * guards `loadList`, and `runStorageBudget` awaits it inside the try after it has already measured
- * the origin and what the watched film owes, so the pass dies holding an honest figure: 32 MiB left
- * for a film with 1 GB still to write. That is the case the `finally` exists for.
+ * the origin and what the watched film owes, so the pass dies holding an honest figure: a film with
+ * 1 GB still to write, whose write the browser refused 32 MiB under the stated quota. That is the
+ * case the `finally` exists for.
  */
 
 const GB = 1_000_000_000
@@ -47,8 +48,8 @@ vi.mock('libtorrent-wasm', async () => {
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/torrent/hybrid-storage')>()),
-  // nothing of the film on disk yet, so it owes its whole size
-  createHybridStorage: () => ({ usageOf: async () => 0, usageOfStorage: async () => 0, refusedFile: () => undefined }),
+  // nothing of the film on disk yet, so it owes its whole size, and its write was refused
+  createHybridStorage: () => ({ usageOf: async () => 0, usageOfStorage: async () => 0, refusedFile: () => 0 }),
 }))
 vi.mock('idb-keyval', () => {
   const store = new Map<string, unknown>()
@@ -88,7 +89,7 @@ describe('a storage budget pass that fails part way', () => {
     await vi.waitFor(() => expect(passFailures(), 'the budget pass never failed, so nothing below is evidence').toHaveLength(1))
 
     expect(rig.of('storage-full')).toEqual([
-      { type: 'storage-full', full: true, usedBytes: USED, limitBytes: QUOTA },
+      { type: 'storage-full', full: true, usedBytes: USED, limitBytes: USED },
     ])
   })
 })

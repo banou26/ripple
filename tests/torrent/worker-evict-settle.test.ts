@@ -10,7 +10,7 @@ import { installWorkerGlobals, sessions } from '../utils/worker-rig'
  * Firefox, a 2 GiB room held by the person's own download and a 1.6 GiB cached film, a 3 GiB release opened
  * (2026-11-06): the first figure after the film's delete was 1 MiB lower and still counted the film, and the next one
  * did not. The pass took the 1 MiB as the delete, found too little room for a window, and the release was called too
- * big until the pass after it.
+ * big until the pass after it. The release's first write was refused, which is what makes the room known.
  */
 
 const MiB = 1024 * 1024
@@ -73,7 +73,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => ({
     usageOf: async (savePath: string) => (savePath.endsWith(FILM_HASH) && !gone() ? FILM : 0),
     usageOfStorage: async () => 0,
-    refusedFile: () => undefined,
+    refusedFile: () => 0,
   }),
 }))
 vi.mock('../../src/torrent/chunked-storage', () => ({
@@ -83,7 +83,6 @@ vi.mock('idb-keyval', () => {
   const store = new Map<string, unknown>([
     // the film was watched just before, so it waits out its grace; the release was opened a day ago
     ['ripple:torrents', [entry(FILM_HASH, state.start), entry(RELEASE_HASH, state.start - 86_400_000)]],
-    ['ripple:ceiling-fixed', true],
   ])
   return {
     get: async (key: string) => store.get(key),

@@ -33,6 +33,8 @@ export const state = {
   refused: new Map<number, number>(),
   // the reads the engine has not answered, each answered by calling it
   reading: [] as (() => void)[],
+  // data the origin holds besides, for as long as a case needs it
+  extra: 0,
 }
 
 // time moved on without waiting for it, so a torrent added in a case is past its grace
@@ -42,7 +44,7 @@ vi.spyOn(Date, 'now').mockImplementation(() => realNow() + state.ahead)
 const heldOf = ({ sizes, chunks }: Batch, i: number) => (chunks[i] ?? []).reduce((sum, k) => sum + Math.min(C, sizes[i]! - k * C), 0)
 const totalOf = (t: Batch | undefined) => (t ? t.sizes.reduce((sum, _, i) => sum + heldOf(t, i), 0) : 0)
 const torrentOf = (h: number) => state.torrents.get(state.hashes.get(h) ?? '')
-export const usage = () => [...state.hashes].filter(([h]) => !sessions[0]?.removed.includes(h)).reduce((sum, [h]) => sum + totalOf(torrentOf(h)), OTHER)
+export const usage = () => [...state.hashes].filter(([h]) => !sessions[0]?.removed.includes(h)).reduce((sum, [h]) => sum + totalOf(torrentOf(h)), OTHER + state.extra)
 
 export const engine = () => ({
   createSession: async () => fakeSession({
@@ -97,9 +99,8 @@ export const chunkedStorage = () => ({
   },
 })
 
-/** IndexedDB holding what an earlier session saw of the ceiling. */
-export const keyval = (fixed: boolean) => {
-  const store = new Map<string, unknown>([['ripple:ceiling-fixed', fixed]])
+export const keyval = () => {
+  const store = new Map<string, unknown>()
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },
@@ -132,6 +133,26 @@ export const installBatch = (quota: (used: number) => number) => {
     for (const answer of state.reading.splice(0)) answer()
     for (const handle of added.splice(0)) rig.send({ type: 'remove', handle })
   })
+  const add = async (hash: string, batch: Batch): Promise<number> => {
+    state.torrents.set(hash, batch)
+    rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + hash, ephemeral: true })
+    await vi.waitFor(() => expect(rig.of('added').some((m) => String(m.magnet).endsWith(hash))).toBe(true))
+    const h = rig.of('added').find((m) => String(m.magnet).endsWith(hash))!.handle as number
+    added.push(h)
+    return h
+  }
+  /**
+   * A pass has read the usage as it is now, and has ended and dropped what it gave up. Ended, not only started: a
+   * full verdict runs the orphan sweep, which then reads the usage every 250 ms for up to 4 s, waiting for the room to
+   * come back, and reports the verdict only after that.
+   */
+  const pass = async () => {
+    const from = reads.length
+    const now = usage()
+    rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + (++dummies).toString(16).padStart(40, '0') })
+    await vi.waitFor(() => expect(reads.slice(from).filter((used) => used === now).length).toBeGreaterThanOrEqual(1))
+    await ended()
+  }
   return {
     rig,
     drops: (hash: string) => state.events.filter(([what, of]) => what === 'drop' && of === hash).map(([, , fileIndex, chunk]) => [fileIndex, chunk]),
@@ -141,25 +162,21 @@ export const installBatch = (quota: (used: number) => number) => {
     watch: (handle: number, fileIndex: number, viewer = 'player', prepare = false) =>
       rig.send({ type: 'watch', viewer, handle, fileIndex, fromOffset: 0, ...(prepare ? { prepare } : {}) }),
     full: () => rig.posted.slice(mark).filter((m) => m.type === 'storage-full' && m.full === true),
-    add: async (hash: string, batch: Batch): Promise<number> => {
-      state.torrents.set(hash, batch)
-      rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + hash, ephemeral: true })
-      await vi.waitFor(() => expect(rig.of('added').some((m) => String(m.magnet).endsWith(hash))).toBe(true))
-      const h = rig.of('added').find((m) => String(m.magnet).endsWith(hash))!.handle as number
-      added.push(h)
-      return h
-    },
+    add,
+    pass,
     /**
-     * A pass has read the usage as it is now, and has ended and dropped what it gave up. Ended, not only started: a
-     * full verdict runs the orphan sweep, which then reads the usage every 250 ms for up to 4 s, waiting for the room to
-     * come back, and reports the verdict only after that.
+     * The browser refuses a write of another temporary film with the origin at `limit`, which is the ceiling from then
+     * on. The film holds all of itself, so it owes nothing, and nothing watches it after.
      */
-    pass: async () => {
-      const from = reads.length
-      const now = usage()
-      rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + (++dummies).toString(16).padStart(40, '0') })
-      await vi.waitFor(() => expect(reads.slice(from).filter((used) => used === now).length).toBeGreaterThanOrEqual(2))
-      await ended()
+    refuseAt: async (limit: number) => {
+      const h = await add('fe'.repeat(20), { sizes: [C], chunks: [[0]] })
+      rig.send({ type: 'watch', viewer: 'refused', handle: h, fileIndex: 0, fromOffset: 0 })
+      state.refused.set(h, 0)
+      state.extra = limit - usage()
+      await pass()
+      state.extra = 0
+      state.refused.delete(h)
+      rig.send({ type: 'unwatch', viewer: 'refused' })
     },
     /** The pass the worker runs every 10 s has ended, so the next one is 10 s away. */
     tick: async () => {

@@ -132,8 +132,8 @@ it('wants the whole film, keeps the cache, and drops and trickles nothing while 
     state.held += C
     rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + String(step).repeat(40) })
     rig.send({ type: 'watch', viewer: 'player', handle: 3, fileIndex: 0, fromOffset: (step + 1) * 100 * C })
-    // a pass has read the usage after this move: the ponyfill's estimate and the platform's own
-    await vi.waitFor(() => expect(reads.filter((used) => used === usage()).length).toBeGreaterThanOrEqual(2))
+    // a pass has read the usage after this move
+    await vi.waitFor(() => expect(reads.filter((used) => used === usage()).length).toBeGreaterThanOrEqual(1))
   }
   await new Promise((resolve) => setTimeout(resolve, 700))
   expect(state.keeps.length).toBeGreaterThan(3)
@@ -147,7 +147,7 @@ it('wants the whole film, keeps the cache, and drops and trickles nothing while 
   // ten more GiB in the origin: past the quota the worker first read, and every write still lands
   state.used += 10 * GiB
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '8'.repeat(40) })
-  await vi.waitFor(() => expect(reads.filter((used) => used === usage()).length).toBeGreaterThanOrEqual(2))
+  await vi.waitFor(() => expect(reads.filter((used) => used === usage()).length).toBeGreaterThanOrEqual(1))
   await new Promise((resolve) => setTimeout(resolve, 300))
   expect(rig.of('storage-full').filter((m) => m.full), 'a film the browser has room for was called too big').toEqual([])
   state.used -= 10 * GiB
@@ -182,7 +182,7 @@ it('wants the whole film, keeps the cache, and drops and trickles nothing while 
   state.used += 4 * C
   state.held += 4 * C
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + 'b'.repeat(40) })
-  await vi.waitFor(() => expect(reads.filter((used) => used === usage()).length).toBeGreaterThanOrEqual(2))
+  await vi.waitFor(() => expect(reads.filter((used) => used === usage()).length).toBeGreaterThanOrEqual(1))
   await new Promise((resolve) => setTimeout(resolve, 300))
   expect(rig.of('storage-full').filter((m) => m.full), 'writes past the refusal were called a full room').toEqual([])
 
@@ -192,7 +192,7 @@ it('wants the whole film, keeps the cache, and drops and trickles nothing while 
   const from = reads.length
   rig.send({ type: 'watch', viewer: 'page', handle: page, fileIndex: 0, fromOffset: 0, held: true })
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + 'c'.repeat(40) })
-  await vi.waitFor(() => expect(reads.length - from).toBeGreaterThanOrEqual(2))
+  await vi.waitFor(() => expect(reads.length - from).toBeGreaterThanOrEqual(1))
   await new Promise((resolve) => setTimeout(resolve, 300))
   expect(rig.of('storage-full').filter((m) => m.full === true), 'a kept download took the film\'s room').toEqual([])
   expect(windowed()).toBe(true)

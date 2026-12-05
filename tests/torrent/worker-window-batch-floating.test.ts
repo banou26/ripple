@@ -17,7 +17,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: (await import('../utils/batch-rig')).hybridStorage,
 }))
 vi.mock('../../src/torrent/chunked-storage', async () => ({ createChunkedStorage: (await import('../utils/batch-rig')).chunkedStorage }))
-vi.mock('idb-keyval', async () => (await import('../utils/batch-rig')).keyval(false))
+vi.mock('idb-keyval', async () => (await import('../utils/batch-rig')).keyval())
 
 const FILM = 'a'.repeat(40)
 const EPISODES = 'b'.repeat(40)

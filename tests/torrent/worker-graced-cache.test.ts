@@ -8,23 +8,24 @@ import { fakeDir, installWorkerGlobals, sessions } from '../utils/worker-rig'
  * Cache still inside its grace counts as room when a refused write is judged, without being given up.
  *
  * The frame stub plays ripple in, on Firefox 157 (2026-10-19): a partition held to 10 GiB, and the
- * 9.9 GiB film opened while the 1.4 GB episode before it was used seconds ago. The tail is refused
- * while the episode is there, the episode goes once its grace ends, and the film plays after the
- * restart. So the film is not too big, and saying it is would send the viewer away from a film that
- * is about to play.
+ * 9.9 GiB film opened while the 1.4 GB episode before it was used seconds ago. A write of it is
+ * refused once its chunks fill the partition with the episode still there, the episode goes once its
+ * grace ends, and the film plays after the restart. So the film is not too big, and saying it is
+ * would send the viewer away from a film that is about to play.
  */
 
 const MiB = 1024 * 1024
-const GiB = 1024 * MiB
 const LIMIT = 10_737_418_240
 const FILM = 10_624_058_159
 const EARLIER = 1_400_000_000
-const USED = EARLIER + 16 * MiB + 491_520
+// within a chunk of the partition, where the browser refused a write of the film
+const USED = LIMIT - 16 * MiB
+const HELD = USED - EARLIER - 491_520
 const EARLIER_HASH = 'e'.repeat(40)
 const FILM_HASH = 'f'.repeat(40)
 
-const state = vi.hoisted(() => ({ size: 0, usageOf: [] as unknown[][] }))
-state.size = FILM
+const state = vi.hoisted(() => ({ held: 0, usageOf: [] as unknown[][] }))
+state.held = HELD
 
 const earlier: Persisted = {
   infoHash: EARLIER_HASH,
@@ -50,8 +51,8 @@ vi.mock('libtorrent-wasm', async () => {
     createSession: async () => fakeSession({
       // the restored episode is handle 1, the film handle 2
       files: (h: number) => h === 2 ? {
-        storageIndex: 0, pieceLength: 8 * MiB, numPieces: Math.ceil(state.size / (8 * MiB)), totalSize: state.size, contentSize: state.size,
-        files: [{ path: 'film.mkv', offset: 0, size: state.size, pad: false }],
+        storageIndex: 0, pieceLength: 8 * MiB, numPieces: Math.ceil(FILM / (8 * MiB)), totalSize: FILM, contentSize: FILM,
+        files: [{ path: 'film.mkv', offset: 0, size: FILM, pad: false }],
       } : null,
       setStreamWindow: () => true,
       clearStreamWindow: () => {},
@@ -66,10 +67,9 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => ({
     usageOf: async (...args: unknown[]) => {
       state.usageOf.push(args)
-      return String(args[0]).endsWith(EARLIER_HASH) ? EARLIER : 16 * MiB
+      return String(args[0]).endsWith(EARLIER_HASH) ? EARLIER : state.held
     },
-    usageOfStorage: async () => 16 * MiB,
-    // the film's tail
+    usageOfStorage: async () => state.held,
     refusedFile: () => 0,
   }),
 }))
@@ -97,10 +97,11 @@ it('does not call a film too big while the cache it needs is only waiting out it
   expect(rig.of('storage-full')).toEqual([])
   expect(sessions[0]?.removed, 'the episode went inside its grace').toEqual([])
 
-  // THE CONTROL: the same refusal for a file no cache could make room for is reported
-  state.size = 20 * GiB
+  // THE CONTROL: the same refusal for a film that holds next to nothing, in a partition full of other data, which the
+  // episode cannot make room for even through a window
+  state.held = 16 * MiB
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + 'c'.repeat(40) })
   await vi.waitFor(() => expect(rig.of('storage-full')).toEqual([
-    { type: 'storage-full', full: true, usedBytes: USED, limitBytes: LIMIT },
+    { type: 'storage-full', full: true, usedBytes: USED, limitBytes: USED },
   ]))
 })
