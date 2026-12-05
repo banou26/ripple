@@ -209,6 +209,11 @@ describe('popup pages', () => {
     fkn.closeFrames(one.uri)
     await vi.waitFor(() => expect(dialogCard()).toBeNull())
     expect(mounted.unmounted).toBe(true)
+
+    // 6. The page's own connection closing, as a reload of it does from @fkn/lib 0.9.94 on, closes it too
+    await open()
+    fkn.mountedOf(one.uri)!.close()
+    await vi.waitFor(() => expect(dialogCard()).toBeNull())
   })
 
   it('allows ui.open only inside the gesture window (10 s after click or while page open), and ends on close', async () => {
