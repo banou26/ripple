@@ -191,4 +191,14 @@ export const stopped = (t: Torrent): boolean =>
   || (t.state === 'queued' && (t.flags & TORRENT_FLAG.paused) !== 0 && (t.flags & TORRENT_FLAG.autoManaged) === 0)
 
 /** Every chosen file on disk, so the control that pauses or resumes it says Stop or Start, as qBittorrent's does. */
-export const finished = (t: Torrent): boolean => t.state === 'seeding' || t.state === 'completed'
+export const finished = (t: Pick<Torrent, 'state'>): boolean => t.state === 'seeding' || t.state === 'completed'
+
+/**
+ * Whether a finished torrent holds only part of its data: files deleted or left out,
+ * or earlier chunks dropped during windowed playback.
+ */
+export const isIncomplete = (t: Pick<Torrent, 'state' | 'files' | 'wantedFiles' | 'stats'>): boolean =>
+  finished(t) && (
+    leavesFilesOut(t)
+    || (!!t.stats && t.stats.numPieces > 0 && Number.isFinite(t.stats.numPiecesHave) && t.stats.numPiecesHave < t.stats.numPieces)
+  )

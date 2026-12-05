@@ -128,6 +128,10 @@ export interface TorrentOptionActions {
   forceStart: () => void
   remove: () => void
   removeWithFiles: () => void
+  /** Re-select all files and download any missing ones for an incomplete kept torrent. */
+  downloadAllFiles: () => void
+  /** Delete all local bytes in browser storage while keeping the torrent in the library to download later. */
+  deleteLocalFiles: () => void
   /** Choose where this torrent's files belong. The move itself follows when it can. */
   setLocation: (location: SaveLocation) => void
   /**
@@ -249,6 +253,14 @@ export const buildTorrentOptions = (
       run: a.start,
     })
   }
+  if (!hasNoHandle(t) && t.ephemeral !== true && t.saveTo !== 'source' && leavesFilesOut(t)) {
+    actions.push({
+      kind: 'action',
+      id: 'download-all-files',
+      label: intl.formatMessage({ id: 'Download all files', defaultMessage: 'Download all files' }),
+      run: a.downloadAllFiles,
+    })
+  }
   if (!!contentFiles(t.files).length && complete && !isGhost(t)) {
     actions.push({
       kind: 'action',
@@ -368,6 +380,16 @@ export const buildTorrentOptions = (
    * the person's own files and copied into browser storage deletes only that copy.
    */
   const ripplesCopy = !isGhost(t) && t.saveTo !== 'source' && context.current !== 'folder'
+  if (ripplesCopy && !hasNoHandle(t)) {
+    maintenance.push({
+      kind: 'action',
+      id: 'delete-local-files',
+      label: intl.formatMessage({ id: 'Delete local files', defaultMessage: 'Delete local files' }),
+      hint: intl.formatMessage({ id: 'Keep in library to download later', defaultMessage: 'Keep in library to download later' }),
+      danger: true,
+      run: a.deleteLocalFiles,
+    })
+  }
   if (!ripplesCopy || context.savedToUserStorage) {
     maintenance.push({
       kind: 'action',

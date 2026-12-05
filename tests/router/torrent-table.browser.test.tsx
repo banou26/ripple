@@ -126,6 +126,29 @@ describe('the torrent table', () => {
     expect((await screen).container.querySelector('.temp')).toBeNull()
   })
 
+  it('marks an incomplete finished download while keeping Seeding, and leaves complete seeds unmarked', async () => {
+    const partial = t({
+      state: 'seeding',
+      progress: 1,
+      files: [{ name: 'a.mkv', size: 100, index: 0 }, { name: 'b.mkv', size: 100, index: 1 }],
+      wantedFiles: [0],
+      stats: { numPieces: 10, numPiecesHave: 5 } as Torrent['stats'],
+    })
+    const whole = t({
+      state: 'seeding',
+      progress: 1,
+      files: [{ name: 'a.mkv', size: 100, index: 0 }],
+      stats: { numPieces: 10, numPiecesHave: 10 } as Torrent['stats'],
+    })
+    const { screen } = mount({ torrents: [partial, whole] })
+    const rows = [...(await screen).container.querySelectorAll('tbody tr')]
+    expect(rows[0]!.querySelector('.badge')?.textContent).toBe('Seeding')
+    const mark = rows[0]!.querySelector('.temp.incomplete')
+    expect(mark?.getAttribute('aria-label')).toBe('Incomplete download')
+    expect(mark?.getAttribute('data-tooltip-content')).toBe('Not all of this torrent is downloaded. Open options to download the rest.')
+    expect(rows[1]!.querySelector('.temp.incomplete')).toBeNull()
+  })
+
   /**
    * A ghost has no peers and no size to report, and a zero would be a claim rather than an absence.
    * The hyphen is what `eta` already uses for the same reason.

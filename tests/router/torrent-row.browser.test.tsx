@@ -514,6 +514,33 @@ describe('a library row', () => {
     for (const path of [`/native/${hash}`, '/dl', `/source/${hash}`]) expect(await markAt(path), path).toEqual(['Temporary', null])
   })
 
+  it('keeps Seeding and adds an Incomplete button with a hover hint when files or pieces are missing', async () => {
+    thumbnail.current = null
+    const stats = { ...torrent().stats!, numPieces: 10, numPiecesHave: 4 }
+    const pack = torrent({ state: 'seeding', progress: 1, wantedFiles: [0], stats })
+    const { screen, props } = await inPage(pack)
+    expect(screen.container.querySelector('.badge')?.textContent).toBe('Seeding')
+    const chip = screen.container.querySelector<HTMLButtonElement>('button.temp.incomplete')!
+    expect(chip).not.toBeNull()
+    expect(chip.textContent).toBe('Incomplete')
+    expect(chip.getAttribute('data-tooltip-content')).toBe('Not all of this torrent is downloaded. Open options to download the rest.')
+    chip.click()
+    expect(props.onOptions).toHaveBeenCalledWith(pack, null)
+    await screen.unmount()
+
+    const windowed = await mount(torrent({ state: 'seeding', progress: 1, ephemeral: true, files: [{ name: 'film.mkv', size: 1_000_000, index: 0 }], stats }))
+    expect(windowed.container.querySelector('.badge')?.textContent).toBe('Seeding')
+    expect(windowed.container.querySelector('button.temp.incomplete')?.textContent).toBe('Incomplete')
+    await windowed.unmount()
+
+    const complete = await mount(torrent({ state: 'seeding', progress: 1, stats: { ...torrent().stats!, numPieces: 10, numPiecesHave: 10 } }))
+    expect(complete.container.querySelector('button.temp.incomplete')).toBeNull()
+    await complete.unmount()
+
+    const active = await mount(torrent({ state: 'downloading', progress: 0.5, wantedFiles: [0], stats }))
+    expect(active.container.querySelector('button.temp.incomplete')).toBeNull()
+  })
+
   it('reads the chosen files with the whole in brackets once files are left out, and as before while none is', async () => {
     thumbnail.current = null
     // a hybrid's 16 KiB pieces: a pad pushes b onto piece 2; pieces 0, 1 and 4 are held

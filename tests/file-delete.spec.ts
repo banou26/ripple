@@ -98,6 +98,9 @@ test('deleting a file keeps what the others share, stops seeding, and passes a r
   }
   const row = (path: string) => dock.locator('.row.file', { hasText: path })
   const percents = () => Promise.all(FILES.map(({ path }) => row(path).locator('.num').first().innerText()))
+  const card = page.locator('.torrent', { hasText: NAME }).first()
+  await expect(card.locator('.badge')).toHaveText('Seeding')
+  await expect(card.locator('button.temp.incomplete')).toHaveCount(0)
   await open()
   await expect.poll(percents, { timeout: 15_000 }).toEqual(['100%', '100%', '100%'])
 
@@ -112,6 +115,14 @@ test('deleting a file keeps what the others share, stops seeding, and passes a r
   await expect.poll(percents, { timeout: 15_000 }).toEqual(['100%', '33%', '100%'])
   await expect.poll(state, { timeout: 15_000, message: 'the torrent still reads as a seed with a file deleted' }).toBe(4)
   await expect(row('b.bin').locator('input[type=checkbox]')).not.toBeChecked()
+  // the row keeps "Seeding" and adds an "Incomplete" tag whose tooltip explains how to get the rest back
+  await expect(card.locator('.badge')).toHaveText('Seeding')
+  const incomplete = card.locator('button.temp.incomplete')
+  await expect(incomplete).toBeVisible()
+  await expect(incomplete).toHaveText('Incomplete')
+  await expect(incomplete).toHaveAttribute('data-tooltip-content', 'Not all of this torrent is downloaded. Open options to download the rest.')
+  await incomplete.hover()
+  await expect(page.locator('#ripple-hint')).toContainText('Not all of this torrent is downloaded. Open options to download the rest.')
   // the bytes are gone once the browser storage it is charged reads a, c and the two parts of b
   await dock.getByRole('button', { name: /^General/ }).click()
   await expect(dock.locator('.fact', { hasText: 'Browser storage' })).toContainText('98.3 kB', { timeout: 20_000 })
@@ -120,11 +131,86 @@ test('deleting a file keeps what the others share, stops seeding, and passes a r
   await open()
   await expect.poll(percents, { timeout: 30_000 }).toEqual(['100%', '33%', '100%'])
   expect(await state()).toBe(4)
+  await expect(card.locator('.badge')).toHaveText('Seeding')
+  await expect(card.locator('button.temp.incomplete')).toBeVisible()
   // read once the engine holds no handle on them, as after a load that has checked nothing
   await expect.poll(() => stored(`${NAME}/b.bin`), { timeout: 15_000 }).toEqual([...B.subarray(0, HEAD)])
   expect(await stored(`.ripple-parts/1-${TAIL}`)).toEqual([...B.subarray(TAIL)])
   expect(await stored(`${NAME}/a.bin`)).toEqual([...FILES[0]!.bytes])
   expect(await stored(`${NAME}/c.bin`)).toEqual([...FILES[2]!.bytes])
+
+  // clicking Incomplete opens Options with Download all files and Delete local files
+  await card.locator('button.temp.incomplete').click()
+  const opts = page.getByRole('dialog').last()
+  await expect(opts.getByRole('button', { name: 'Download all files' })).toBeVisible()
+  await expect(opts.getByRole('button', { name: /Delete local files/ })).toBeVisible()
+  await opts.getByRole('button', { name: 'Download all files' }).click()
+  await expect(row('b.bin').locator('input[type=checkbox]')).toBeChecked()
+  await expect.poll(state, { timeout: 15_000 }).toBe(3)
+
+  // Delete local files frees OPFS bytes while leaving the torrent in the library as Files missing
+  await page.getByRole('button', { name: `Options for ${NAME}`, exact: true }).first().click()
+  await page.getByRole('dialog').last().getByRole('button', { name: /Delete local files/ }).click()
+  const confirmDelete = page.getByRole('dialog').last()
+  await expect(confirmDelete.getByRole('heading')).toHaveText(`Delete local files for ${NAME}?`)
+  await expect(confirmDelete).toContainText('You can download it again later.')
+  await confirmDelete.getByRole('button', { name: 'Delete local files', exact: true }).click()
+  await expect(card.locator('.badge')).toHaveText('Files missing', { timeout: 15_000 })
+  await expect(card.getByRole('button', { name: `Download ${NAME}`, exact: true })).toBeVisible()
+  await expect.poll(() => stored(`${NAME}/a.bin`), { timeout: 15_000 }).toBeNull()
+
+  await page.reload()
+  await expect(card.locator('.badge')).toHaveText('Files missing', { timeout: 30_000 })
+  await expect(card.getByRole('button', { name: `Download ${NAME}`, exact: true })).toBeVisible()
+})
+
+test('deleting a file keeps shared pieces valid across a recheck', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.addInitScript(() => {
+    const w = window as any
+    try { localStorage.setItem('ripple:demo-seeded', '1') } catch { /* private mode */ }
+    w.__states = {}
+    const Original = window.Worker
+    window.Worker = class extends Original {
+      constructor (url: string | URL, options?: WorkerOptions) {
+        super(url, options)
+        this.addEventListener('message', (event: MessageEvent) => {
+          if (event.data?.type !== 'state') return
+          for (const t of event.data.torrents ?? []) w.__states[String(t.magnet ?? '').toLowerCase()] = t.status?.state ?? null
+        })
+      }
+    }
+  })
+  const state = () => page.evaluate((hash) => Object.entries((window as any).__states as Record<string, number | null>)
+    .find(([magnet]) => magnet.includes(hash))?.[1], INFO_HASH)
+  await page.goto('/')
+  await page.locator('input[type=file][accept*=".torrent"]').waitFor({ state: 'attached', timeout: 30_000 })
+  await page.evaluate(async ({ hash, name, files }) => {
+    const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
+    const dir = await (await dl.getDirectoryHandle(hash, { create: true })).getDirectoryHandle(name, { create: true })
+    for (const { path, bytes } of files) {
+      const writable = await (await dir.getFileHandle(path, { create: true })).createWritable()
+      await writable.write(new Uint8Array(bytes))
+      await writable.close()
+    }
+  }, { hash: INFO_HASH, name: NAME, files: FILES.map(({ path, bytes }) => ({ path, bytes: [...bytes] })) })
+  await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: `${NAME}.torrent`, mimeType: 'application/x-bittorrent', buffer: bencode({ info: INFO }) })
+  await expect.poll(state, { timeout: 60_000 }).toBe(5)
+
+  const dock = page.getByRole('region', { name: `Details for ${NAME}` })
+  await expect(async () => {
+    if (!await dock.isVisible()) await page.locator('strong', { hasText: new RegExp(`^${NAME}$`) }).first().click()
+    await expect(dock).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  await dock.getByRole('button', { name: /^Content/ }).click({ timeout: 10_000 })
+  const row = (path: string) => dock.locator('.row.file', { hasText: path })
+  const percents = () => Promise.all(FILES.map(({ path }) => row(path).locator('.num').first().innerText()))
+  await expect.poll(percents, { timeout: 15_000 }).toEqual(['100%', '100%', '100%'])
+
+  await row('b.bin').getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect.poll(percents, { timeout: 15_000 }).toEqual(['100%', '33%', '100%'])
+  await expect.poll(state, { timeout: 15_000 }).toBe(4)
 
   // THE CONTROL: a byte of a's first piece changed on disk, which only a recheck that reads the disk sees
   await page.evaluate(async ({ hash, name }) => {

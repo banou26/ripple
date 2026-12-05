@@ -672,6 +672,26 @@ const optionSurfaces = async (page: Page, width: number, browserName = 'chromium
   await read('removal confirmed first')
   await dialog.locator('.actions button').first().click()
   await expect(dialog).toHaveCount(0)
+
+  const incompleteList = LIST.map(item => item.infoHash === 'b'.repeat(40) ? { ...item, wantedFiles: [0] } : item)
+  const incompleteTorrents = TORRENTS.map(item => item.handle === 2 ? { ...item, status: { ...item.status, numPiecesTotal: 10, numPiecesHave: 5 } } : item)
+  await library(page, incompleteList, incompleteTorrents)
+  await expect(row('A.Season.Pack').locator('button.temp.incomplete')).toBeVisible()
+  await read('incomplete card')
+  await row('A.Season.Pack').locator('button.more').click()
+  await expect(dialog).toBeVisible()
+  await read('incomplete options')
+  await dialog.locator('button.danger').first().click()
+  await expect(dialog).toBeVisible()
+  await read('delete local files confirmed')
+  await dialog.locator('.actions button').first().click()
+  await expect(dialog).toHaveCount(0)
+  await page.evaluate(key => localStorage.setItem(key, 'table'), LIST_VIEW_KEY)
+  await page.goto(origin)
+  await library(page, incompleteList, incompleteTorrents)
+  await expect(page.locator('.torrent-table .temp.incomplete')).toBeVisible()
+  await read('incomplete table')
+  await page.evaluate(key => localStorage.removeItem(key), LIST_VIEW_KEY)
   return { words, cut }
 }
 
@@ -3880,6 +3900,10 @@ test('the control: in English the options menu\'s and its dialogs\' own words ar
     'Force recheck', 'Force recheck. Not on this device', 'Queue position 3', 'Try again now', 'Unlimited, 5 MB/s in total',
     '8 MB/s, held to 5 MB/s in total', ...(browserName === 'webkit' ? [] : [`Moves to ${FOLDER} when it finishes`]), 'Done', 'Capped at 5 MB/s by the total limit.',
     'kB/s', 'Enter a speed in kB/s, or tick Unlimited.', 'Remove limit', 'Cancel', 'Don\'t ask again',
+    'Incomplete', 'Incomplete download', 'Incomplete download: options for A.Season.Pack',
+    'Not all of this torrent is downloaded. Open options to download the rest.',
+    'Download all files', 'Delete local files', 'Keep in library to download later', 'Delete local files for A.Season.Pack?',
+    'This deletes the 4.5 GB already downloaded. You can download it again later.',
   ]) expect(words).toContain(text)
 })
 

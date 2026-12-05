@@ -4,6 +4,7 @@ import type { GroupIcon } from '../torrent/group-appearance'
 import type { LibraryEntry } from '../torrent/group-rows'
 import type { TorrentGroup } from '../torrent/groups'
 import type { Torrent } from '../torrent/types'
+import { isIncomplete } from '../torrent/types'
 import type { ExpandedGroups, SortDir, SortKey } from '../torrent/list-view'
 import type { EngineTransport } from '../torrent/vpn-config'
 import type { MenuPosition } from '../components/menu'
@@ -11,11 +12,11 @@ import { rowDragAttrs, type DragPayload, type DropIndicator, type RowDragActions
 import type { Picked } from './bulk-selection'
 
 import { css } from '@emotion/react'
-import { ChevronRight, Clock, Ellipsis, Folder } from 'lucide-react'
+import { ChevronRight, CircleDashed, Clock, Ellipsis, Folder } from 'lucide-react'
 import { defineMessage, useIntl } from 'react-intl'
 
 import { DEFAULT_ICON } from '../torrent/group-appearance'
-import { NATURAL_DIR, SORT_LABEL, TEMPORARY_HINT, reclaimable } from '../torrent/list-view'
+import { INCOMPLETE_HINT, NATURAL_DIR, SORT_LABEL, TEMPORARY_HINT, reclaimable } from '../torrent/list-view'
 import { noPeersLine } from '../torrent/no-peers'
 import { GroupMiniIcon } from '../components/group-icon'
 import { badgeRules, stateHues } from './badge-style'
@@ -431,6 +432,14 @@ export const TorrentTable = ({
               {...hint(reclaimable(t) ? intl.formatMessage(TEMPORARY_HINT) : null)}
             >
               <Clock size={13} aria-hidden="true"/>
+            </span>
+          )}
+          {isIncomplete(t) && (
+            <span
+              className="temp incomplete" role="img" aria-label={intl.formatMessage({ id: 'Incomplete download', defaultMessage: 'Incomplete download' })}
+              {...hint(intl.formatMessage(INCOMPLETE_HINT))}
+            >
+              <CircleDashed size={13} aria-hidden="true"/>
             </span>
           )}
           <span className="title" dir="auto">{t.name}</span>

@@ -53,7 +53,7 @@ import { relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'delete-file', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'close-sockets'])
 
 export type TorrentSnapshot = {
   handle: number
@@ -3149,6 +3149,37 @@ const handleMessage = async (session: Session, m: any) => {
       await setPlan(h, { wanted, firstLast: plan?.firstLast })
       deleting.set(h, (deleting.get(h) ?? new Set()).add(i))
       void deleteOwn(h)
+    } else if (m.type === 'delete-local-files') {
+      const h = m.handle as number
+      const ih = infoHashByHandle.get(h)
+      if (!ih || !handles.includes(h)) return
+      const savePath = savePathByHandle.get(h)
+      if (isGrantedSavePath(savePath)) return
+      const entry = (await loadList()).find((e) => e.infoHash === ih)
+      if (entry?.saveTo === 'source') return
+      const magnet = magnetByHandle.get(h) ?? entry?.magnet ?? ''
+      const isPriv = entry?.private === true || session.isPrivate?.(h) === true
+      await resumeInFlight.get(h)
+      const resume = await get(resumeKey(ih)).catch(() => undefined)
+      if (resume?.byteLength) await keepTorrentFile(ih, resume, magnet).catch(() => {})
+      if (isPriv && !(await get(torrentKey(ih)).catch(() => undefined))?.byteLength) {
+        const fresh = await session.saveResumeData(h).catch(() => undefined)
+        if (fresh?.byteLength) await keepTorrentFile(ih, fresh, magnet).catch(() => {})
+      }
+      if (isPriv && !(await get(torrentKey(ih)).catch(() => undefined))?.byteLength) {
+        post({ type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
+        return
+      }
+      if (!handles.includes(h)) return
+      await releaseStorage(session, h, ih, TORRENT_REMOVED, {
+        ...(isCacheSavePath(savePath) ? { savePath: savePathFor(ih) } : {}),
+        wantedFiles: undefined,
+        ephemeral: false,
+        resumed: false,
+        forced: false,
+        seedStopped: false,
+        seedBypass: false,
+      })
     } else if (m.type === 'set-folder') {
       // A page with a permitted handle offers it; a page that lost the grant offers null. Last one
       // wins, deliberately, because the newest offer is the one whose grant was checked most recently.

@@ -14,7 +14,7 @@ import type { QuotaStatus } from '../torrent/use-quota'
 import type { StorageUsage } from '../torrent/use-storage-usage'
 import type { SyncState } from '../torrent/use-cloud-backup'
 
-import { ChevronDown, ChevronRight, CirclePlay, Clock, Download, Ellipsis, FilePlus, Folder, Pause, Play, Plus, Search, Settings as Gear, Square, SquarePen, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleDashed, CirclePlay, Clock, Download, Ellipsis, FilePlus, Folder, Pause, Play, Plus, Search, Settings as Gear, Square, SquarePen, X } from 'lucide-react'
 
 import { hexInfoHash, magnetInfoHash, readMagnets, sameInfoHash } from '../torrent/magnet'
 import { useTorrents } from '../torrent/use-torrents'
@@ -74,7 +74,7 @@ import { NO_INBOUND, inboundLabel } from '../torrent/inbound'
 import { formatDuration } from '../torrent/uptime'
 import { hint } from '../components/hint'
 import { SampleOffer } from '../components/sample-offer'
-import { contentFiles, finished, leavesFilesOut, stopped } from '../torrent/types'
+import { contentFiles, finished, isIncomplete, leavesFilesOut, stopped } from '../torrent/types'
 import { TorrentDetailDock } from './torrent-detail'
 import { VpnSwitch } from '../components/vpn-switch'
 import { vpnOffAvailable } from '../torrent/vpn-setting'
@@ -108,7 +108,7 @@ import { DEFAULT_ICON, type GroupIcon, clearGroupAppearance, saveGroupImage, set
 import { removeFromListOrder, saveGroupMemberOrder, saveTopOrder, useListOrder } from '../torrent/list-order'
 import { cardEntryGroups, summarizeGroup, visibleEntryTorrents, type GroupEntry, type GroupSummary } from '../torrent/group-rows'
 import {
-  GROUP_LABEL, LIST_GROUPS, NO_COLLAPSED, TEMPORARY_HINT,
+  GROUP_LABEL, INCOMPLETE_HINT, LIST_GROUPS, NO_COLLAPSED, TEMPORARY_HINT,
   filterCounts, readCollapsed, readFilter, readSort, readView, reclaimable, toggleCollapsed,
 } from '../torrent/list-view'
 import type { CardGroup, CollapsedGroups, ListFilter, ListGroup, SortDir, SortKey, ViewMode } from '../torrent/list-view'
@@ -2530,6 +2530,16 @@ export const TorrentRow = memo(({
                   <Clock aria-hidden="true"/>{intl.formatMessage({ id: 'Temporary', defaultMessage: 'Temporary' })}
                 </button>
               )}
+              {isIncomplete(t) && (
+                <button
+                  type="button" className="temp incomplete"
+                  onClick={() => openOptions(null)}
+                  aria-label={intl.formatMessage({ id: 'Incomplete download: options for {name}', defaultMessage: 'Incomplete download: options for {name}' }, { name: t.name })}
+                  {...hint(intl.formatMessage(INCOMPLETE_HINT))}
+                >
+                  <CircleDashed aria-hidden="true"/>{intl.formatMessage({ id: 'Incomplete', defaultMessage: 'Incomplete' })}
+                </button>
+              )}
               <span className="pair" data-room={figures.rooms.pair}>{figures.pair(chosen?.done ?? t.downloaded)}</span>
               <span className={'rate down' + (t.down > 0 ? ' live' : '')} data-room={figures.rooms.down}>{figures.down(t.down)}</span>
               <span className={'rate up' + (t.up > 0 ? ' live' : '')} data-room={figures.rooms.up}>{figures.up(t.up)}</span>
@@ -3322,6 +3332,29 @@ const Home = () => {
     tone: 'danger',
   })
 
+  const onDownloadAllFiles = (t: Torrent) => {
+    const handle = Number(t.id)
+    if (!Number.isFinite(handle)) return
+    client.setPlan(handle, { wanted: undefined, firstLast: t.firstLast })
+    if (stopped(t)) resume(handle)
+  }
+
+  // asked every time, never remembered: deleting all local bytes is destructive
+  const onDeleteLocalFiles = async (t: Torrent) => {
+    const handle = Number(t.id)
+    if (!Number.isFinite(handle)) return
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'Delete local files for {name}?', defaultMessage: 'Delete local files for {name}?' }, { name: t.name }),
+      body: inFolder(t)
+        ? intl.formatMessage({ id: 'The files stay in your folder.', defaultMessage: 'The files stay in your folder.' })
+        : intl.formatMessage({ id: 'This deletes the {size} already downloaded. You can download it again later.', defaultMessage: 'This deletes the {size} already downloaded. You can download it again later.' }, { size: getHumanReadableByteString(t.downloaded ?? 0, true) }),
+      confirmLabel: intl.formatMessage({ id: 'Delete local files', defaultMessage: 'Delete local files' }),
+      tone: 'danger',
+    })
+    if (!ok) return
+    client.deleteLocalFiles(handle)
+  }
+
   const removeWithFiles = (t: Torrent, pruneOrder = true) => {
     // Nothing else would ever collect it: the worker deletes its own three key shapes on removal and
     // never clears the store, so a picture left behind here outlives the torrent it belongs to.
@@ -3474,6 +3507,8 @@ const Home = () => {
     forceStart: () => client.forceStart(Number(t.id)),
     remove: () => { void onRemoveKeepingFiles(t) },
     removeWithFiles: () => { void onRemove(t) },
+    downloadAllFiles: () => onDownloadAllFiles(t),
+    deleteLocalFiles: () => { void onDeleteLocalFiles(t) },
     setLocation: (location) => onSetLocation(t, location),
     setKept: (kept) => { void onSetKept(t, kept) },
     setFirstLast: (on) => client.setPlan(Number(t.id), { wanted: t.wantedFiles, firstLast: on }),

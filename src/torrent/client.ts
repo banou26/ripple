@@ -350,6 +350,11 @@ export type TorrentClient = {
    */
   deleteFile: (handle: number, fileIndex: number) => void
   /**
+   * Deletes this torrent's local bytes in browser storage while keeping the library entry (`started: false`)
+   * so it can be downloaded again later. Never touches files in a user folder or a created source.
+   */
+  deleteLocalFiles: (handle: number) => void
+  /**
    * Offer the engine the directory the user granted, or null once it is gone.
    *
    * The engine reads a folder-backed torrent through this, so it has to reach the realm the engine
@@ -856,6 +861,7 @@ export const createTorrentClient = (): EngineClient => {
     setTemporary: (infoHash, temporary) => send({ type: 'set-temporary', infoHash, temporary }),
     setPlan: (handle, plan) => send({ type: 'set-plan', handle, wanted: plan.wanted, firstLast: plan.firstLast === true }),
     deleteFile: (handle, fileIndex) => send({ type: 'delete-file', handle, fileIndex }),
+    deleteLocalFiles: (handle) => send({ type: 'delete-local-files', handle }),
     setFolder: (folder) => {
       if (!folder && !offeredFolder) return
       offeredFolder = folder !== null

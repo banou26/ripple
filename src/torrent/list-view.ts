@@ -27,6 +27,11 @@ import { chosenFiles, contentFiles } from './types'
  */
 export const TEMPORARY_HINT = defineMessage({ id: 'May be deleted to free space. Open options to keep it.', defaultMessage: 'May be deleted to free space. Open options to keep it.' })
 
+export const INCOMPLETE_HINT = defineMessage({
+  id: 'Not all of this torrent is downloaded. Open options to download the rest.',
+  defaultMessage: 'Not all of this torrent is downloaded. Open options to download the rest.',
+})
+
 /**
  * Whether Ripple may delete this torrent's files to free space once it is temporary: the budget pass's own rule
  * ({@link ownsItsDirectory}), so never a torrent in the person's folder, one made from their own files, or a .torrent

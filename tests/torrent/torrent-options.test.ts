@@ -78,6 +78,8 @@ const actions = () => ({
   forceStart: vi.fn(),
   remove: vi.fn(),
   removeWithFiles: vi.fn(),
+  downloadAllFiles: vi.fn(),
+  deleteLocalFiles: vi.fn(),
   release: vi.fn(),
   setLocation: vi.fn(),
   setFirstLast: vi.fn(),
@@ -660,6 +662,54 @@ describe('the torrent option list', () => {
       }
     }
   })
+
+  describe('incomplete downloads and local file deletion', () => {
+    const multi = {
+      files: [{ name: 'a.mkv', size: 1e9, index: 0 }, { name: 'b.mkv', size: 1e9, index: 1 }],
+      wantedFiles: [0],
+    }
+
+    it('offers Download all files only for kept non-source torrents leaving files out', () => {
+      const a = actions()
+      const item = find(torrent({ state: 'seeding', progress: 1, ...multi }), 'download-all-files', a)!
+      expect(item.kind).toBe('action')
+      expect(item.label).toBe('Download all files')
+      if (item.kind === 'action') item.run()
+      expect(a.downloadAllFiles).toHaveBeenCalledTimes(1)
+
+      for (const excluded of [
+        torrent({ state: 'seeding', progress: 1, files: multi.files }),
+        torrent({ state: 'seeding', progress: 1, ephemeral: true, ...multi }),
+        torrent({ state: 'seeding', progress: 1, saveTo: 'source', ...multi }),
+        torrent({ state: 'missing', ...multi }),
+        torrent({ state: 'starting', ...multi }),
+      ]) {
+        expect(find(excluded, 'download-all-files')).toBeUndefined()
+      }
+    })
+
+    it('offers Delete local files before removals for browser-stored torrents and hides it elsewhere', () => {
+      const a = actions()
+      const t = torrent({ state: 'seeding', progress: 1, ...multi })
+      const maintenance = buildTorrentOptions(t, a, { savedToUserStorage: false, current: 'browser' })
+        .find((g) => g.id === 'maintenance')!.items
+      const ids = maintenance.map((i) => i.id)
+      expect(ids.indexOf('delete-local-files')).toBeGreaterThanOrEqual(0)
+      expect(ids.indexOf('delete-local-files')).toBeLessThan(ids.indexOf('remove-files'))
+
+      const item = maintenance.find((i) => i.id === 'delete-local-files')!
+      expect(item.label).toBe('Delete local files')
+      expect(item.hint).toBe('Keep in library to download later')
+      expect(item.kind === 'action' && item.danger).toBe(true)
+      if (item.kind === 'action') item.run()
+      expect(a.deleteLocalFiles).toHaveBeenCalledTimes(1)
+
+      expect(buildTorrentOptions(torrent({ state: 'missing' }), a, { savedToUserStorage: false }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
+      expect(buildTorrentOptions(torrent({ state: 'starting' }), a, { savedToUserStorage: false }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
+      expect(buildTorrentOptions(torrent({ saveTo: 'source' }), a, { savedToUserStorage: false, current: 'source' }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
+      expect(buildTorrentOptions(torrent(), a, { savedToUserStorage: true, current: 'folder' }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
+    })
+  })
 })
 
 /**
@@ -854,6 +904,7 @@ describe('in the language of the page', () => {
     [{ queuePosition: 2, downloadLimit: 8_000_000 }, { savedToUserStorage: true, folderReady: true, folderName: 'Downloads', intended: 'folder', sessionLimits: { down: 5_000_000, up: 0 }, groups: [] }],
     [{ state: 'paused' }, { savedToUserStorage: false, folderReady: true, intended: 'folder', sessionLimits: { down: 5_000_000, up: 0 } }],
     [{ state: 'seeding', progress: 1, files: [{ name: 'a.mkv', size: 1e9, index: 0 }, { name: 'b.mkv', size: 1e9, index: 1 }] }, { savedToUserStorage: false }],
+    [{ state: 'seeding', progress: 1, files: [{ name: 'a.mkv', size: 1e9, index: 0 }, { name: 'b.mkv', size: 1e9, index: 1 }], wantedFiles: [0] }, { savedToUserStorage: false }],
     [{ state: 'seeding', progress: 1, files: [{ name: 'a.mkv', size: 1e9, index: 0 }] }, { savedToUserStorage: false }],
     [{ state: 'missing', files: [] }, { savedToUserStorage: false }],
     [{ state: 'starting', files: undefined }, { savedToUserStorage: false }],

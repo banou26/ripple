@@ -3,12 +3,13 @@ import type { Torrent, TorrentState } from '../../src/torrent/types'
 import { describe, expect, it } from 'vitest'
 
 import {
-  DEFAULT_SORT, FILTERS, GROUP_LABEL, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_GROUPS, NATURAL_DIR,
+  DEFAULT_SORT, FILTERS, GROUP_LABEL, INCOMPLETE_HINT, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_GROUPS, NATURAL_DIR,
   NO_COLLAPSED, NO_EXPANDED, SORT_LABEL, TEMPORARY_HINT, cardGroups, compareTorrents, filterCounts, groupOf,
   groupTorrents, isTemporary, isVolatile, offeredFilters, readCollapsed, readExpandedGroups, readFilter, readSort,
   readView, reclaimable, shouldReorder, sortTorrents, toggleCollapsed, toggleExpandedGroup, visibleGroupRows,
   visibleTorrents, writeCollapsed, writeExpandedGroups, writeSort,
 } from '../../src/torrent/list-view'
+import { isIncomplete } from '../../src/torrent/types'
 
 /**
  * The rules behind the library list's filter, sort and order throttle.
@@ -428,7 +429,7 @@ describe('the stored preferences', () => {
 
 describe('the copy', () => {
   it('never says ephemeral, cache or evict where a person can read it', () => {
-    for (const { defaultMessage } of [TEMPORARY_HINT, ...Object.values(SORT_LABEL)]) {
+    for (const { defaultMessage } of [TEMPORARY_HINT, INCOMPLETE_HINT, ...Object.values(SORT_LABEL)]) {
       expect(defaultMessage).not.toMatch(/ephemeral|cache|evict|reclaim/i)
     }
   })
@@ -436,5 +437,45 @@ describe('the copy', () => {
   it('says what a temporary download is and what to do about it', () => {
     expect(TEMPORARY_HINT.defaultMessage).toMatch(/delete/)
     expect(TEMPORARY_HINT.defaultMessage).toMatch(/keep it/)
+  })
+
+  it('says what an incomplete torrent is and where to download the rest', () => {
+    expect(INCOMPLETE_HINT.defaultMessage).toMatch(/Not all/)
+    expect(INCOMPLETE_HINT.defaultMessage).toMatch(/Open options/)
+  })
+})
+
+describe('isIncomplete', () => {
+  const files = [
+    { name: 'a.mkv', size: 100, index: 0 },
+    { name: 'b.mkv', size: 100, index: 1 },
+  ]
+  const stats = (numPieces: number, numPiecesHave: number) => ({ numPieces, numPiecesHave } as Torrent['stats'])
+
+  it('flags seeding and completed torrents that hold fewer pieces than the whole torrent', () => {
+    for (const state of ['seeding', 'completed'] as const) {
+      expect(isIncomplete(t({ state, files, wantedFiles: [0], stats: stats(10, 5) })), state).toBe(true)
+      // single-file windowed playback that dropped earlier chunks
+      expect(isIncomplete(t({ state, files: [files[0]!], stats: stats(10, 6) })), state).toBe(true)
+    }
+  })
+
+  it('stays true when files are left out even if every piece overlaps held files', () => {
+    expect(isIncomplete(t({ state: 'seeding', files, wantedFiles: [0], stats: stats(10, 10) }))).toBe(true)
+  })
+
+  it('stays false when every piece is held and all files are chosen', () => {
+    expect(isIncomplete(t({ state: 'completed', files, stats: stats(10, 10) }))).toBe(false)
+  })
+
+  it('falls back to leavesFilesOut when stats lack a piece count', () => {
+    expect(isIncomplete(t({ state: 'seeding', files, wantedFiles: [0], stats: null }))).toBe(true)
+    expect(isIncomplete(t({ state: 'seeding', files, stats: null }))).toBe(false)
+  })
+
+  it('stays false outside finished states', () => {
+    for (const state of ['downloading', 'paused', 'queued', 'checking', 'retrying', 'missing', 'starting'] as TorrentState[]) {
+      expect(isIncomplete(t({ state, files, wantedFiles: [0], stats: stats(10, 5) })), state).toBe(false)
+    }
   })
 })
