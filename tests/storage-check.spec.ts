@@ -97,7 +97,7 @@ test('a torrent checking files already in browser storage keeps the engine repor
     const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl')
     const file = await (await dl.getDirectoryHandle(name)).getFileHandle(path)
     const to = await (await dl.getDirectoryHandle(infoHash, { create: true })).getDirectoryHandle(name, { create: true })
-    await (file as unknown as { move: (dir: FileSystemDirectoryHandle) => Promise<void> }).move(to)
+    await (file as unknown as { move: (dir: FileSystemDirectoryHandle, name: string) => Promise<void> }).move(to, path)
   }, { name: NAME, path: FILE.path, infoHash })
   await page.evaluate((infoHash) => { (window as unknown as { __infoHash: string }).__infoHash = infoHash }, infoHash)
   const addedAt = await page.evaluate((name) => {
