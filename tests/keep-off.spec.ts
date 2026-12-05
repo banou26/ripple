@@ -38,9 +38,9 @@ const file = (name: string, dir: (infoHash: string) => string, size: number, fil
   return { name, size, fill, dir: dir(infoHash), infoHash, bytes: [...bencode({ info })] }
 }
 
-// in its own directory, where the engine puts a magnet's files, and later moved into the folder
+// a .torrent added through the page, which saves in its own directory, and later moved into the folder
 const OWN = file('Lantern.bin', (infoHash) => `dl/${infoHash}`, 300_000, 0x4c)
-// a .torrent added through the page, which saves at the shared root
+// a .torrent added with no save path, as the page added one before each had its own directory: at the shared root
 const AT_ROOT = file('Harbor.bin', () => 'dl', 200_000, 0x48)
 // the person's own file, which the picker gives to make a torrent from
 const MADE = file('Cove.bin', () => 'own', 150_000, 0x43)
@@ -126,11 +126,11 @@ test('turning Keep off asks and says Ripple may delete a torrent only in its own
   await expect(create.getByText('is being shared')).toBeVisible({ timeout: 60_000 })
   const made = (await create.locator('code').first().textContent())!.toLowerCase()
   await create.getByRole('button', { name: 'Close' }).click()
-  await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: 'Harbor.torrent', mimeType: 'application/x-bittorrent', buffer: Buffer.from(AT_ROOT.bytes) })
+  await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: 'Lantern.torrent', mimeType: 'application/x-bittorrent', buffer: Buffer.from(OWN.bytes) })
   await page.waitForFunction(() => (window as unknown as { __engines: Worker[] }).__engines.length > 0, undefined, { timeout: 30_000 })
-  await page.evaluate(({ bytes, savePath }) => {
-    (window as unknown as { __engines: Worker[] }).__engines.at(-1)!.postMessage({ type: 'add-torrent-file', bytes: new Uint8Array(bytes), savePath })
-  }, { bytes: OWN.bytes, savePath: `/dl/${OWN.infoHash}` })
+  await page.evaluate((bytes) => {
+    (window as unknown as { __engines: Worker[] }).__engines.at(-1)!.postMessage({ type: 'add-torrent-file', bytes: new Uint8Array(bytes) })
+  }, AT_ROOT.bytes)
   for (const name of [MADE.name, AT_ROOT.name, OWN.name]) await expect(row(page, name).locator('.badge')).toHaveText('Seeding', { timeout: 60_000 })
   // each where its kind is
   await expect.poll(() => Promise.all([at(page, OWN.infoHash), at(page, AT_ROOT.infoHash), at(page, made)]))

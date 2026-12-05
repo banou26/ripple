@@ -72,25 +72,27 @@ const entry = async (page: Page) => ((await stored(page, 'ripple:torrents')) as 
 
 const row = (page: Page) => page.locator('.torrent', { hasText: NAME }).first()
 
-/** Placed under the shared root, where a .torrent add saves, so its first check finds every file, then added. */
+/** Placed under `/dl/<infoHash>`, where a .torrent add saves, so its first check finds every file, then added. */
 const addWhole = async (page: Page) => {
   await page.locator('input[type=file][accept*=".torrent"]').waitFor({ state: 'attached', timeout: 30_000 })
-  await page.evaluate(async ({ name, files }) => {
-    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })).getDirectoryHandle(name, { create: true })
+  await page.evaluate(async ({ name, infoHash, files }) => {
+    const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
+    const dir = await (await dl.getDirectoryHandle(infoHash, { create: true })).getDirectoryHandle(name, { create: true })
     for (const { path, size, fill } of files) {
       const writable = await (await dir.getFileHandle(path, { create: true })).createWritable()
       await writable.write(new Uint8Array(size).fill(fill))
       await writable.close()
     }
-  }, { name: NAME, files: FILES })
+  }, { name: NAME, infoHash: INFO_HASH, files: FILES })
   await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: `${NAME}.torrent`, mimeType: 'application/x-bittorrent', buffer: TORRENT })
   await expect(row(page).locator('.badge')).toHaveText('Seeding', { timeout: 60_000 })
 }
 
-/** Keep this download off, which makes it temporary as a film opened from a link is. */
+/** Keep this download off, which makes it temporary as a film opened from a link is, in its own directory so asked. */
 const makeTemporary = async (page: Page) => {
   await row(page).getByRole('button', { name: `Options for ${NAME}` }).click()
   await page.getByRole('switch', { name: 'Keep this download' }).click()
+  await page.getByRole('button', { name: 'Let Ripple delete it' }).click()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Done', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect.poll(async () => (await entry(page))?.ephemeral, { timeout: 10_000 }).toBe(true)

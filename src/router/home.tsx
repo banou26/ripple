@@ -40,6 +40,7 @@ import {
 } from '../torrent/save-location'
 import type { InboundNow } from '../torrent/inbound'
 import type { SaveLocation } from '../torrent/library'
+import { savePathFor } from '../torrent/library'
 import { RateLimitDialog } from '../components/rate-limit-dialog'
 import { NO_LIMITS, formatLimit, isLimit, limitNote } from '../torrent/rate-limits'
 import type { RateLimits } from '../torrent/rate-limits'
@@ -3088,7 +3089,7 @@ const Home = () => {
         addQueue.current.push({ magnet: read.magnet, infoHash: ih, name: read.name, external: false, from: null, bytes, files: read.files })
         continue
       }
-      addTorrentFile(bytes)
+      addTorrentFile(bytes, { savePath: savePathFor(ih) })
       showToast(intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: file.name }))
     }
     if (!pendingRef.current) askNext()
@@ -3795,7 +3796,7 @@ const Home = () => {
     if (pendingAdd.bytes) {
       // the engine has nothing of it yet, so the answers go with the add
       addTorrentFile(pendingAdd.bytes, {
-        saveTo: choices.location, ...planFor(choices, pendingAdd.files ?? []),
+        savePath: savePathFor(pendingAdd.infoHash), saveTo: choices.location, ...planFor(choices, pendingAdd.files ?? []),
         sequential: choices.sequential, paused: !choices.start, top: choices.topOfQueue,
       })
     } else {
@@ -4884,7 +4885,7 @@ const Home = () => {
             for (const next of addQueue.current.splice(0)) {
               if (next.external) addQueue.current.push(next)
               else if (!('infoHash' in next)) addMagnet(next.magnet)
-              else if (next.bytes) addTorrentFile(next.bytes)
+              else if (next.bytes) addTorrentFile(next.bytes, { savePath: savePathFor(next.infoHash) })
             }
           }}
         />

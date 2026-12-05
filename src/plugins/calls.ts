@@ -21,6 +21,7 @@ import { recordRateLimitsPatch } from '../torrent/settings-sync'
 import { forgetThumbnail } from '../torrent/thumbnail-store'
 import { readTorrentFile } from '../torrent/torrent-file'
 import { keepSyncedTorrentFile } from '../torrent/torrent-file-sync'
+import { savePathFor } from '../torrent/library'
 import { contentFiles } from '../torrent/types'
 import { watchHref } from '../torrent/watch'
 import { holdWhileStored } from '../utils/page-work'
@@ -221,6 +222,7 @@ export const rippleFor = (
       const location = options?.location
       client.addTorrentFile(new Uint8Array(bytes), {
         addId,
+        savePath: savePathFor(answer.infoHash),
         wanted: files,
         firstLast: options?.firstLast === true,
         sequential: options?.sequential === true,

@@ -118,11 +118,11 @@ test('a file ticked after the copy reaches the folder only once its bytes are he
   await page.getByRole('button', { name: 'Ask what to download', exact: true }).waitFor({ timeout: 10_000 })
   await page.locator('header a.back').click()
 
-  // a .torrent add saves under the shared root, so these are where the engine's first check finds them
+  // a .torrent add saves under `/dl/<infoHash>`, so these are where the engine's first check finds them
   await page.evaluate(async (placed) => {
     const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
-    for (const { name, files } of placed) {
-      const dir = await dl.getDirectoryHandle(name, { create: true })
+    for (const { name, infoHash, files } of placed) {
+      const dir = await (await dl.getDirectoryHandle(infoHash, { create: true })).getDirectoryHandle(name, { create: true })
       for (const { path, fill, size } of files) {
         const writable = await (await dir.getFileHandle(path, { create: true })).createWritable()
         await writable.write(new Uint8Array(size).fill(fill))
@@ -131,6 +131,7 @@ test('a file ticked after the copy reaches the folder only once its bytes are he
     }
   }, torrents.map((t) => ({
     name: t.name,
+    infoHash: t.infoHash,
     files: FILES.map((path, i) => ({ path, fill: t.fills[i]!, size: 2 * PIECE })).filter(({ path }) => path !== 'b.bin' || t.placeB),
   })))
 
@@ -162,7 +163,8 @@ test('a file ticked after the copy reaches the folder only once its bytes are he
   await page.waitForTimeout(2_000)
   const after = await folder()
   expect(Object.keys(after).filter((path) => /^(Gap|Bound)\/b\.bin/.test(path)), 'a file with no bytes was opened in the folder').toEqual([])
-  expect((await rowOf(torrents.find((t) => t.name === 'Bound')!.infoHash))?.savePath, 'a torrent with a file to fetch moved into the folder').toBe('/dl')
+  const bound = torrents.find((t) => t.name === 'Bound')!.infoHash
+  expect((await rowOf(bound))?.savePath, 'a torrent with a file to fetch moved into the folder').toBe(`/dl/${bound}`)
 
   // deleting Ripple's copy would now delete the only copy of b.bin's download
   const gap = await options('Gap')

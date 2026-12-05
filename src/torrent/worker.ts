@@ -1827,7 +1827,10 @@ const runOrphanSweep = async (): Promise<number> => {
     for (const h of handles) {
       const ih = infoHashByHandle.get(h)
       if (ih) listedHashes.add(ih.toLowerCase())
-      if ((savePathByHandle.get(h) ?? SHARED_ROOT) !== SHARED_ROOT) continue
+      const savePath = savePathByHandle.get(h) ?? SHARED_ROOT
+      // a .torrent add writes into its own directory before the engine reports its hash
+      if (savePath.startsWith(SHARED_ROOT + '/')) listedHashes.add(savePath.slice(SHARED_ROOT.length + 1).toLowerCase())
+      if (savePath !== SHARED_ROOT) continue
       const names = rootEntriesOf(h)
       // in the shared root and no layout yet: its folder cannot be told from an orphan
       if (!names.length) { attributable = false; continue }
@@ -2795,9 +2798,7 @@ const handleMessage = async (session: Session, m: any) => {
       await patchList(ih, { started: true, lastUsedAt: Date.now() })
       post({ type: 'added', handle: h, magnet: entry?.magnet ?? '' })
     } else if (m.type === 'add-torrent-file') {
-      // A .torrent only reveals its infohash after the add, so this one cannot be given a directory
-      // of its own. It is a deliberate user action, so it is never a cache entry and the budget pass
-      // never touches it, which is what makes sharing the root safe here.
+      // The page reads the infohash and asks for `/dl/<infoHash>`. One sent without a save path shares the root.
       const savePath = m.savePath || SHARED_ROOT
       const bytes = m.bytes as Uint8Array
       const h = session.addTorrentFile(bytes, savePath)

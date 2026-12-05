@@ -61,9 +61,9 @@ test('a torrent checking files already in browser storage keeps the engine repor
   await page.goto('/')
   await page.locator('input[type=file][accept*=".torrent"]').waitFor({ state: 'attached', timeout: 30_000 })
   /*
-   * A .torrent add saves under the shared root, so this is where the engine's first check finds them. CI's browser
-   * refuses a 1 GiB write (QuotaExceededError, 2026-11-18) while navigator.storage.estimate() still reports room for
-   * it, so the size is what a write actually took, less a fifth left for the engine and the library.
+   * CI's browser refuses a 1 GiB write (QuotaExceededError, 2026-11-18) while navigator.storage.estimate() still reports
+   * room for it, so the size is what a write actually took, less a fifth left for the engine and the library. The
+   * torrent, and so its directory, follows from the size.
    */
   const size = await page.evaluate(async ({ name, path, fill, block, chunkSize }) => {
     const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })).getDirectoryHandle(name, { create: true })
@@ -92,6 +92,13 @@ test('a torrent checking files already in browser storage keeps the engine repor
   }, { name: NAME, ...FILE, block: BLOCK, chunkSize: CHUNK })
   test.skip(size < 512 * 1024 * 1024, `browser storage took ${size} bytes, too few for a check long enough to time`)
   const { torrent, infoHash } = storedTorrent(size)
+  // a .torrent add saves under `/dl/<infoHash>`, so this is where the engine's first check finds the file
+  await page.evaluate(async ({ name, path, infoHash }) => {
+    const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl')
+    const file = await (await dl.getDirectoryHandle(name)).getFileHandle(path)
+    const to = await (await dl.getDirectoryHandle(infoHash, { create: true })).getDirectoryHandle(name, { create: true })
+    await (file as unknown as { move: (dir: FileSystemDirectoryHandle) => Promise<void> }).move(to)
+  }, { name: NAME, path: FILE.path, infoHash })
   await page.evaluate((infoHash) => { (window as unknown as { __infoHash: string }).__infoHash = infoHash }, infoHash)
   const addedAt = await page.evaluate((name) => {
     const readings: Reading[] = []

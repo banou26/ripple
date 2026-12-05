@@ -8,6 +8,7 @@ import type { Plugin } from 'vite-plus'
 import { expect, grantClipboard, test } from './offline'
 
 const WEBKIT_NO_FOLDER_PICKER = 'WebKit has no showDirectoryPicker and throws DataCloneError storing FileSystemDirectoryHandle in IndexedDB (measured WebKit 26.5)'
+import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -3575,10 +3576,12 @@ test('with Ask on, a picked .torrent is asked about from its own file list, and 
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.locator('.toast')).toHaveText('Sintel added, paused')
-  const answers = ({ type, bytes, saveTo, wanted, firstLast, sequential, paused, top }: Record<string, unknown>) => ({ type, bytes, saveTo, wanted, firstLast, sequential, paused, top })
+  const answers = ({ type, bytes, savePath, saveTo, wanted, firstLast, sequential, paused, top }: Record<string, unknown>) => ({ type, bytes, savePath, saveTo, wanted, firstLast, sequential, paused, top })
+  // each in a directory of its own, named by its info hash
+  const otherHash = createHash('sha1').update(other.buffer.subarray('d4:info'.length, -1)).digest('hex')
   expect((await sent()).map(answers)).toEqual([
-    { type: 'add-torrent-file', bytes: other.buffer.byteLength, saveTo: undefined, wanted: undefined, firstLast: false, sequential: false, paused: false, top: false },
-    { type: 'add-torrent-file', bytes: sintel.buffer.byteLength, saveTo: 'browser', wanted: [5], firstLast: true, sequential: true, paused: true, top: true },
+    { type: 'add-torrent-file', bytes: other.buffer.byteLength, savePath: `/dl/${otherHash}`, saveTo: undefined, wanted: undefined, firstLast: false, sequential: false, paused: false, top: false },
+    { type: 'add-torrent-file', bytes: sintel.buffer.byteLength, savePath: '/dl/08ada5a7a6183aae1e09d831df6748d566095a10', saveTo: 'browser', wanted: [5], firstLast: true, sequential: true, paused: true, top: true },
   ])
 })
 

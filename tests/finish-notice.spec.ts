@@ -28,7 +28,8 @@ const torrent = () => {
   const all = Buffer.concat(FILES.map(({ fill }) => Buffer.alloc(2 * PIECE, fill)))
   const pieces: Buffer[] = []
   for (let at = 0; at < all.length; at += PIECE) pieces.push(createHash('sha1').update(all.subarray(at, at + PIECE)).digest())
-  return bencode({ info: { name: NAME, 'piece length': PIECE, pieces: Buffer.concat(pieces), files: FILES.map(({ path }) => ({ length: 2 * PIECE, path: [path] })) } })
+  const info = { name: NAME, 'piece length': PIECE, pieces: Buffer.concat(pieces), files: FILES.map(({ path }) => ({ length: 2 * PIECE, path: [path] })) }
+  return { bytes: bencode({ info }), infoHash: createHash('sha1').update(bencode(info)).digest('hex') }
 }
 
 const setHidden = (page: import('@playwright/test').Page, hidden: boolean) => page.evaluate((hide) => {
@@ -54,19 +55,21 @@ test('a download finished while the tab is hidden is counted in its title, icon 
   const ordinaryIcon = await icon.getAttribute('href')
   expect(ordinaryIcon).toBeTruthy()
 
-  await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: `${NAME}.torrent`, mimeType: 'application/x-bittorrent', buffer: torrent() })
+  const { bytes, infoHash } = torrent()
+  await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: `${NAME}.torrent`, mimeType: 'application/x-bittorrent', buffer: bytes })
   const row = page.locator('.torrent', { has: page.locator('.title strong', { hasText: new RegExp(`^${NAME}$`) }) })
   await expect(row.locator('.badge')).toHaveText('Downloading', { timeout: 30_000 })
 
-  // a .torrent add saves under the shared root, where the recheck reads them
-  await page.evaluate(async ({ name, files, size }) => {
-    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })).getDirectoryHandle(name, { create: true })
+  // a .torrent add saves under `/dl/<infoHash>`, where the recheck reads them
+  await page.evaluate(async ({ name, infoHash, files, size }) => {
+    const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
+    const dir = await (await dl.getDirectoryHandle(infoHash, { create: true })).getDirectoryHandle(name, { create: true })
     for (const { path, fill } of files) {
       const writable = await (await dir.getFileHandle(path, { create: true })).createWritable()
       await writable.write(new Uint8Array(size).fill(fill))
       await writable.close()
     }
-  }, { name: NAME, files: FILES, size: 2 * PIECE })
+  }, { name: NAME, infoHash, files: FILES, size: 2 * PIECE })
 
   await setHidden(page, true)
   await row.getByRole('button', { name: `Options for ${NAME}`, exact: true }).click()

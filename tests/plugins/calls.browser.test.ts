@@ -321,7 +321,7 @@ describe('an add', () => {
     const settled = made.ripple.add({ torrentFile: bytes }, { files: [0], firstLast: true, sequential: true, paused: true, top: true, location: 'browser' })
     await vi.waitFor(() => expect(made.engine.posted.at(-1)?.type).toBe('add-torrent-file'))
     const sent = made.engine.posted.at(-1)!
-    expect(sent).toMatchObject({ addId: expect.any(String), wanted: [0], firstLast: true, sequential: true, paused: true, top: true, saveTo: 'browser' })
+    expect(sent).toMatchObject({ addId: expect.any(String), savePath: '/dl/08ada5a7a6183aae1e09d831df6748d566095a10', wanted: [0], firstLast: true, sequential: true, paused: true, top: true, saveTo: 'browser' })
     made.engine.say({ type: 'added', addId: sent.addId, handle: 8, magnet: '' })
     expect(await settled).toEqual({ infoHash: '08ada5a7a6183aae1e09d831df6748d566095a10', outcome: 'added' })
     expect(await refusal(made.ripple.add({ torrentFile: bytes }, { files: [-1] }))).toBe('invalid')

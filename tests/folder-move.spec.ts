@@ -82,16 +82,17 @@ const chooseFolder = async (page: Page, ask = true, opened: '/' | '/settings' = 
   await page.locator('header a.back').click()
 }
 
-// a .torrent add saves under the shared root, so this is where the engine's first check finds them
-const place = (page: Page, name: string, files: Placed[]) => page.evaluate(async ({ name, files }) => {
-  const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })).getDirectoryHandle(name, { create: true })
+// a .torrent add saves under `/dl/<infoHash>`, so this is where the engine's first check finds them
+const place = (page: Page, infoHash: string, name: string, files: Placed[]) => page.evaluate(async ({ infoHash, name, files }) => {
+  const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
+  const dir = await (await dl.getDirectoryHandle(infoHash, { create: true })).getDirectoryHandle(name, { create: true })
   for (const { path, size, fill } of files) {
     const writable = await (await dir.getFileHandle(path, { create: true })).createWritable()
     const chunk = new Uint8Array(Math.min(size, 16 * 1024 * 1024)).fill(fill)
     for (let at = 0; at < size; at += chunk.length) await writable.write(at + chunk.length > size ? chunk.subarray(0, size - at) : chunk)
     await writable.close()
   }
-}, { name, files })
+}, { infoHash, name, files })
 
 const addToFolder = async (page: Page, name: string, torrent: Buffer) => {
   await page.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: `${name}.torrent`, mimeType: 'application/x-bittorrent', buffer: torrent })
@@ -155,6 +156,8 @@ const watchPaths = async (page: Page, infoHash: string) => {
         this.addEventListener('message', (event: MessageEvent) => {
           if (event.data?.type !== 'state') return
           const path = (event.data.torrents ?? []).find((row: any) => row.status?.savePath?.endsWith(infoHash))?.status.savePath
+          // a .torrent add starts in its own directory in browser storage, which is no move
+          if (!w.__paths.length && path?.startsWith('/dl/')) return
           if (path && path !== w.__paths.at(-1)) w.__paths.push(path)
         })
       }
@@ -269,7 +272,7 @@ test('a .torrent add moved into the folder keeps its file list and its progress'
   const reports = await watchMove(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   const placed = await writesIn(page)
   await addToFolder(page, NAME, TORRENT)
 
@@ -318,7 +321,7 @@ test('a magnet add whose metadata landed, moved into the folder, keeps its file 
     open.onerror = () => resolve(null)
   }), key)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
 
   await addInBrowserStorage(page)
 
@@ -398,9 +401,10 @@ test('a torrent checking its files at the folder shows no download speed', async
   const pieces = Buffer.alloc((file.size / BIG_PIECE) * piece.length)
   for (let at = 0; at < pieces.length; at += piece.length) piece.copy(pieces, at)
   const bigInfo = { name: BIG, 'piece length': BIG_PIECE, pieces, files: [{ length: file.size, path: [file.path] }] }
-  const reports = await watchMove(page, createHash('sha1').update(bencode(bigInfo)).digest('hex'))
+  const bigHash = createHash('sha1').update(bencode(bigInfo)).digest('hex')
+  const reports = await watchMove(page, bigHash)
   await chooseFolder(page)
-  await place(page, BIG, [file])
+  await place(page, bigHash, BIG, [file])
   await page.evaluate((name) => {
     const readings: { badge: string, down: string }[] = []
     Object.assign(window, { __readings: readings })
@@ -447,7 +451,7 @@ test('a move into a folder that refuses the write says it failed, waits, and mov
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await refuse(page, true)
   await addToFolder(page, NAME, TORRENT)
 
@@ -471,7 +475,7 @@ test('a move a folder refused is made at once into another folder chosen during 
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await refuse(page, true)
   await addToFolder(page, NAME, TORRENT)
   // THE CONTROL: the move was tried, and the folder refused it
@@ -497,7 +501,7 @@ test('a torrent finishing while the tab running the engine shows Settings moves 
   await page.getByRole('link', { name: 'Settings', exact: true }).click({ timeout: 30_000 })
   const other = await context.newPage()
   await other.goto('/')
-  await place(other, NAME, FILES)
+  await place(other, INFO_HASH, NAME, FILES)
   await addToFolder(other, NAME, TORRENT)
 
   // THE CONTROL: the torrent reached the engine and finished, so it could move
@@ -512,7 +516,7 @@ test('a tab opened on Settings moves a torrent into the folder once it goes to t
   const paths = await watchPaths(page, INFO_HASH)
   const progress = await watchProgress(page, INFO_HASH)
   await chooseFolder(page, true, '/settings')
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await addToFolder(page, NAME, TORRENT)
 
   // THE CONTROL: the torrent reached the engine and finished, so it could move
@@ -530,7 +534,7 @@ test('a move the folder takes while the tab running the engine shows the player 
   const reports = await watchMove(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await refuse(page, true)
   await addToFolder(page, NAME, TORRENT)
   // THE CONTROL: the torrent finished and its move was tried
@@ -556,7 +560,7 @@ test('with two tabs open, only the tab running the engine moves a torrent into t
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   const { other, toasts: otherToasts } = await openSecondTab(context)
   await addToFolder(other, NAME, TORRENT)
 
@@ -578,7 +582,7 @@ test('a move asked for in a tab not running the engine is made once, by the tab 
   const progress = await watchProgress(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   const { other, toasts: otherToasts } = await openSecondTab(context)
   await addInBrowserStorage(other)
   await expect.poll(progress, { timeout: 60_000, message: 'the torrent never finished in browser storage' }).toContain(1)
@@ -604,7 +608,7 @@ test('a move asked for and taken back in a tab not running the engine is not sai
   const progress = await watchProgress(page, INFO_HASH)
   await chooseFolder(page)
   const toasts = await watchToasts(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   const { other, toasts: otherToasts } = await openSecondTab(context)
   // before the add, since the copy into the folder writes the same file
   await refuse(page, true)
@@ -645,7 +649,7 @@ test('a tab that asked for a move into browser storage does not say it moved whi
   const copies = (tab: Page) => tab.evaluate(() => (window as unknown as { __copies: number }).__copies)
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await addToFolder(page, NAME, TORRENT)
   await expect.poll(paths, { timeout: 90_000, message: 'the torrent never moved into the folder' }).toEqual([`/native/${INFO_HASH}`])
   const other = await context.newPage()
@@ -673,7 +677,7 @@ test('a folder chosen in a tab not running the engine reaches the tab running it
   await page.locator('input[type=file][accept*=".torrent"]').waitFor({ state: 'attached', timeout: 30_000 })
   const other = await context.newPage()
   await chooseFolder(other)
-  await place(other, NAME, FILES)
+  await place(other, INFO_HASH, NAME, FILES)
   await addToFolder(other, NAME, TORRENT)
 
   await expect.poll(paths, { timeout: 60_000, message: 'the tab running the engine never moved the torrent' }).toEqual([`/native/${INFO_HASH}`])
@@ -693,7 +697,7 @@ test('a default location chosen in a tab not running the engine reaches the tab 
   await other.getByRole('button', { name: 'Files stay in the browser', exact: true }).click({ timeout: 30_000 })
   await other.getByRole('button', { name: 'Files go to picked', exact: true }).waitFor({ timeout: 10_000 })
   await other.goto('/')
-  await place(other, NAME, FILES)
+  await place(other, INFO_HASH, NAME, FILES)
   await other.locator('input[type=file][accept*=".torrent"]').setInputFiles({ name: `${NAME}.torrent`, mimeType: 'application/x-bittorrent', buffer: TORRENT })
 
   // THE CONTROL: the torrent reached the engine and finished, so it could move
@@ -735,7 +739,7 @@ test('a tab not running the engine sees a copy into the folder within seconds of
     })
   }, NAME)
   await other.goto('/')
-  await place(other, NAME, FILES)
+  await place(other, INFO_HASH, NAME, FILES)
   await addInBrowserStorage(other)
 
   // THE CONTROL: the other tab looked before the copy was made
@@ -811,7 +815,7 @@ test('a move its engine stopped before making is made by the next engine', async
   const dropped = () => page.evaluate(() => (window as unknown as Seen).__dropped)
   const engines = () => page.evaluate(() => (window as unknown as Seen).__engines.length)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await addToFolder(page, NAME, TORRENT)
   // THE CONTROL: the move ran, and its relocate never reached the engine
   await expect.poll(dropped, { timeout: 60_000 }).toBe(true)
@@ -829,7 +833,7 @@ test('a torrent kept in the folder reads after another tab takes the engine over
   await watchEngines(context)
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await addToFolder(page, NAME, TORRENT)
   await expect.poll(paths, { timeout: 90_000, message: 'the torrent never moved into the folder' }).toEqual([`/native/${INFO_HASH}`])
   // THE CONTROL: the engine that moved it reads it from the folder
@@ -848,7 +852,7 @@ test('a torrent kept in the folder reads after the engine starts again', async (
   await watchEngines(context)
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await addToFolder(page, NAME, TORRENT)
   await expect.poll(paths, { timeout: 90_000, message: 'the torrent never moved into the folder' }).toEqual([`/native/${INFO_HASH}`])
   // THE CONTROL: the engine that moved it reads it from the folder
@@ -864,7 +868,7 @@ test('a torrent moved into the folder moves back into browser storage when asked
   test.setTimeout(180_000)
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
   await addToFolder(page, NAME, TORRENT)
   // THE CONTROL: the automatic move ran
   await expect.poll(paths, { timeout: 90_000, message: 'the torrent never moved into the folder' }).toEqual([`/native/${INFO_HASH}`])
@@ -884,14 +888,15 @@ test('a torrent moved into the folder offers one removal, and removing one there
   const COPIED = 'Copied'
   const SPARE = 'Spare'
   const copied = bencode({ info: { ...info, name: COPIED } })
+  const copiedHash = createHash('sha1').update(bencode({ ...info, name: COPIED })).digest('hex')
   const spare = bencode({ info: { name: SPARE, 'piece length': PIECE, pieces: createHash('sha1').update(Buffer.alloc(PIECE, 0x66)).digest(), length: PIECE } })
   await page.addInitScript(() => {
     if (localStorage.getItem('ripple:test-no-grant')) Object.assign(FileSystemDirectoryHandle.prototype, { queryPermission: async () => 'prompt' })
   })
   const paths = await watchPaths(page, INFO_HASH)
   await chooseFolder(page)
-  await place(page, NAME, FILES)
-  await place(page, COPIED, FILES)
+  await place(page, INFO_HASH, NAME, FILES)
+  await place(page, copiedHash, COPIED, FILES)
   await addToFolder(page, NAME, TORRENT)
   await expect.poll(paths, { timeout: 90_000, message: 'the torrent never moved into the folder' }).toEqual([`/native/${INFO_HASH}`])
   await addInBrowserStorage(page, COPIED, copied)
@@ -928,11 +933,12 @@ test('a torrent moved into the folder offers one removal, and removing one there
     return said
   }
   const STAY = { body: 'The files stay in your folder.', actions: ['Cancel', 'Remove'], remember: 0 }
-  /** Each file's size in `root`'s directory of the torrent `name`, none when it has no directory there. */
-  const filesIn = (root: 'picked' | 'dl', name: string) => page.evaluate(async ({ root, name }) => {
+  /** Each file's size in the directory `root` holds of the torrent `name`, none when it has no directory there. */
+  const filesIn = (root: 'picked' | `dl/${string}`, name: string) => page.evaluate(async ({ root, name }) => {
     const sizes: Record<string, number> = {}
     try {
-      const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(root)).getDirectoryHandle(name)
+      let dir = await navigator.storage.getDirectory()
+      for (const part of [...root.split('/'), name]) dir = await dir.getDirectoryHandle(part)
       for await (const [file, handle] of (dir as any).entries() as AsyncIterable<[string, FileSystemFileHandle]>) sizes[file] = (await handle.getFile()).size
     } catch { /* no directory */ }
     return sizes
@@ -975,14 +981,14 @@ test('a torrent moved into the folder offers one removal, and removing one there
   await page.reload()
   await expect.poll(() => removals(NAME), { timeout: 60_000 }).toEqual(['Remove from the library'])
   await expect.poll(() => removals(COPIED), { timeout: 60_000 }).toContain('Remove and delete Ripple\'s copy')
-  expect(await filesIn('dl', COPIED), 'Ripple\'s copy of Copied is not where the control looks').toEqual(placed)
+  expect(await filesIn(`dl/${copiedHash}`, COPIED), 'Ripple\'s copy of Copied is not where the control looks').toEqual(placed)
   await tick(NAME)
   await tick(COPIED)
   await fromBar()
   await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
   for (const name of [NAME, COPIED]) await expect(page.locator('.torrent', { hasText: name })).toHaveCount(0, { timeout: 15_000 })
   // THE CONTROL: the removal ran in the engine, which deleted Ripple's own copy of Copied
-  await expect.poll(() => filesIn('dl', COPIED), { timeout: 30_000 }).toEqual({})
+  await expect.poll(() => filesIn(`dl/${copiedHash}`, COPIED), { timeout: 30_000 }).toEqual({})
   expect(await filesIn('picked', NAME)).toEqual(placed)
   expect(await filesIn('picked', COPIED)).toEqual(placed)
 })
