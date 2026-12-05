@@ -990,6 +990,8 @@ const dropOutside = async (h: number) => {
     if (!ready.length || savePath === undefined) return
     // false while another save is in flight
     if (!await persistResume(h)) { retry = true; return }
+    // a pass that read the usage before the left files' chunks went, and listed them after, would find no spare room
+    while (budgetPassRunning && giving.has(h)) await new Promise((resolve) => setTimeout(resolve, RECLAIM_POLL_MS))
     const still = new Set(doomed().map(({ fileIndex, chunk }) => `${fileIndex}:${chunk}`))
     const removals: Promise<void>[] = []
     for (const { chunk, fileIndex, pieces } of ready) {

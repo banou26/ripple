@@ -38,6 +38,8 @@ const HELD = '8'.repeat(40)
 const SAVED = '9'.repeat(40)
 const WAITING = '0'.repeat(40)
 const MOVED = 'ab'.repeat(20)
+const QUEUED = 'cd'.repeat(20)
+const QUEUED_COLD = 'ef'.repeat(20)
 
 const { rig, add, drops, full, grow, pass, tick, watch, windowed } = installBatch(() => 2 * GiB)
 
@@ -184,6 +186,24 @@ describe('the file a player left in a batch, on a fixed ceiling', () => {
     await vi.waitFor(() => expect(windowed(h)).toBe(true))
     expect(full()).toEqual([])
   })
+
+  // Stub's move lets go of the claim and claims the next file, which runs a pass of its own, so the test's pass queues
+  // right behind the one whose drop gives the room
+  it('sizes the next one\'s window into what the one before gave, in the pass queued behind the drop', async () => {
+    const cold = await add(QUEUED_COLD, { sizes: [128 * MiB], chunks: [chunks(0, 2)] })
+    const h = await add(QUEUED, { sizes: [1400 * MiB, 3 * GiB], chunks: [chunks(0, 22), []] })
+    watch(h, 0)
+    await pass()
+    await tick()
+    state.ahead += 16_000
+    rig.send({ type: 'unwatch', viewer: 'player' })
+    watch(h, 1)
+    await pass()
+    await vi.waitFor(() => expect(sessions[0]!.removed).toContain(cold), { timeout: 1_000 })
+    await vi.waitFor(() => expect(drops(QUEUED)).toEqual(chunks(0, 21).map((k) => [0, k])))
+    await vi.waitFor(() => expect(windowed(h)).toBe(true))
+    expect(full()).toEqual([])
+  }, 20_000)
 
   it('never goes from a file another player is on', async () => {
     const h = await add(TABS, { sizes: [1400 * MiB, 1400 * MiB], chunks: [chunks(0, 22), []] })
