@@ -27,7 +27,9 @@ import { getHumanReadableByteString, numberFormat, writePercent } from '../utils
 import { writeDuration } from '../torrent/uptime'
 import { speed } from './torrent-format'
 import { contentFiles } from '../torrent/types'
-import { hasPiece, heldShare } from '../torrent/downloaded-ranges'
+import { hasPiece, heldBytes, heldShare } from '../torrent/downloaded-ranges'
+import { reclaimable } from '../torrent/list-view'
+import { ownPieces } from '../torrent/piece-plan'
 import { hexInfoHash } from '../torrent/magnet'
 import { hint, typedHint } from '../components/hint'
 import { DetailButtons, FileButtons } from '../plugins/plugin-buttons'
@@ -247,7 +249,7 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
  * one list that had forgotten to use it.
  */
 const Files = ({
-  t, saving, onSave, onWanted,
+  t, saving, onSave, onWanted, onDelete,
 }: {
   t: Torrent
   saving: Record<number, number>
@@ -258,6 +260,11 @@ const Files = ({
    * session, and a temporary one, whose files follow its player.
    */
   onWanted: ((wanted: number[] | undefined) => void) | null
+  /**
+   * Deletes a file's bytes that no other chosen file shares, `bytes` of them held, once the person agrees, and says
+   * whether they did. Null where Ripple may not delete this torrent's files.
+   */
+  onDelete: ((file: TorrentFile, bytes: number) => Promise<boolean>) | null
 }) => {
   const intl = useIntl()
   // the selection last sent, read until the torrent reports it, so a tick made before then builds on it
@@ -279,6 +286,16 @@ const Files = ({
     setSent(plan)
     onWanted?.(plan.wanted)
   }
+  // the bytes held of the pieces no other chosen file reaches into
+  const keep = files.filter(ticked).map((g) => g.index)
+  const layout = t.files?.map((g) => ({ offset: g.offset ?? 0, size: g.size, pad: g.pad }))
+  const ownBytes = (f: TorrentFile) => {
+    if (!bitfield || f.offset == null || !layout) return 0
+    const L = bitfield.pieceLength
+    const own = ownPieces(layout, L, f.index, keep)
+    const from = own ? Math.max(f.offset, own.start * L) : 0
+    return own ? heldBytes(bitfield, { offset: from, size: Math.min(f.offset + f.size, own.end * L) - from }) : 0
+  }
   return (
     <div className="rows">
       {files.map((f) => {
@@ -286,6 +303,7 @@ const Files = ({
         const s = saving[f.index]
         const share = shares.get(f.index)
         const on = ticked(f)
+        const own = onDelete ? ownBytes(f) : 0
         return (
           <div className={on ? 'row file' : 'row file off'} key={f.index}>
             <label className="name">
@@ -304,6 +322,18 @@ const Files = ({
             {onSave && (
               <button type="button" onClick={() => onSave(f.index)} disabled={s != null}>
                 {s != null ? writePercent(Math.round(s * 100) / 100) : intl.formatMessage({ id: 'Save', defaultMessage: 'Save' })}
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                className={own > 0 && !(on && tickedCount === 1) ? undefined : 'idle'}
+                disabled={s != null}
+                onClick={async () => {
+                  if (await onDelete(f, own) && on) setSent({ wanted: keep.filter((k) => k !== f.index) })
+                }}
+              >
+                {intl.formatMessage({ id: 'Delete', defaultMessage: 'Delete' })}
               </button>
             )}
           </div>
@@ -886,6 +916,11 @@ export const dockStyle = css`
     }
   }
 
+  /* kept in the row, so the columns stay where they are */
+  .row button.idle {
+    visibility: hidden;
+  }
+
   .row button.plugin,
   .row button.plugin-more {
     display: inline-flex;
@@ -967,13 +1002,15 @@ export const dockStyle = css`
 `
 
 export const TorrentDetailDock = ({
-  t, handle, saving, onSave, onClose,
+  t, handle, saving, onSave, onDelete, onClose,
 }: {
   t: Torrent
   /** The engine handle, or null for a torrent that is not in the session (a library ghost). */
   handle: number | null
   saving: Record<number, number>
   onSave: (index: number) => void
+  /** Asks the person whether to delete the `bytes` of `file` only it holds, and says whether they agreed. */
+  onDelete?: (file: TorrentFile, bytes: number) => Promise<boolean>
   onClose: () => void
 }) => {
   const intl = useIntl()
@@ -983,6 +1020,7 @@ export const TorrentDetailDock = ({
   const dragging = useRef(false)
   const detail = useTorrentDetail(handle)
   const client = getTorrentClient()
+  const onWanted = handle == null || t.ephemeral ? null : (wanted: number[] | undefined) => client.setPlan(handle, { wanted, firstLast: t.firstLast })
 
   /**
    * Resizing by pointer, on the window rather than on the grip.
@@ -1069,7 +1107,12 @@ export const TorrentDetailDock = ({
             t={t}
             saving={saving}
             onSave={handle == null ? null : onSave}
-            onWanted={handle == null || t.ephemeral ? null : (wanted) => client.setPlan(handle, { wanted, firstLast: t.firstLast })}
+            onWanted={onWanted}
+            onDelete={handle == null || !onWanted || !onDelete || !reclaimable(t) ? null : async (f, bytes) => {
+              if (!await onDelete(f, bytes)) return false
+              client.deleteFile(handle, f.index)
+              return true
+            }}
           />
         )}
         {tab === 'peers' && <Peers peers={detail.peers} loaded={detail.loaded}/>}

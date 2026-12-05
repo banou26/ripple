@@ -1,4 +1,4 @@
-import type { Torrent } from '../torrent/types'
+import type { Torrent, TorrentFile } from '../torrent/types'
 
 import { css } from '@emotion/react'
 import { connect } from '@fkn/lib'
@@ -3312,6 +3312,16 @@ const Home = () => {
     removeWithFiles(t)
   }
 
+  // asked every time, never remembered: a click meant for Save beside it must not delete a file unasked
+  const onDeleteFile = (t: Torrent, f: TorrentFile, bytes: number) => confirm({
+    title: intl.formatMessage({ id: 'Delete {name}?', defaultMessage: 'Delete {name}?' }, { name: isolated(f.name.split('/').pop() ?? f.name) }),
+    body: (!t.wantedFiles || t.wantedFiles.includes(f.index)) && inFolder(t)
+      ? intl.formatMessage({ id: 'The files stay in your folder.', defaultMessage: 'The files stay in your folder.' })
+      : intl.formatMessage({ id: 'This deletes the {size} already downloaded.', defaultMessage: 'This deletes the {size} already downloaded.' }, { size: getHumanReadableByteString(bytes, true) }),
+    confirmLabel: intl.formatMessage({ id: 'Delete', defaultMessage: 'Delete' }),
+    tone: 'danger',
+  })
+
   const removeWithFiles = (t: Torrent, pruneOrder = true) => {
     // Nothing else would ever collect it: the worker deletes its own three key shapes on removal and
     // never clears the store, so a picture left behind here outlives the torrent it belongs to.
@@ -4855,6 +4865,7 @@ const Home = () => {
           handle={Number.isFinite(Number(selectedTorrent.id)) ? Number(selectedTorrent.id) : null}
           saving={dockSaving}
           onSave={(i) => onSave(selectedTorrent, i)}
+          onDelete={(f, bytes) => onDeleteFile(selectedTorrent, f, bytes)}
           onClose={() => setSelectedId(null)}
         />
       )}

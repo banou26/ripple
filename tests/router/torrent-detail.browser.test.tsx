@@ -20,6 +20,7 @@ import { render } from 'vitest-browser-react'
 const inspected: (number | null)[] = []
 const planned: [number, { wanted?: number[], firstLast?: boolean }][] = []
 const trackersAdded: [number, string[]][] = []
+const deleted: [number, number][] = []
 // what the engine answers an add of trackers with: the urls it refused
 let refusing: (urls: string[]) => Promise<string[]> = async () => []
 let detailCb: ((detail: any) => void) | null = null
@@ -30,6 +31,7 @@ vi.mock('../../src/torrent/client', () => {
     inspect: (handle: number | null) => { inspected.push(handle) },
     onDetail: (cb: (d: any) => void) => { detailCb = cb; return () => { detailCb = null } },
     setPlan: (handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push([handle, plan]) },
+    deleteFile: (handle: number, fileIndex: number) => { deleted.push([handle, fileIndex]) },
     addTrackers: (handle: number, urls: string[]) => { trackersAdded.push([handle, urls]); return refusing(urls) },
   }
   return { getTorrentClient: () => client, runningTorrentClient: () => null }
@@ -1002,6 +1004,83 @@ describe('the docked torrent details', () => {
         expect(boxes).toEqual([null, null, null])
         expect(left).toEqual([false, true, true])
       }
+    })
+  })
+
+  /**
+   * a of 10 bytes, b of 12 and c of 10 in pieces of 4: b shares piece 2 with a and piece 5 with c, and holds pieces 3
+   * and 4 alone, 8 bytes. Kept in its own directory in browser storage, where Ripple may delete its files.
+   */
+  describe('deleting one of its files', () => {
+    const OWN = '/dl/aabbccddeeff00112233445566778899aabbccdd'
+    const abc = (over: Partial<Torrent> = {}, held = 0xff) => torrent({
+      bitfield: { pieces: new Uint8Array([held]), numPieces: 8, pieceLength: 4, length: 32 },
+      files: [
+        { name: 'P/a.bin', size: 10, offset: 0, index: 0 },
+        { name: 'P/b.bin', size: 12, offset: 10, index: 1 },
+        { name: 'P/c.bin', size: 10, offset: 22, index: 2 },
+      ],
+      ...over,
+      stats: { ...torrent().stats!, savePath: OWN, ...over.stats },
+    })
+    const asked: [string, number][] = []
+    let answer = true
+    const content = async (t: Torrent, handle: number | null = 7, saving: Record<number, number> = {}) => {
+      planned.length = 0
+      deleted.length = 0
+      asked.length = 0
+      const screen = await render(
+        <TorrentDetailDock
+          t={t}
+          handle={handle}
+          saving={saving}
+          onSave={() => {}}
+          onDelete={async (f, bytes) => { asked.push([f.name, bytes]); return answer }}
+          onClose={onClose}
+        />,
+        { ...sized(), wrapper: IntlRoot },
+      )
+      tabButton(screen, 'Content').click()
+      await expect.poll(() => screen.container.querySelectorAll('.row.file').length).toBe(3)
+      return screen
+    }
+    const deletes = (screen: Screen) => [...screen.container.querySelectorAll('.row.file')]
+      .map((row) => [...row.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Delete'))
+    const shown = (screen: Screen) => deletes(screen).map((button) => !!button && getComputedStyle(button).visibility === 'visible')
+
+    it('asks with the bytes only the file holds, and deletes it on yes alone', async () => {
+      const screen = await content(abc())
+      expect(shown(screen)).toEqual([true, true, true])
+      answer = false
+      deletes(screen)[1]!.click()
+      await expect.poll(() => asked).toEqual([['P/b.bin', 8]])
+      expect(deleted).toEqual([])
+      answer = true
+      deletes(screen)[1]!.click()
+      await expect.poll(() => deleted).toEqual([[7, 1]])
+      // left out at once, before the engine reports it
+      await expect.poll(() => [...screen.container.querySelectorAll<HTMLInputElement>('.row.file input')].map((box) => box.checked)).toEqual([true, false, true])
+    })
+
+    it('keeps the button out of sight where every byte held is shared, and on the last file chosen', async () => {
+      // a's first piece and the two b shares, 2 and 5, are held
+      expect(shown(await content(abc({}, 0b1010_0100)))).toEqual([true, false, false])
+      expect(shown(await content(abc({ wantedFiles: [1] })))).toEqual([true, false, true])
+    })
+
+    it('offers none on a temporary torrent, one not on this device, one in the folder and one made from the person\'s files', async () => {
+      for (const [t, handle] of [
+        [abc({ ephemeral: true }), 7],
+        [abc(), null],
+        [abc({ stats: { ...torrent().stats!, savePath: '/native/aabbccddeeff00112233445566778899aabbccdd' } }), 7],
+        [abc({ stats: { ...torrent().stats!, savePath: '/source/aabbccddeeff00112233445566778899aabbccdd' } }), 7],
+        [abc({ stats: { ...torrent().stats!, savePath: '/dl' } }), 7],
+      ] as const) expect(deletes(await content(t, handle))).toEqual([undefined, undefined, undefined])
+    })
+
+    it('waits while the file is being saved', async () => {
+      const screen = await content(abc(), 7, { 1: 0.3 })
+      expect(deletes(screen).map((button) => button!.disabled)).toEqual([false, true, false])
     })
   })
 })
