@@ -58,7 +58,7 @@ export const fakeDir = (name: string, children: (FakeDir | FakeFile)[] = []): Fa
       const found = map.get(childName)
       if (found && found.kind === 'directory') return found
       if (found) throw new Error(`${childName} is a file`)
-      if (!options?.create) throw new Error(`no directory ${childName}`)
+      if (!options?.create) throw Object.assign(new Error(`no directory ${childName}`), { name: 'NotFoundError' })
       const made = fakeDir(childName)
       map.set(childName, made)
       return made
@@ -67,7 +67,7 @@ export const fakeDir = (name: string, children: (FakeDir | FakeFile)[] = []): Fa
       const found = map.get(childName)
       if (found && found.kind === 'file') return found
       if (found) throw new Error(`${childName} is a directory`)
-      if (!options?.create) throw new Error(`no file ${childName}`)
+      if (!options?.create) throw Object.assign(new Error(`no file ${childName}`), { name: 'NotFoundError' })
       const made = fakeFile(childName)
       map.set(childName, made)
       return made

@@ -220,6 +220,11 @@ export const createHybridStorage = (
 
     refusedFile: (id) => browser(id).refusedFile(id),
 
+    cutFile: async (id, fileIndex, head, tail) => {
+      if (native.has(id) || source.has(id) || cached.has(id) || !opfs.cutFile) throw new Error(`hybrid storage: storage ${id} keeps no parts files`)
+      return opfs.cutFile(id, fileIndex, head, tail)
+    },
+
     onNewStorage: (id, savePath, files) => {
       if (isSourceSavePath(savePath)) {
         source.set(id, { savePath, files, handles: sources(savePath) })
