@@ -86,3 +86,30 @@ export const piecePlan = (
 /** Is this plan the same as doing nothing, so the engine need not be told? */
 export const planIsDefault = ({ wanted, firstLast }: Pick<PiecePlan, 'wanted' | 'firstLast'>): boolean =>
   wanted === undefined && !firstLast
+
+/** `start` inclusive, `end` exclusive. */
+export type PieceRange = { start: number, end: number }
+
+/**
+ * The pieces of file `index` that no file in `keep` reaches into: its pieces less its first or its last where that
+ * piece holds a byte of a kept file, pads and empty files aside. Null when none are left. The dock and the worker
+ * both count a file's deletion by it.
+ */
+export const ownPieces = (files: (PlanFile & { pad?: boolean })[], pieceLength: number, index: number, keep: readonly number[]): PieceRange | null => {
+  const file = files[index]
+  if (!file || file.size <= 0) return null
+  const first = Math.floor(file.offset / pieceLength)
+  const last = Math.floor((file.offset + file.size - 1) / pieceLength)
+  const shared = (piece: number) => keep.some((k) => {
+    const other = files[k]
+    return k !== index && !!other && !other.pad && other.size > 0
+      && other.offset < (piece + 1) * pieceLength && other.offset + other.size > piece * pieceLength
+  })
+  const start = shared(first) ? first + 1 : first
+  const end = shared(last) ? last : last + 1
+  return start < end ? { start, end } : null
+}
+
+/** Where file `file`'s own pieces end inside it, when a kept file shares its last piece: the start of that piece. */
+export const tailOf = (file: PlanFile, pieceLength: number, own: PieceRange): number | null =>
+  own.end * pieceLength < file.offset + file.size ? own.end * pieceLength - file.offset : null

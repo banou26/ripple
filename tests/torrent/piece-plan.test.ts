@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { PRIORITY } from 'libtorrent-wasm'
 
-import { DEFAULT_WINDOW_BYTES, piecePlan, planIsDefault } from '../../src/torrent/piece-plan'
+import { DEFAULT_WINDOW_BYTES, ownPieces, piecePlan, planIsDefault, tailOf } from '../../src/torrent/piece-plan'
 
 /**
  * The priority map for a torrent nobody is watching.
@@ -132,5 +132,42 @@ describe('first and last pieces first', () => {
     expect(map[0]).toBe(PRIORITY.top)
     expect(map[9]).toBe(PRIORITY.top)
     expect(map[5]).toBe(PRIORITY.normal)
+  })
+})
+
+// a of 2.5 pieces, b of 3 and c of 2.5: b shares piece 2 with a and piece 5 with c
+describe('the pieces a file holds alone', () => {
+  const L = 1024
+  const abc = [{ offset: 0, size: 2.5 * L }, { offset: 2.5 * L, size: 3 * L }, { offset: 5.5 * L, size: 2.5 * L }]
+
+  it('are a middle file\'s inner pieces while both neighbours are kept, its tail at its last piece', () => {
+    expect(ownPieces(abc, L, 1, [0, 2])).toEqual({ start: 3, end: 5 })
+    expect(tailOf(abc[1]!, L, { start: 3, end: 5 })).toBe(2.5 * L)
+  })
+
+  it('take in a shared piece once its other file is left out', () => {
+    expect(ownPieces(abc, L, 1, [0])).toEqual({ start: 3, end: 6 })
+    expect(tailOf(abc[1]!, L, { start: 3, end: 6 })).toBeNull()
+    expect(ownPieces(abc, L, 1, [])).toEqual({ start: 2, end: 6 })
+  })
+
+  it('never count a pad or an empty file as kept', () => {
+    const padded = [{ offset: 0, size: 2.5 * L }, { offset: 2.5 * L, size: 0.5 * L, pad: true }, { offset: 3 * L, size: 2 * L }, { offset: 5 * L, size: 0 }]
+    expect(ownPieces(padded, L, 0, [1, 2, 3])).toEqual({ start: 0, end: 3 })
+  })
+
+  it('are none for a small file inside a piece it shares', () => {
+    const small = [{ offset: 0, size: 0.4 * L }, { offset: 0.4 * L, size: 0.2 * L }, { offset: 0.6 * L, size: 2 * L }]
+    expect(ownPieces(small, L, 1, [0, 2])).toBeNull()
+    expect(ownPieces(small, L, 1, [])).toEqual({ start: 0, end: 1 })
+  })
+
+  it('are the first and the last file\'s own ends', () => {
+    expect(ownPieces(abc, L, 0, [1, 2])).toEqual({ start: 0, end: 2 })
+    expect(ownPieces(abc, L, 2, [0, 1])).toEqual({ start: 6, end: 8 })
+  })
+
+  it('are none for an empty file', () => {
+    expect(ownPieces([{ offset: 0, size: L }, { offset: L, size: 0 }], L, 1, [])).toBeNull()
   })
 })

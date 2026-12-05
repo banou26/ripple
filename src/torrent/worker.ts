@@ -30,7 +30,7 @@ import { ASKS } from './engine-protocol'
 import { DEMO_SAVE_PATH } from './constants'
 import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, isCacheSavePath, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
 import { createHybridStorage, folderLacks, isGrantedSavePath, isNativeSavePath, isSourceSavePath, sourceSavePathFor } from './hybrid-storage'
-import { piecePlan, planIsDefault } from './piece-plan'
+import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import { buildTorrentFile, infoFromResume, magnetExtras, resumeHasPrivateInfo } from './torrent-export'
 import { isPrivateTorrent } from './torrent-file'
 import { currentLocation, savePathIn } from './save-location'
@@ -53,7 +53,7 @@ import { relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'delete-file', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'close-sockets'])
 
 export type TorrentSnapshot = {
   handle: number
@@ -515,6 +515,7 @@ const untrack = (h: number) => {
   ephemeralHandles.delete(h); lastReadAt.delete(h); wokenByRead.delete(h); needsRootEntry.delete(h); holdingUpload.delete(h)
   headFirst.delete(h)
   windows.delete(h); roomByHandle.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
+  deleting.delete(h); deletesRunning.delete(h); deletesAgain.delete(h)
   exporting.delete(h); noPeersSince.delete(h); folderUnchecked.delete(h)
 }
 
@@ -909,11 +910,14 @@ const trickle = (h: number) => {
  * and drops its seeds, and a seek then waits for peers again (28 to 34 s measured on the local swarm,
  * libtorrent-wasm, 2026-10-19). Its bytes stay where they are; only the engine's claim goes. The
  * window can also be planned over data already downloaded, which is how a slack starts out held.
+ *
+ * Not on a torrent that holds every piece (libtorrent's seeding, 5): a seek there waits on no peer, and since
+ * libtorrent-wasm 0.3.36 a seed forgets pieces too, which would fetch again the bytes it has.
  */
 const keepSlackMissing = (h: number) => {
   const w = windows.get(h)
   const bf = session?.bitfield(h)
-  if (!w || !bf || w.slack.end <= w.slack.start || exported(h)) return
+  if (!w || !bf || w.slack.end <= w.slack.start || exported(h) || session?.status(h)?.state === 5) return
   const held: number[] = []
   for (let p = w.slack.start; p < w.slack.end; p++) if ((bf.pieces[p >> 3] ?? 0) & (0x80 >> (p & 7))) held.push(p)
   if (held.length && w.slack.end - w.slack.start - held.length < 2) session?.forgetPieces(h, held)
@@ -948,6 +952,9 @@ const dropsRunning = new Set<number>()
 const dropsAgain = new Set<number>()
 /**
  * Give back the chunks of a windowed file that its window no longer keeps.
+ *
+ * A film that holds every piece gives them back too, since libtorrent-wasm 0.3.36 forgets a seed's pieces: no chunk
+ * dropped has a piece the window or a claim wants, so none is fetched again while the plan stands.
  *
  * In this order, because a restore trusts the resume blob without checking the files: the engine
  * forgets each chunk's pieces (a chunk with a piece in flight waits for the next pass), the blob is
@@ -1007,6 +1014,80 @@ const dropOutside = async (h: number) => {
 }
 
 /**
+ * Each file left out whose last piece a chosen file shares keeps its tail in a parts file (`cutFile`), so the writes
+ * of that piece are not charged the file's whole extent. Only in a torrent's own directory in browser storage.
+ */
+const splitTails = (h: number) => {
+  const files = session?.files(h)
+  const wanted = planByHandle.get(h)?.wanted
+  // each `/dl/<infoHash>` is a torrent's own, and a .torrent add writes the plan before the engine reports its hash
+  if (!files || !wanted || !savePathByHandle.get(h)?.startsWith(SHARED_ROOT + '/') || !storage?.cutFile) return
+  for (const [i, file] of files.files.entries()) {
+    if (file.pad || wanted.includes(i)) continue
+    const own = ownPieces(files.files, files.pieceLength, i, wanted)
+    const tail = own && tailOf(file, files.pieceLength, own)
+    if (tail) void storage.cutFile(files.storageIndex, i, tail, tail).catch((err) => console.error('[worker] moving a tail failed', String(err)))
+  }
+}
+
+// the files the person deleted whose bytes are still to go, by torrent: in memory, so a reload drops them
+const deleting = new Map<number, Set<number>>()
+const deletesRunning = new Set<number>()
+const deletesAgain = new Set<number>()
+/**
+ * Delete the bytes of each file in `deleting` that no chosen or watched file shares, in `dropOutside`'s order: the
+ * engine forgets the file's own pieces, the resume blob is saved without them, they are forgotten again, and only
+ * then do the bytes go. A file a player or a read is on, a torrent handed to a tab, a piece in flight or a check
+ * waits for the next pass.
+ */
+const deleteOwn = async (h: number) => {
+  if (deletesRunning.has(h)) { deletesAgain.add(h); return }
+  const pending = deleting.get(h)
+  if (!pending?.size) return
+  deletesRunning.add(h)
+  let retry = false
+  try {
+    const files = session?.files(h)
+    const savePath = savePathByHandle.get(h)
+    if (!session || !files || savePath === undefined) { retry = true; return }
+    const wanted = planByHandle.get(h)?.wanted ?? files.files.map((_, i) => i)
+    const watched = activeViewers(h).map((v) => v.fileIndex)
+    const reading = [...readsByHandle.get(h)?.values() ?? []].map((r) => r.fileIndex)
+    for (const i of [...pending]) {
+      const file = files.files[i]
+      const own = ownPieces(files.files, files.pieceLength, i, [...wanted, ...watched])
+      if (!file || !own || wanted.includes(i)) { pending.delete(i); continue }
+      if (watched.includes(i) || reading.includes(i) || exported(h)) { retry = true; continue }
+      const pieces = Array.from({ length: own.end - own.start }, (_, k) => own.start + k)
+      const reply = session.forgetPieces(h, pieces)
+      if (reply?.busy) for (const p of pieces) session.cancelPieceRequests(h, p)
+      if (!reply || reply.busy || !await persistResume(h)) { retry = true; continue }
+      if (!pending.has(i)) continue
+      const again = session.forgetPieces(h, pieces)
+      if (!again || again.forgotten || again.busy) { retry = true; continue }
+      const head = Math.max(0, own.start * files.pieceLength - file.offset)
+      const tail = tailOf(file, files.pieceLength, own)
+      // a cut that fails leaves the bytes where they are, unclaimed, and the file is not tried again
+      pending.delete(i)
+      const chunkBytes = cache.chunkBytesOf(savePath)
+      const cut = isCacheSavePath(savePath)
+        ? Promise.all(cache.chunksOf(savePath, i)
+          .filter((k) => k * chunkBytes >= head && Math.min((k + 1) * chunkBytes, file.size) <= (tail ?? file.size))
+          .map((k) => cache.drop(savePath, i, k)))
+        : storage?.cutFile?.(files.storageIndex, i, head, tail)
+      await cut?.catch((err) => console.error('[worker] deleting a file failed', String(err)))
+      recovery.retry(h, Date.now())
+    }
+  } catch (err) {
+    console.error('[worker] deleting a file failed', String(err))
+  } finally {
+    deletesRunning.delete(h)
+    if (deletesAgain.delete(h)) void deleteOwn(h)
+    else if (retry) setTimeout(() => void deleteOwn(h), DROP_RETRY_MS)
+  }
+}
+
+/**
  * Write this torrent's own priorities over whatever the engine holds, the ordinary map included: a plan back to every
  * file has to undo the skips the one before it wrote.
  *
@@ -1025,6 +1106,22 @@ const applyPiecePlan = (h: number) => {
     wanted: plan.wanted,
     firstLast: plan.firstLast,
   }))
+  splitTails(h)
+}
+
+/**
+ * The person's choice of files, stored as well as applied, and that is the point rather than bookkeeping: the engine's
+ * copy is overwritten by clearStreamWindow on the next restore, so a selection kept only there is undone by a reload
+ * with nothing on screen to say so. A file it wants again is no longer deleted.
+ */
+const setPlan = async (h: number, plan: { wanted?: number[], firstLast?: boolean }) => {
+  planByHandle.set(h, plan)
+  for (const i of deleting.get(h) ?? []) if (!plan.wanted || plan.wanted.includes(i)) deleting.get(h)?.delete(i)
+  // a watched torrent's window owns its priorities, and applyViewing writes the plan once nobody reads
+  if (!activeViewers(h).length) applyPiecePlan(h)
+  else splitTails(h)
+  const ih = infoHashByHandle.get(h)
+  if (ih) await patchList(ih, { wantedFiles: plan.wanted, firstLast: plan.firstLast })
 }
 
 /**
@@ -3039,16 +3136,19 @@ const handleMessage = async (session: Session, m: any) => {
       untrack(m.handle)
       if (ih) await removeFromList(ih)
     } else if (m.type === 'set-plan') {
-      // Stored as well as applied, and that is the point rather than bookkeeping: the engine's copy
-      // is overwritten by clearStreamWindow on the next restore, so a selection kept only there is
-      // undone by a reload with nothing on screen to say so.
       const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
-      const firstLast = m.firstLast === true
-      planByHandle.set(m.handle, { wanted, firstLast })
-      // a watched torrent's window owns its priorities, and applyViewing writes the plan once nobody reads
-      if (!activeViewers(m.handle).length) applyPiecePlan(m.handle)
-      const ih = infoHashByHandle.get(m.handle)
-      if (ih) await patchList(ih, { wantedFiles: wanted, firstLast })
+      await setPlan(m.handle, { wanted, firstLast: m.firstLast === true })
+    } else if (m.type === 'delete-file') {
+      const h = m.handle as number
+      const i = Number(m.fileIndex) | 0
+      const files = session.files(h)
+      const plan = planByHandle.get(h)
+      const wanted = (plan?.wanted ?? files?.files.flatMap((f, j) => (f.pad ? [] : [j])) ?? []).filter((j) => j !== i)
+      const file = files?.files[i]
+      if (!file || file.pad || !wanted.length || ephemeralHandles.has(h) || !ownsItsDirectory(savePathByHandle.get(h), infoHashByHandle.get(h))) return
+      await setPlan(h, { wanted, firstLast: plan?.firstLast })
+      deleting.set(h, (deleting.get(h) ?? new Set()).add(i))
+      void deleteOwn(h)
     } else if (m.type === 'set-folder') {
       // A page with a permitted handle offers it; a page that lost the grant offers null. Last one
       // wins, deliberately, because the newest offer is the one whose grant was checked most recently.

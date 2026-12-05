@@ -345,6 +345,11 @@ export type TorrentClient = {
    */
   setPlan: (handle: number, plan: { wanted?: number[], firstLast?: boolean }) => void
   /**
+   * Stops downloading the file and deletes the bytes only it holds; the pieces it shares with a file still chosen
+   * stay. Only for a torrent kept in its own directory in browser storage, and never the last file chosen.
+   */
+  deleteFile: (handle: number, fileIndex: number) => void
+  /**
    * Offer the engine the directory the user granted, or null once it is gone.
    *
    * The engine reads a folder-backed torrent through this, so it has to reach the realm the engine
@@ -850,6 +855,7 @@ export const createTorrentClient = (): EngineClient => {
     },
     setTemporary: (infoHash, temporary) => send({ type: 'set-temporary', infoHash, temporary }),
     setPlan: (handle, plan) => send({ type: 'set-plan', handle, wanted: plan.wanted, firstLast: plan.firstLast === true }),
+    deleteFile: (handle, fileIndex) => send({ type: 'delete-file', handle, fileIndex }),
     setFolder: (folder) => {
       if (!folder && !offeredFolder) return
       offeredFolder = folder !== null
