@@ -721,11 +721,50 @@ const keepTorrentFile = async (ih: string, resume: Uint8Array, magnet: string) =
   await update<Uint8Array>(torrentKey(ih), (prev) => (prev?.byteLength ? prev : bytes))
 }
 
-// saveResumeData gives up after 8s, longer than the loops that call this, so a second snapshot must not stack on the first
-const resumeInFlight = new Map<number, Promise<boolean>>()
-const persistResume = async (h: number): Promise<boolean> => {
+type ResumeResult = 'saved' | 'full' | 'failed'
+// Firefox shares temporary quota between OPFS and IndexedDB, and closes the IDB connection after a
+// QuotaExceededError abort so the next write before `onclose` clears idb-keyval's handle throws InvalidStateError.
+const isIdbFull = (err: unknown) => {
+  const name = (err as { name?: string })?.name
+  return name === 'QuotaExceededError' || name === 'InvalidStateError'
+}
+const withIdbRetry = async <T>(op: () => Promise<T>): Promise<T> => {
+  try {
+    return await op()
+  } catch (err) {
+    if ((err as { name?: string })?.name !== 'InvalidStateError') throw err
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return op()
+  }
+}
+const isPrivateEntry = (h: number, entry?: Pick<Persisted, 'private'>, sess = session) =>
+  entry?.private === true || sess?.isPrivate?.(h) === true
+
+const clearResumeIfSafe = async (h: number): Promise<boolean> => {
   const ih = infoHashByHandle.get(h)
-  if (!ih || !session || resumeInFlight.has(h)) return false
+  if (!ih) return false
+  try {
+    if (!(await withIdbRetry(() => get(resumeKey(ih))))?.byteLength) return true
+    // Keep the only metadata copy of a private torrent when no .torrent file is stored yet.
+    const isPriv = session?.isPrivate?.(h) === true
+      || isPrivateEntry(h, (await withIdbRetry(() => loadList())).find((e) => e.infoHash === ih))
+    if (isPriv && !(await withIdbRetry(() => get(torrentKey(ih))))?.byteLength) return false
+    await withIdbRetry(() => del(resumeKey(ih)))
+    return true
+  } catch {
+    return false
+  }
+}
+const finishFullDrop = async (h: number, before: number | undefined) => {
+  if (before !== undefined) await settleAfterDelete(before)
+  if ((await persistResume(h)) !== 'saved') await clearResumeIfSafe(h)
+}
+
+// saveResumeData gives up after 8s, longer than the loops that call this, so a second snapshot must not stack on the first
+const resumeInFlight = new Map<number, Promise<ResumeResult>>()
+const persistResume = async (h: number): Promise<ResumeResult> => {
+  const ih = infoHashByHandle.get(h)
+  if (!ih || !session || resumeInFlight.has(h)) return 'failed'
   /*
    * A created torrent never gets a resume blob.
    *
@@ -735,7 +774,7 @@ const persistResume = async (h: number): Promise<boolean> => {
    * for one of these is a fresh add behind a fresh permission grant, so a blob could only ever be
    * consulted in the one case it must not be: after the source moved.
    */
-  if (isSourceSavePath(savePathByHandle.get(h))) return false
+  if (isSourceSavePath(savePathByHandle.get(h))) return 'failed'
   /*
    * Nor a torrent mid-check. libtorrent then writes only the pieces it has checked so far, none at all
    * before the check starts or while it checks resume data, and the restore trusts the blob without
@@ -745,28 +784,33 @@ const persistResume = async (h: number): Promise<boolean> => {
   const st = session.status(h)
   // Nor one the engine has not reported on, which may not have started its check: a save asked with the
   // add of a .torrent whose files were on disk held none of its 16 pieces (libtorrent-wasm, node, 2026-11-15).
-  if (!st || CHECKING_STATES.has(st.state)) return false
+  if (!st || CHECKING_STATES.has(st.state)) return 'failed'
   // Nor a held add still in upload mode, as a page closing before the park flushes it: the blob
   // would bring upload mode back on the next load, where nothing clears it.
-  if (holdingUpload.has(h)) return false
-  const saving = (async () => {
+  if (holdingUpload.has(h)) return 'failed'
+  const saving = (async (): Promise<ResumeResult> => {
     try {
       const blob = await session.saveResumeData(h)
       // a snapshot that lands after the torrent was given up describes files that no longer exist,
       // and the next reload would restore a have-set the disk cannot back
-      if (!handles.includes(h)) return false
+      if (!handles.includes(h)) return 'failed'
       await ensureSavePath(savePathByHandle.get(h))
-      if (!handles.includes(h)) return false
-      await set(resumeKey(ih), blob)
+      if (!handles.includes(h)) return 'failed'
+      await withIdbRetry(() => set(resumeKey(ih), blob))
       if (!handles.includes(h)) {
-        await del(resumeKey(ih)).catch(() => {})
-        return false
+        await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
+        return 'failed'
       }
       await keepTorrentFile(ih, blob, magnetByHandle.get(h) ?? '').catch(() => {})
-      return true
+      return 'saved'
     } catch (err) {
+      if (!handles.includes(h)) return 'failed'
+      if (isIdbFull(err)) {
+        console.warn('[worker] saving resume data skipped: storage full', String(err))
+        return 'full'
+      }
       console.error('[worker] saving resume data failed', String(err))
-      return false
+      return 'failed'
     }
   })().finally(() => resumeInFlight.delete(h))
   resumeInFlight.set(h, saving)
@@ -995,10 +1039,12 @@ const dropOutside = async (h: number) => {
       return reply?.busy === 0
     })
     if (!ready.length || savePath === undefined) return
-    // false while another save is in flight
-    if (!await persistResume(h)) { retry = true; return }
+    const saved = await persistResume(h)
+    if (saved === 'failed') { retry = true; return }
+    if (saved === 'full' && !(await clearResumeIfSafe(h))) { retry = true; return }
     // a pass that read the usage before the left files' chunks went, and listed them after, would find no spare room
     while (budgetPassRunning && giving.has(h)) await new Promise((resolve) => setTimeout(resolve, RECLAIM_POLL_MS))
+    const before = saved === 'full' ? (await measureSpace())?.usedBytes : undefined
     const still = new Set(doomed().map(({ fileIndex, chunk }) => `${fileIndex}:${chunk}`))
     const removals: Promise<void>[] = []
     for (const { chunk, fileIndex, pieces } of ready) {
@@ -1008,7 +1054,10 @@ const dropOutside = async (h: number) => {
       removals.push(cache.drop(savePath, fileIndex, chunk))
     }
     await Promise.all(removals)
-    if (removals.length) recovery.retry(h, Date.now())
+    if (removals.length) {
+      if (saved === 'full') await finishFullDrop(h, before)
+      recovery.retry(h, Date.now())
+    }
   } catch (err) {
     console.error('[worker] dropping chunks failed', String(err))
   } finally {
@@ -1066,7 +1115,10 @@ const deleteOwn = async (h: number) => {
       const pieces = Array.from({ length: own.end - own.start }, (_, k) => own.start + k)
       const reply = session.forgetPieces(h, pieces)
       if (reply?.busy) for (const p of pieces) session.cancelPieceRequests(h, p)
-      if (!reply || reply.busy || !await persistResume(h)) { retry = true; continue }
+      const saved = !reply || reply.busy ? 'failed' : await persistResume(h)
+      if (saved === 'failed') { retry = true; continue }
+      if (saved === 'full' && !(await clearResumeIfSafe(h))) { retry = true; continue }
+      const before = saved === 'full' ? (await measureSpace())?.usedBytes : undefined
       if (!pending.has(i)) continue
       const again = session.forgetPieces(h, pieces)
       if (!again || again.forgotten || again.busy) { retry = true; continue }
@@ -1081,6 +1133,7 @@ const deleteOwn = async (h: number) => {
           .map((k) => cache.drop(savePath, i, k)))
         : storage?.cutFile?.(files.storageIndex, i, head, tail)
       await cut?.catch((err) => console.error('[worker] deleting a file failed', String(err)))
+      if (saved === 'full') await finishFullDrop(h, before)
       recovery.retry(h, Date.now())
     }
   } catch (err) {
@@ -1722,17 +1775,24 @@ const settleAfterDelete = async (before: number, freed = 0): Promise<Space | nul
  */
 const releaseStorage = async (live: Session, h: number, ih: string, reason: Said, patch: Partial<Persisted> = {}) => {
   const pendingResume = resumeInFlight.get(h)
+  const before = lastMeasured?.space.usedBytes
   failReads(h, reason)
   live.removeTorrent(h, true)
   untrack(h)
   // the saved have-set now describes files that do not exist
-  await del(resumeKey(ih)).catch(() => {})
+  await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
   if (pendingResume) {
     void pendingResume.then(() => {
-      if (!handles.some((x) => infoHashByHandle.get(x) === ih)) void del(resumeKey(ih)).catch(() => {})
+      if (!handles.some((x) => infoHashByHandle.get(x) === ih)) void withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
     })
   }
-  await patchList(ih, { started: false, paused: false, ...patch })
+  try {
+    await patchList(ih, { started: false, paused: false, ...patch })
+  } catch (err) {
+    if (!isIdbFull(err)) throw err
+    if (before !== undefined) await settleAfterDelete(before)
+    await withIdbRetry(() => patchList(ih, { started: false, paused: false, ...patch }))
+  }
 }
 
 const evict = (live: Session, h: number, ih: string) =>
@@ -1784,7 +1844,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   const wasEphemeral = ephemeralHandles.has(h)
   const plan = planByHandle.get(h)
   const entry = (await loadList()).find((e) => e.infoHash === ih)
-  const isPriv = entry?.private === true || live.isPrivate?.(h) === true
+  const isPriv = isPrivateEntry(h, entry, live)
 
   // A private torrent must never fall back to a bare magnet (which announces its infohash on the
   // public DHT), and must not tear down the running handle or browser files before a .torrent copy
@@ -2520,7 +2580,7 @@ const init = async () => {
       if (retry && now < retry.at) continue
       const pausedNow = st.paused
       void persistResume(h).then((saved) => {
-        if (saved) { resumeSaved.set(h, pausedNow); resumeRetry.delete(h); return }
+        if (saved === 'saved') { resumeSaved.set(h, pausedNow); resumeRetry.delete(h); return }
         const tries = (resumeRetry.get(h)?.tries ?? 0) + 1
         resumeRetry.set(h, { tries, at: Date.now() + Math.min(1_000 * 2 ** tries, 60_000) })
       })
@@ -3169,7 +3229,7 @@ const handleMessage = async (session: Session, m: any) => {
       const entry = (await loadList()).find((e) => e.infoHash === ih)
       if (entry?.saveTo === 'source' || entry?.ephemeral === true) return
       const magnet = magnetByHandle.get(h) ?? entry?.magnet ?? ''
-      const isPriv = entry?.private === true || session.isPrivate?.(h) === true
+      const isPriv = isPrivateEntry(h, entry, session)
       await resumeInFlight.get(h)
       const resume = await get(resumeKey(ih)).catch(() => undefined)
       if (resume?.byteLength) await keepTorrentFile(ih, resume, magnet).catch(() => {})
