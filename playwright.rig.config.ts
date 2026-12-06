@@ -176,6 +176,7 @@ export default defineConfig({
   projects: [
     {
       name: 'rig',
+      testIgnore: '**/swarm-rig-full-room.spec.ts',
       use: {
         ...devices['Desktop Chrome'],
         headless: false,
@@ -184,6 +185,24 @@ export default defineConfig({
           args: ['--ozone-platform=x11', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--enable-experimental-web-platform-features', `${PARTITIONED.args[0]},WebRtcHideLocalIpsWithMdns`],
           ignoreDefaultArgs: PARTITIONED.ignoreDefaultArgs,
           executablePath: process.env.RIPPLE_CHROME || undefined,
+        },
+      },
+    },
+    {
+      name: 'rig-firefox',
+      testMatch: '**/swarm-rig-full-room.spec.ts',
+      use: {
+        ...devices['Desktop Firefox'],
+        headless: false,
+        launchOptions: {
+          executablePath: process.env.RIPPLE_FIREFOX || undefined,
+          firefoxUserPrefs: {
+            'media.autoplay.default': 0,
+            'media.autoplay.blocking_policy': 0,
+            'media.volume_scale': '0.0',
+            // global temporary limit in KiB; a frame's room is a fifth of it (2 GiB)
+            'dom.quotaManager.temporaryStorage.fixedLimit': 10 * 1024 * 1024,
+          },
         },
       },
     },

@@ -9,9 +9,9 @@ import { spawnSync } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
-type Bencodable = number | string | Buffer | Bencodable[] | { [key: string]: Bencodable | undefined }
+export type Bencodable = number | string | Buffer | Bencodable[] | { [key: string]: Bencodable | undefined }
 
-const bencode = (value: Bencodable): Buffer => {
+export const bencode = (value: Bencodable): Buffer => {
   if (typeof value === 'number') {
     if (!Number.isInteger(value)) throw new Error(`bencode: non-integer ${value}`)
     return Buffer.from(`i${value}e`)

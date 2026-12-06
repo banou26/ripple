@@ -51,6 +51,7 @@ export RIPPLE_RIG_WEBVPN=~/dev/horionsoftware/webvpn
 export RIPPLE_RIG_PROXY=~/dev/horionsoftware/proxy
 export RIPPLE_RIG_LOCAL=~/dev/horionsoftware/local
 export RIPPLE_CHROME=$(command -v google-chrome-stable)
+export RIPPLE_FIREFOX=$(command -v firefox)
 export RIG_TRANSMISSION=$(nix build --no-link --print-out-paths 'nixpkgs#transmission_4')
 
 nix shell nixpkgs#xvfb-run -c env -u WAYLAND_DISPLAY -u NIXOS_OZONE_WL \
@@ -140,6 +141,15 @@ the worker going silent within 5 s of the drop; 0.3.22 fails it on the resume, i
 after the relay. `RIPPLE_RIG_OUTAGE_MS`, `RIPPLE_RIG_SEEDER_KBPS`, `RIPPLE_RIG_OUTAGE_AT`,
 `RIPPLE_RIG_RECOVERY_MS` (150 s), `RIPPLE_RIG_RESUME_MS` (20 s) and `RIPPLE_RIG_WEBRTC_RESUME_MS` (30 s) move it,
 and `RIPPLE_RIG_RESULT` names a file for the per-second record.
+
+## Refused writes in Firefox's fixed room
+
+`npm run e2e:rig` then runs [`tests/swarm-rig-full-room.spec.ts`](../swarm-rig-full-room.spec.ts) on the `rig-firefox`
+project under `dom.quotaManager.temporaryStorage.fixedLimit` (`10 GiB`, giving each framed origin a fixed `2 GiB`
+group limit): local seeders serve sparse faststart MP4 payloads until OPFS really refuses a write, proving that
+after refusal a cold film is given up for a sliding window (`Streams as you watch`), a left batch episode is dropped so
+the next episode keeps downloading, and a release that cannot fit beside kept downloads shows `Too big` without
+dropping anything for nothing.
 
 ## Knobs
 
