@@ -17,7 +17,7 @@ const state = vi.hoisted(() => {
     privInfo,
     blob: (infoDict: string) => encoder.encode(`d4:info${infoDict}e`),
     store: new Map<string, unknown>(),
-    saveResult: new Map<number, Uint8Array>(),
+    saveResult: new Map<number, Uint8Array | (() => Promise<Uint8Array>)>(),
     isPriv: new Set<number>(),
     unreported: new Set<number>(),
   }
@@ -42,10 +42,14 @@ vi.mock('libtorrent-wasm', async () => {
       addTorrentFile: () => next++,
       addTorrentWithResume: () => next++,
       isPrivate: (h: number) => state.isPriv.has(h),
+      forceRecheck: () => {},
       status: () => ({ ...DOWNLOADING, state: 4 }),
       popAlerts: () => [],
       files: () => null,
-      saveResumeData: async (h: number) => state.saveResult.get(h) ?? new Uint8Array(),
+      saveResumeData: async (h: number) => {
+        const entry = state.saveResult.get(h)
+        return typeof entry === 'function' ? entry() : (entry ?? new Uint8Array())
+      },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
     TORRENT_FLAG: { uploadMode: 1 },
@@ -77,12 +81,12 @@ describe('deleting local files while keeping the library entry', () => {
     expect(isSessionScoped('delete-local-files')).toBe(true)
   })
 
-  it('deletes OPFS files and resume data while keeping the row in the library as missing with .torrent intact', async () => {
+  it('deletes OPFS files and resume data while keeping a promoted cache row in the library as missing with .torrent intact', async () => {
     await import('../../src/torrent/worker')
     await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
 
     const hash = hashOf(state.pubInfo)
-    const { h } = await add({ hash, savePath: `/cache/${hash}`, ephemeral: true })
+    const { h } = await add({ hash, savePath: `/cache/${hash}`, ephemeral: false })
     state.store.set(`ripple:resume:${hash}`, state.blob(state.pubInfo))
     rig.send({ type: 'set-plan', handle: h, wanted: [0], firstLast: true })
     await vi.waitFor(() => expect(entry(hash)?.wantedFiles).toEqual([0]))
@@ -107,17 +111,65 @@ describe('deleting local files while keeping the library entry', () => {
     expect(entry(hash)?.wantedFiles).toBeUndefined()
   })
 
-  it('never touches torrents stored in a granted folder or created from source files', async () => {
+  it('never touches temporary torrents or rows stored in a granted folder or created from source files', async () => {
+    const temp = await add({ savePath: '/cache/<hash>', ephemeral: true })
     const folder = await add({ savePath: '/native/<hash>' })
     const source = await add({ savePath: '/source/<hash>' })
     const beforeRemoved = [...sessions.at(-1)!.removed]
 
-    for (const { h } of [folder, source]) rig.send({ type: 'delete-local-files', handle: h })
+    for (const { h } of [temp, folder, source]) rig.send({ type: 'delete-local-files', handle: h })
     await new Promise((resolve) => setTimeout(resolve, 100))
 
     expect(sessions.at(-1)!.removed).toEqual(beforeRemoved)
+    expect(entry(temp.hash)?.started).toBe(true)
+    expect(entry(temp.hash)?.ephemeral).toBe(true)
     expect(entry(folder.hash)?.started).toBe(true)
     expect(entry(source.hash)?.started).toBe(true)
+  })
+
+  it('does not leave a stale resume blob behind when a resume save races delete-local-files', async () => {
+    const raceHash = 'cc'.repeat(20)
+    const { h } = await add({ hash: raceHash, savePath: `/dl/${raceHash}`, ephemeral: false })
+    state.isPriv.add(h)
+    const root = await navigator.storage.getDirectory()
+    const dl = await root.getDirectoryHandle('dl', { create: true })
+    const origGetDirHandle = dl.getDirectoryHandle.bind(dl)
+    let releaseDir: (() => void) | undefined
+    const spy = vi.spyOn(dl, 'getDirectoryHandle').mockImplementation(async (name, options) => {
+      if (name === raceHash && !releaseDir) {
+        await new Promise<void>((resolve) => { releaseDir = resolve })
+      }
+      return origGetDirHandle(name, options)
+    })
+    let releasePrivateSave: ((blob: Uint8Array) => void) | undefined
+    let call = 0
+    state.saveResult.set(h, () => {
+      call++
+      if (call === 1) return new Promise((resolve) => { releasePrivateSave = resolve })
+      return Promise.resolve(state.blob(state.privInfo))
+    })
+
+    try {
+      // Clear any resumeSaved mark from add() and pause delete-local-files inside private saveResumeData
+      rig.send({ type: 'recheck', handle: h })
+      rig.send({ type: 'delete-local-files', handle: h })
+      await vi.waitFor(() => expect(releasePrivateSave).toBeTypeOf('function'))
+      // Wait for the 500ms saver to start persistResume and pause inside ensureSavePath after saveResumeData #2
+      await vi.waitFor(() => expect(releaseDir).toBeTypeOf('function'), { timeout: 2_000 })
+      // Finish delete-local-files; unfixed worker deletes resumeKey before releaseDir writes it back
+      releasePrivateSave!(state.blob(state.privInfo))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      releaseDir!()
+
+      await vi.waitFor(() => expect(entry(raceHash)?.started).toBe(false))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(state.store.has(`ripple:resume:${raceHash}`)).toBe(false)
+      expect(rig.of('error')).toEqual([])
+    } finally {
+      releasePrivateSave?.(state.blob(state.privInfo))
+      releaseDir?.()
+      spy.mockRestore()
+    }
   })
 
   it('preserves a private torrent metadata file from resume data, or refuses without dropping its bytes', async () => {

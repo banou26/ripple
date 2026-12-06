@@ -669,26 +669,43 @@ describe('the torrent option list', () => {
       wantedFiles: [0],
     }
 
-    it('offers Download all files only for kept non-source torrents leaving files out', () => {
+    it('offers Download all files for every incomplete non-source, non-folder torrent and hides it elsewhere', () => {
       const a = actions()
+      const partialStats = { numPieces: 10, numPiecesHave: 4 } as Torrent['stats']
+      const folderHash = 'ab'.repeat(20)
+      for (const incomplete of [
+        torrent({ state: 'seeding', progress: 1, ...multi }),
+        torrent({ state: 'seeding', progress: 1, ephemeral: true, ...multi }),
+        torrent({ state: 'seeding', progress: 1, files: [multi.files[0]!], stats: partialStats }),
+        torrent({ state: 'seeding', progress: 1, ephemeral: true, files: [multi.files[0]!], stats: partialStats }),
+      ]) {
+        const item = find(incomplete, 'download-all-files', a)!
+        expect(item).toBeDefined()
+        expect(item.label).toBe('Download all files')
+      }
+
       const item = find(torrent({ state: 'seeding', progress: 1, ...multi }), 'download-all-files', a)!
-      expect(item.kind).toBe('action')
-      expect(item.label).toBe('Download all files')
       if (item.kind === 'action') item.run()
       expect(a.downloadAllFiles).toHaveBeenCalledTimes(1)
 
       for (const excluded of [
-        torrent({ state: 'seeding', progress: 1, files: multi.files }),
-        torrent({ state: 'seeding', progress: 1, ephemeral: true, ...multi }),
+        torrent({ state: 'seeding', progress: 1, files: multi.files, stats: { ...torrent().stats!, numPiecesHave: 7630 } }),
         torrent({ state: 'seeding', progress: 1, saveTo: 'source', ...multi }),
         torrent({ state: 'missing', ...multi }),
         torrent({ state: 'starting', ...multi }),
       ]) {
         expect(find(excluded, 'download-all-files')).toBeUndefined()
       }
+      expect(
+        buildTorrentOptions(
+          torrent({ state: 'seeding', progress: 1, ...multi, stats: { savePath: `/native/${folderHash}`, numPieces: 10, numPiecesHave: 5 } as Torrent['stats'] }),
+          a,
+          { savedToUserStorage: true, current: 'folder' },
+        ).flatMap((g) => g.items).find((i) => i.id === 'download-all-files'),
+      ).toBeUndefined()
     })
 
-    it('offers Delete local files before removals for browser-stored torrents and hides it elsewhere', () => {
+    it('offers Delete local files before removals for kept browser-stored torrents and hides it elsewhere', () => {
       const a = actions()
       const t = torrent({ state: 'seeding', progress: 1, ...multi })
       const maintenance = buildTorrentOptions(t, a, { savedToUserStorage: false, current: 'browser' })
@@ -704,6 +721,7 @@ describe('the torrent option list', () => {
       if (item.kind === 'action') item.run()
       expect(a.deleteLocalFiles).toHaveBeenCalledTimes(1)
 
+      expect(buildTorrentOptions(torrent({ ephemeral: true }), a, { savedToUserStorage: false, current: 'browser' }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
       expect(buildTorrentOptions(torrent({ state: 'missing' }), a, { savedToUserStorage: false }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
       expect(buildTorrentOptions(torrent({ state: 'starting' }), a, { savedToUserStorage: false }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()
       expect(buildTorrentOptions(torrent({ saveTo: 'source' }), a, { savedToUserStorage: false, current: 'source' }).flatMap((g) => g.items).find((i) => i.id === 'delete-local-files')).toBeUndefined()

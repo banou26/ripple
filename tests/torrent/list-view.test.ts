@@ -478,4 +478,11 @@ describe('isIncomplete', () => {
       expect(isIncomplete(t({ state, files, wantedFiles: [0], stats: stats(10, 5) })), state).toBe(false)
     }
   })
+
+  it('stays false for folder and created-source torrents even when files or pieces are left out', () => {
+    const hash = 'ab'.repeat(20)
+    expect(isIncomplete(t({ state: 'seeding', files, wantedFiles: [0], stats: { numPieces: 10, numPiecesHave: 5, savePath: `/native/${hash}` } as Torrent['stats'] }))).toBe(false)
+    expect(isIncomplete(t({ state: 'seeding', files, wantedFiles: [0], saveTo: 'source', stats: { numPieces: 10, numPiecesHave: 5, savePath: `/source/${hash}` } as Torrent['stats'] }))).toBe(false)
+    expect(isIncomplete(t({ state: 'seeding', files, saveTo: 'source', stats: { numPieces: 10, numPiecesHave: 5, savePath: `/dl/${hash}` } as Torrent['stats'] }))).toBe(false)
+  })
 })

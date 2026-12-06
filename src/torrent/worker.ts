@@ -756,7 +756,12 @@ const persistResume = async (h: number): Promise<boolean> => {
       // and the next reload would restore a have-set the disk cannot back
       if (!handles.includes(h)) return false
       await ensureSavePath(savePathByHandle.get(h))
+      if (!handles.includes(h)) return false
       await set(resumeKey(ih), blob)
+      if (!handles.includes(h)) {
+        await del(resumeKey(ih)).catch(() => {})
+        return false
+      }
       await keepTorrentFile(ih, blob, magnetByHandle.get(h) ?? '').catch(() => {})
       return true
     } catch (err) {
@@ -1716,11 +1721,17 @@ const settleAfterDelete = async (before: number, freed = 0): Promise<Space | nul
  * NOT "verify", so a surviving have-set is believed rather than caught.
  */
 const releaseStorage = async (live: Session, h: number, ih: string, reason: Said, patch: Partial<Persisted> = {}) => {
+  const pendingResume = resumeInFlight.get(h)
   failReads(h, reason)
   live.removeTorrent(h, true)
   untrack(h)
   // the saved have-set now describes files that do not exist
   await del(resumeKey(ih)).catch(() => {})
+  if (pendingResume) {
+    void pendingResume.then(() => {
+      if (!handles.some((x) => infoHashByHandle.get(x) === ih)) void del(resumeKey(ih)).catch(() => {})
+    })
+  }
   await patchList(ih, { started: false, paused: false, ...patch })
 }
 
@@ -3152,11 +3163,11 @@ const handleMessage = async (session: Session, m: any) => {
     } else if (m.type === 'delete-local-files') {
       const h = m.handle as number
       const ih = infoHashByHandle.get(h)
-      if (!ih || !handles.includes(h)) return
+      if (!ih || !handles.includes(h) || ephemeralHandles.has(h)) return
       const savePath = savePathByHandle.get(h)
       if (isGrantedSavePath(savePath)) return
       const entry = (await loadList()).find((e) => e.infoHash === ih)
-      if (entry?.saveTo === 'source') return
+      if (entry?.saveTo === 'source' || entry?.ephemeral === true) return
       const magnet = magnetByHandle.get(h) ?? entry?.magnet ?? ''
       const isPriv = entry?.private === true || session.isPrivate?.(h) === true
       await resumeInFlight.get(h)
@@ -3170,11 +3181,11 @@ const handleMessage = async (session: Session, m: any) => {
         post({ type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
         return
       }
+      while (resumeInFlight.has(h)) await resumeInFlight.get(h)
       if (!handles.includes(h)) return
       await releaseStorage(session, h, ih, TORRENT_REMOVED, {
         ...(isCacheSavePath(savePath) ? { savePath: savePathFor(ih) } : {}),
         wantedFiles: undefined,
-        ephemeral: false,
         resumed: false,
         forced: false,
         seedStopped: false,

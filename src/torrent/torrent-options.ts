@@ -9,7 +9,7 @@ import { magnetParam } from './magnet'
 import { hasPlayableFile } from './watch'
 import { moveReadiness, pendingLabel } from './save-location'
 import { limitLabel } from './rate-limits'
-import { contentFiles, finished, leavesFilesOut, stopped } from './types'
+import { contentFiles, finished, isIncomplete, leavesFilesOut, stopped } from './types'
 
 /**
  * What a user may change about one torrent, defined once and rendered twice.
@@ -253,7 +253,7 @@ export const buildTorrentOptions = (
       run: a.start,
     })
   }
-  if (!hasNoHandle(t) && t.ephemeral !== true && t.saveTo !== 'source' && leavesFilesOut(t)) {
+  if (!hasNoHandle(t) && t.saveTo !== 'source' && context.current !== 'folder' && (leavesFilesOut(t) || isIncomplete(t))) {
     actions.push({
       kind: 'action',
       id: 'download-all-files',
@@ -380,7 +380,7 @@ export const buildTorrentOptions = (
    * the person's own files and copied into browser storage deletes only that copy.
    */
   const ripplesCopy = !isGhost(t) && t.saveTo !== 'source' && context.current !== 'folder'
-  if (ripplesCopy && !hasNoHandle(t)) {
+  if (ripplesCopy && !hasNoHandle(t) && t.ephemeral !== true) {
     maintenance.push({
       kind: 'action',
       id: 'delete-local-files',

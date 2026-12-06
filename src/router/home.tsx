@@ -3335,6 +3335,7 @@ const Home = () => {
   const onDownloadAllFiles = (t: Torrent) => {
     const handle = Number(t.id)
     if (!Number.isFinite(handle)) return
+    if (t.ephemeral && t.infoHash) client.setTemporary(t.infoHash, false)
     client.setPlan(handle, { wanted: undefined, firstLast: t.firstLast })
     if (stopped(t)) resume(handle)
   }

@@ -3,6 +3,8 @@ import type { SaveLocation } from './library'
 
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 
+import { isGrantedSavePath } from './hybrid-storage'
+
 // `starting` is a library row the ENGINE has not reported yet, which on a reload is its state for
 // well over a second: the session cannot be built until the relay grants a listen port, and that is
 // two round trips. It is not `missing`, which means the files are not on this device at all, and it
@@ -195,10 +197,13 @@ export const finished = (t: Pick<Torrent, 'state'>): boolean => t.state === 'see
 
 /**
  * Whether a finished torrent holds only part of its data: files deleted or left out,
- * or earlier chunks dropped during windowed playback.
+ * or earlier chunks dropped during windowed playback (excluding granted-folder and source torrents).
  */
-export const isIncomplete = (t: Pick<Torrent, 'state' | 'files' | 'wantedFiles' | 'stats'>): boolean =>
-  finished(t) && (
+export const isIncomplete = (t: Pick<Torrent, 'state' | 'files' | 'wantedFiles' | 'stats' | 'saveTo'>): boolean =>
+  finished(t)
+  && t.saveTo !== 'source'
+  && !isGrantedSavePath(t.stats?.savePath)
+  && (
     leavesFilesOut(t)
     || (!!t.stats && t.stats.numPieces > 0 && Number.isFinite(t.stats.numPiecesHave) && t.stats.numPiecesHave < t.stats.numPieces)
   )

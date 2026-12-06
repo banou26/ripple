@@ -539,6 +539,10 @@ describe('a library row', () => {
 
     const active = await mount(torrent({ state: 'downloading', progress: 0.5, wantedFiles: [0], stats }))
     expect(active.container.querySelector('button.temp.incomplete')).toBeNull()
+    await active.unmount()
+
+    const folderRow = await mount(torrent({ state: 'seeding', progress: 1, wantedFiles: [0], stats: { ...stats, savePath: `/native/${'ab'.repeat(20)}` } }))
+    expect(folderRow.container.querySelector('button.temp.incomplete')).toBeNull()
   })
 
   it('reads the chosen files with the whole in brackets once files are left out, and as before while none is', async () => {
