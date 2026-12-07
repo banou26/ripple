@@ -89,6 +89,8 @@ const style = css`
     flex-wrap: wrap;
     gap: 10px 18px;
     padding: 10px 18px;
+    /* VpnSwitch uses margin-top: -3px inside this header for a 40px touch target; keep 3px above cover when active, still 10px when unset */
+    padding-top: max(10px, calc(var(--fkn-cover-height, 0px) + 3px));
     /* opaque and edged, exactly as the library's header is: the card scrolls under it */
     background: ${SURFACE_BG};
     border-bottom: 1px solid ${BORDER};

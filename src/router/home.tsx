@@ -442,6 +442,7 @@ export const style = css`
     align-items: center;
     gap: 12px;
     padding: 12px 18px;
+    padding-top: max(12px, var(--fkn-cover-height, 0px));
     /* opaque rather than frosted: the bar has to hide the list scrolling under it, and a flat fill
        does that at any contrast setting where a blur only softened it */
     background: ${SURFACE_BG};
@@ -1904,6 +1905,7 @@ export const style = css`
       --gap: 8px;
       gap: var(--gap);
       padding: 8px;
+      padding-top: max(8px, var(--fkn-cover-height, 0px));
 
       .powered {
         display: none;
@@ -2025,7 +2027,8 @@ export const style = css`
           /* from after the 24 px logo to the row's end */
           .field {
             position: absolute;
-            inset-block: 8px;
+            top: max(8px, var(--fkn-cover-height, 0px));
+            bottom: 8px;
             inset-inline: calc(8px + 24px + var(--gap)) 8px;
 
             input:not([type='file']) {

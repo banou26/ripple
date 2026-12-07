@@ -22,6 +22,7 @@ const style = css`
     max-width: 760px;
     margin: 0 auto;
     padding: 24px 24px 72px;
+    padding-top: max(24px, var(--fkn-cover-height, 0px));
   }
 
   /* The wordmark used to be painted by clipping a two stop brand fill to transparent glyphs, so its

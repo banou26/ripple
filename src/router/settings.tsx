@@ -38,6 +38,7 @@ const style = css`
     align-items: center;
     gap: 12px;
     padding: 12px 18px;
+    padding-top: max(12px, var(--fkn-cover-height, 0px));
     background: ${SURFACE_BG};
     border-bottom: 1px solid ${BORDER};
   }
@@ -206,7 +207,7 @@ const style = css`
   }
 
   @media (max-width: 700px) {
-    header { padding: 8px; }
+    header { padding: 8px; padding-top: max(8px, var(--fkn-cover-height, 0px)); }
 
     main { padding: 4px 12px 24px; }
 

@@ -76,7 +76,7 @@ const overlayStyle = css`
   inset-inline: 0;
   /* longhands per breakpoint: a shorthand inside a media query is hoisted after the rule above it
      and would silently drop the safe-area inset, which clears a notch in fullscreen */
-  padding-top: calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
+  padding-top: max(calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px)), var(--fkn-cover-height, 0px));
   /* deeper than the top, and it is not spacing: it is the room the gradient below needs to reach
      transparent. The row's content is centred between the two, so this also keeps the text up in
      the dark end of the fade where it is protected. */
@@ -84,7 +84,7 @@ const overlayStyle = css`
   padding-left: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
   padding-right: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
   @media (min-width: 768px) {
-    padding-top: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
+    padding-top: max(calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-top, 0px)), var(--fkn-cover-height, 0px));
     padding-bottom: calc(6 * var(--mp-unit));
     padding-left: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
     padding-right: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
