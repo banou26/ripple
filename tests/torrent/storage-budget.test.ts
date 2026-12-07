@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CACHE_SHARE, MAX_CACHE_BYTES, MIN_FREE_BYTES, RESERVE_BYTES, cacheBudget, evictionFloor, isOriginFull, keptReserve, keptRoom, planEviction, stopsTorrent } from '../../src/torrent/storage-budget'
+import { CACHE_SHARE, MAX_CACHE_BYTES, MIN_FREE_BYTES, RESERVE_BYTES, cacheBudget, evictionFloor, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction, stopsTorrent } from '../../src/torrent/storage-budget'
 import type { Budget, EvictionCandidate, Verdict } from '../../src/torrent/storage-budget'
 import { MIN_WINDOW_CHUNKS, isWindowed } from '../../src/torrent/window-plan'
 
@@ -388,5 +388,26 @@ describe('stopsTorrent', () => {
   // a player waits for its torrent's first state, and a film is no more stopped meanwhile than after
   it('does not stop a torrent the engine has not said is the person\'s own', () => {
     expect(stopsTorrent('kept', undefined)).toBe(false)
+  })
+})
+
+describe('isFirefox', () => {
+  it('matches desktop and Android Firefox user agents and rejects Chromium, Brave, Edge, Safari, and FxiOS', () => {
+    for (const ua of [
+      'Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:157.0) Gecko/20100101 Firefox/157.0',
+      'Mozilla/5.0 (Android 15; Mobile; rv:157.0) Gecko/157.0 Firefox/157.0',
+    ]) expect(isFirefox(ua), ua).toBe(true)
+
+    for (const ua of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/146.0 Mobile/15E148 Safari/605.1.15',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15',
+      '',
+      undefined,
+    ]) expect(isFirefox(ua), String(ua)).toBe(false)
   })
 })

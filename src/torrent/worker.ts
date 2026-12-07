@@ -20,7 +20,7 @@ import { NO_INBOUND, countInbound } from './inbound'
 import type { Totals, Uptime } from './uptime'
 
 import { NO_TOTALS, NO_UPTIME, TOTAL_KEYS, accumulate, mergeTotals, sessionUptime, totalUptime, worthWriting } from './uptime'
-import { MARGIN_BYTES, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
+import { MARGIN_BYTES, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
 import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND, chunksReached, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
 // aliased: `storage` at module scope here is the hybrid backend, and the ponyfill's is
 // navigator.storage. Two different things that would otherwise want the same name.
@@ -885,8 +885,11 @@ const trickling = new Set<number>()
  * as writes can still land past it, and it holds until a new session.
  */
 let refusedCeiling: number | undefined
-// whether the ceiling is known, so a watched cache file and the downloads the person keeps are held to a room
+// whether the ceiling is known, so a watched cache file is windowed and left-behind drops run
 const bounded = () => refusedCeiling !== undefined
+// whether downloads the person keeps are held short of the reserve: once a refusal shows the ceiling on any browser,
+// and from the start on Firefox, whose stated quota is a real fixed limit (APP-1300)
+const keptBounded = () => bounded() || isFirefox()
 // the last estimate, and the cache's own count when it was read, for the room left between passes
 let lastMeasured: { space: Space, footprint: number } | null = null
 
@@ -1607,7 +1610,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
   const others = watched.filter((f) => !f.cache)
   // a download the person keeps grows no further than `admit` lets it, so it owes no more than the room past the reserve
   const keptOwe = owedBy(others.filter((f) => !ephemeralHandles.has(f.h)))
-  const keptCap = Math.max(0, keptRoom({ ...space, candidates: [...cold.evictable, ...cold.graced] }, bounded()))
+  const keptCap = Math.max(0, keptRoom({ ...space, candidates: [...cold.evictable, ...cold.graced] }, keptBounded()))
   const othersOwe = owedBy(others) - keptOwe + Math.min(keptOwe, keptCap)
   // what the watched cache files share: what is free, what they hold and the cache that may go, less what the rest owes
   const mine = watched.filter((f) => f.cache)
@@ -2160,7 +2163,7 @@ const runStorageBudget = async () => {
     budgetPassRunning = false
     if (measured) {
       reportSpace(verdict(measured), owed.keptRefusedBytes)
-      kept = { room: keptRoom(verdict(measured), bounded()), grownAt: measured.grownAt }
+      kept = { room: keptRoom(verdict(measured), keptBounded()), grownAt: measured.grownAt }
     }
     if (budgetPassAgain) { budgetPassAgain = false; void runStorageBudget() }
   }

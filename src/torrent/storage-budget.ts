@@ -130,11 +130,19 @@ export const isOriginFull = ({ usedBytes, limitBytes, pendingBytes, refusedBytes
 const coldBytes = (candidates: EvictionCandidate[]) => candidates.reduce((sum, c) => sum + Math.max(0, c.bytesOnDisk), 0)
 
 /**
+ * Whether this runtime is Gecko Firefox, whose stated storage quota is a real fixed ceiling from the start
+ * (`APP-1300`). iOS Firefox (`FxiOS/`) runs WebKit and Chromium/Safari only say `(KHTML, like Gecko)`, so neither
+ * matches `Firefox/`.
+ */
+export const isFirefox = (userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : ''): boolean =>
+  /\bFirefox\//.test(userAgent ?? '')
+
+/**
  * What downloads the person keeps may still grow browser storage by: what is free and the cold cache that may be
  * given up, as {@link isOriginFull} counts them, less {@link keptReserve}.
  *
- * Unbounded unless the ceiling is known, which only a write the browser refused shows: Chromium states a headroom
- * that never moves, and Brave a fixed 2 GiB it never enforces.
+ * Unbounded unless the ceiling is known: once a write the browser refused shows it on Chromium/Brave/WebKit, and from
+ * the start on Firefox, whose stated quota is a real fixed limit (`APP-1300`).
  */
 export const keptRoom = (
   { usedBytes, limitBytes, candidates }: Pick<Budget, 'usedBytes' | 'limitBytes' | 'candidates'>,

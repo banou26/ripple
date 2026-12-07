@@ -101,11 +101,13 @@ export type WorkerRig = {
  * getter" rather than doing nothing, which reads as a broken test rather than a wrong approach.
  */
 export const installWorkerGlobals = (
-  { estimate, root, name }: {
+  { estimate, root, name, userAgent }: {
     estimate: () => Promise<{ usage?: number, quota?: number }>
     root?: FakeDir
     /** The name the page gave the worker, which says which engine it starts. */
     name?: string
+    /** The runtime's user agent string, used for engine-specific storage rules. */
+    userAgent?: string
   },
 ): WorkerRig => {
   const posted: Posted[] = []
@@ -128,7 +130,7 @@ export const installWorkerGlobals = (
   for (const [name, value] of [
     ['DedicatedWorkerGlobalScope', DedicatedWorkerGlobalScope],
     ['self', self],
-    ['navigator', { storage: { estimate, getDirectory: async () => dir } }],
+    ['navigator', { storage: { estimate, getDirectory: async () => dir }, userAgent: userAgent ?? '' }],
   ] as const) {
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
   }
