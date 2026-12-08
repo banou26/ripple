@@ -14,7 +14,7 @@ import { PAGE_BG, TEXT, VIDEO_SCRIM, VIDEO_TEXT_SHADOW, WARN } from '../theme'
 import { getHumanReadableByteString, getHumanReadableSpeed } from '../utils/bytes'
 import { isFramed } from '../utils/framed'
 import { isRightToLeft, latinDigits, readPickedLanguage } from '../i18n'
-import { downloadedByteRanges } from '../torrent/downloaded-ranges'
+import { downloadedByteRanges, downloadedFileBytes } from '../torrent/downloaded-ranges'
 import { magnetInfoHash } from '../torrent/magnet'
 import { snapshotState } from '../torrent/use-torrents'
 import { usePlayerTorrent } from '../torrent/use-player-torrent'
@@ -582,7 +582,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const downloads = snapshot?.swarmDownloads ?? -1
 
   const hasMetadata = Boolean(snapshot?.files)
-  const downloaded = snapshot?.status?.totalDone ?? 0
+  const downloaded = useMemo(() => downloadedFileBytes(snapshot, fileIndex), [snapshot, fileIndex])
 
   // This page's own URL, opened as a tab of its own: first party, so it gets Ripple's storage rather
   // than the separate 10 GiB Firefox gives a frame inside another site's page.

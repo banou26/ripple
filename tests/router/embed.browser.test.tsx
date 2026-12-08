@@ -713,6 +713,39 @@ describe('the watch route', () => {
     expect(await downloadsFile({ snapshot: { ...snapshot!, files: null } }))
       .toEqual({ label: 'Download this torrent', fileIndex: null })
   })
+
+  it('counts only the playing file in the downloaded readout across batch episodes', async () => {
+    const pieceLength = 100_000_000
+    const episodeSize = 400_000_000
+    const files = [
+      { path: 'Show/S01E01.mkv', size: episodeSize, offset: 0, pad: false },
+      { path: 'Show/S01E02.mkv', size: episodeSize, offset: episodeSize, pad: false },
+      { path: 'Show/S01E03.mkv', size: episodeSize, offset: episodeSize * 2, pad: false },
+    ]
+    // All 4 pieces of E01 (400 MB) + 1 piece of E02 (100 MB) + 0 pieces of E03 = 500 MB across the torrent.
+    const pieces = new Uint8Array([0xf8, 0x00])
+    const batch = (fileIndex: number) => torrent({
+      fileIndex,
+      snapshot: {
+        ...torrent().snapshot!,
+        files: { storageIndex: 0, pieceLength, numPieces: 12, totalSize: episodeSize * 3, contentSize: episodeSize * 3, files },
+        status: { ...torrent().snapshot!.status!, totalDone: 500_000_000 },
+        bitfield: { pieces, numPieces: 12, pieceLength, length: episodeSize * 3 },
+      },
+    })
+
+    state.current = batch(0)
+    const screen = await mount(DESKTOP, '?magnet=bWFnbmV0Og==&fileIndex=0')
+    await expect.element(screen.getByText('Downloaded 400 MB')).toBeInTheDocument()
+
+    state.current = batch(1)
+    await screen.rerender(await watching('?magnet=bWFnbmV0Og==&fileIndex=1'))
+    await expect.element(screen.getByText('Downloaded 100 MB')).toBeInTheDocument()
+
+    state.current = batch(2)
+    await screen.rerender(await watching('?magnet=bWFnbmV0Og==&fileIndex=2'))
+    await expect.element(screen.getByText('Downloaded 0 bytes')).toBeInTheDocument()
+  })
 })
 
 describe('the tab\'s title on /watch', () => {

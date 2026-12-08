@@ -32,6 +32,9 @@ export const ENGINE_CHANGE_MS = 30_000
 const playedFile = (named: number | undefined, snapshot: TorrentSnapshot | null): number =>
   named ?? pickVideoFile(snapshot?.files?.files.map((f) => ({ name: f.path, size: f.size, pad: f.pad })))
 
+const matchesMagnet = (snap: TorrentSnapshot, magnet: string, infoHash: string | null) =>
+  snap.magnet === magnet || (infoHash !== null && sameInfoHash(magnetInfoHash(snap.magnet), infoHash))
+
 /** `named` is the file the link asks for; leave it undefined to play the torrent's video file. */
 export const usePlayerTorrent = (magnet: string | undefined, named: number | undefined): PlayerTorrent => {
   const client = getTorrentClient()
@@ -52,6 +55,8 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   // Every read of this torrent ends with the player: a read left behind kept its pieces urgent and went on
   // reporting stalls to a page that was gone, for up to 108 s.
   const readsRef = useRef<AbortController | null>(null)
+  // match on the infoHash, never on the magnet string, and never on "the first one"
+  const infoHash = magnet ? magnetInfoHash(magnet) : null
 
   useEffect(() => {
     if (!magnet) return
@@ -78,8 +83,6 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     // Adding the same magnet by hand in the library promotes it out of the cache for good.
     // A link it cannot read is not sent: the engine tells every tab it refused one, and an open library shows that.
     if (readableMagnet(magnet)) client.addMagnet(magnet, { ephemeral: true })
-    // match on the infoHash, never on the magnet string, and never on "the first one"
-    const infoHash = magnetInfoHash(magnet)
     const viewer = viewerRef.current
     let claimed: number | null = null
     // A torrent's layout never changes, and an engine that has just started does not know it for a moment.
@@ -123,9 +126,10 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       handleRef.current = null
       readableRef.current = null
     }
-  }, [client, magnet, named])
+  }, [client, magnet, infoHash, named])
 
-  const fileIndex = playedFile(named, snapshot)
+  const currentSnapshot = snapshot && magnet && matchesMagnet(snapshot, magnet, infoHash) ? snapshot : null
+  const fileIndex = playedFile(named, currentSnapshot)
 
   /** The torrent's handle in the engine that runs now, waited for while that engine does not know its files yet. */
   const held = () => readableRef.current ?? new Promise<number>((resolve, reject) => {
@@ -141,7 +145,7 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
    */
   const readAt = async (offset: number, size: number, prioritize: boolean): Promise<ArrayBuffer> => {
     // clamp to the file boundary or a read near EOF awaits pieces that never land
-    const fileSize = snapshot?.files?.files[fileIndex]?.size
+    const fileSize = currentSnapshot?.files?.files[fileIndex]?.size
     const clamped = fileSize != null ? Math.max(0, Math.min(size, fileSize - offset)) : size
     if (clamped === 0) return new ArrayBuffer(0)
     for (;;) {
@@ -196,5 +200,5 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     if (handle != null) client.watch(viewerRef.current, handle, fileIndex, Math.max(0, Math.floor(offset)))
   }
 
-  return { snapshot, engineError, storageFull: stopsTorrent(storageFull, snapshot?.ephemeral), unreadable: !magnet || !readableMagnet(magnet), fileIndex, read, readQuiet, prioritizeFrom }
+  return { snapshot: currentSnapshot, engineError, storageFull: stopsTorrent(storageFull, currentSnapshot?.ephemeral), unreadable: !magnet || !readableMagnet(magnet), fileIndex, read, readQuiet, prioritizeFrom }
 }

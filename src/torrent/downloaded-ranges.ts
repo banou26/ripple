@@ -8,6 +8,7 @@ export const hasPiece = (bf: Bitfield, p: number): boolean => ((bf.pieces[p >> 3
 
 const heldRanges = (bf: Bitfield, file: Span): [number, number][] => {
   const { pieceLength, numPieces } = bf
+  if (pieceLength <= 0 || numPieces <= 0 || file.size <= 0) return []
   const p0 = Math.floor(file.offset / pieceLength)
   const p1 = Math.min(Math.floor((file.offset + file.size - 1) / pieceLength), numPieces - 1)
   const ranges: [number, number][] = []
@@ -39,6 +40,24 @@ export const downloadedByteRanges = (
 /** Bytes of a file on disk, counted in whole pieces. */
 export const heldBytes = (bf: Bitfield, file: Span): number =>
   heldRanges(bf, file).reduce((sum, [from, to]) => sum + to - from, 0)
+
+/**
+ * Bytes held on disk for `fileIndex`, counted from whole held pieces (`bitfield`).
+ *
+ * Falls back to `status.totalDone` before metadata lands or for single-file torrents lacking a bitfield yet, and
+ * returns `0` for multi-file torrents without a bitfield so bytes in sibling episodes never inflate this file's readout.
+ */
+export const downloadedFileBytes = (snapshot: TorrentSnapshot | null, fileIndex: number): number => {
+  if (!snapshot) return 0
+  const files = snapshot.files?.files
+  if (files) {
+    const file = files[fileIndex]
+    if (!file || file.size <= 0) return 0
+    if (snapshot.bitfield) return heldBytes(snapshot.bitfield, file)
+    return files.filter((f) => !f.pad).length > 1 ? 0 : (snapshot.status?.totalDone ?? 0)
+  }
+  return snapshot.status?.totalDone ?? 0
+}
 
 /** How much of a file is on disk, from 0 to 1, counted in whole pieces. An empty file has nothing to wait for. */
 export const heldShare = (bf: Bitfield, file: Span): number =>

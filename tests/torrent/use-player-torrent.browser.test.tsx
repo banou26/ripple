@@ -306,3 +306,30 @@ describe('the player hook\'s words', () => {
     ])
   })
 })
+
+it('drops the previous torrent snapshot immediately when switching to another magnet', async () => {
+  const seen: (number | null)[] = []
+  const Done = ({ magnet }: { magnet?: string }) => {
+    const { snapshot } = usePlayerTorrent(magnet, 0)
+    const total = snapshot?.status?.totalDone ?? null
+    seen.push(total)
+    return <div data-testid="done">{total === null ? 'none' : String(total)}</div>
+  }
+  const screen = await render(<Done magnet={MAGNET} />)
+  listeners.state([{ handle: 7, magnet: MAGNET, files: RELEASE, status: { totalDone: 500_000_000 } } as TorrentSnapshot])
+  await expect.element(screen.getByTestId('done')).toHaveTextContent('500000000')
+
+  const other = `magnet:?xt=urn:btih:${'b'.repeat(40)}`
+  const beforeSwitch = seen.length
+  await screen.rerender(<Done magnet={other} />)
+  await expect.element(screen.getByTestId('done')).toHaveTextContent('none')
+  expect(seen[beforeSwitch]).toBeNull()
+  expect(seen.slice(beforeSwitch)).not.toContain(500_000_000)
+
+  listeners.state([{ handle: 8, magnet: other, files: RELEASE, status: { totalDone: 10_000 } } as TorrentSnapshot])
+  await expect.element(screen.getByTestId('done')).toHaveTextContent('10000')
+
+  await screen.rerender(<Done />)
+  await expect.element(screen.getByTestId('done')).toHaveTextContent('none')
+  await screen.unmount()
+})
