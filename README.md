@@ -136,12 +136,35 @@ Leaving out `sandbox` works too.
 
 Why each part works the way it does is in [docs/embedding.md](./docs/embedding.md).
 
+## JavaScript library
+
+Third-party apps can add magnets or `.torrent` files temporarily, select files, stream byte ranges,
+and read completed files from `@banou/ripple` over `@fkn/lib/packages`:
+
+```sh
+npm install @banou/ripple @fkn/lib
+```
+
+```ts
+import { ripple } from '@banou/ripple'
+
+const torrent = await ripple.add({ magnet }, { files: [0] })
+try {
+  const file = await torrent.file(0)
+  const stream = file.stream({ start: 0, end: 1024 * 1024 })
+  await torrent.waitForComplete()
+  const blob = await file.blob({ type: 'video/mp4' })
+} finally {
+  await torrent.release()
+}
+```
+
 ## Plugins
 
 A plugin is an FKN package a person adds in Settings, under Plugins: it uses only the switches the person turned on
 for it, and puts its buttons in Ripple's header, a torrent's menu and its row in Settings. Ripple keeps no list of
 plugins of its own. [Writing a plugin](docs/plugins.md) has the contract, `ripple-plugin@1`, whose types
-`@banou/ripple` exports, and [`examples/group-by-tracker`](examples/group-by-tracker) is a whole one.
+`@banou/ripple` (or `@banou/ripple/plugin`) exports, and [`examples/group-by-tracker`](examples/group-by-tracker) is a whole one.
 
 ## Privacy
 

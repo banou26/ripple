@@ -256,6 +256,17 @@ export default defineConfig((env) => ({
     // the entry at the root, where a package's main has to be (scripts/check-npm-package.mjs), and hashed like every chunk
     rolldownOptions: { output: { entryFileNames: 'index-[hash].js' } },
   },
+  // the @banou/ripple client SDK published alongside the built site inside build/sdk/
+  pack: {
+    entry: { index: 'src/sdk/index.ts' },
+    outDir: 'build/sdk',
+    format: 'esm',
+    platform: 'browser',
+    target: 'esnext',
+    dts: true,
+    clean: true,
+    deps: { neverBundle: ['@fkn/lib', /^@fkn\/lib\//] },
+  },
   server: {
     fs: {
       // Without this vite's /@fs/ returns the SPA fallback HTML for the sibling .wasm → "expected magic word"

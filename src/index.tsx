@@ -4,9 +4,12 @@ import './torrent/node-shims'
 import { css, Global } from '@emotion/react'
 import { createRoot } from 'react-dom/client'
 
+import { startClientHost } from './client-api/host'
 import Mount from './components/mount'
 import { IntlRoot, startLanguage } from './i18n'
+import { CLIENT_ROUTE } from './sdk/protocol'
 import { PAGE_BG, TEXT } from './theme'
+import { isFramed } from './utils/framed'
 
 const style = css`
   /*
@@ -87,29 +90,35 @@ const style = css`
   }
 `
 
-const rootElem = document.body.appendChild(document.createElement('div'))
-rootElem.classList.add('mount')
-const root = createRoot(rootElem)
+const pathname = window.location.pathname
+const headlessClient = isFramed() && pathname === CLIENT_ROUTE
+if (isFramed() && (pathname === CLIENT_ROUTE || pathname === '/')) startClientHost()
 
-// no top-level await: the service worker's load listener below must be added before a catalogue arrives
-void startLanguage().then(() => root.render(
-  <IntlRoot>
-    <Global styles={style}/>
-    <Mount/>
-  </IntlRoot>
-))
+if (!headlessClient) {
+  const rootElem = document.body.appendChild(document.createElement('div'))
+  rootElem.classList.add('mount')
+  const root = createRoot(rootElem)
 
-/**
- * The worker makes the app installable, which is what lets the OS route .torrent files and magnet
- * links to it, and it is also the thing every download is written through: `openStreamSink` needs a
- * controller on this page or a save falls back to the picker.
- *
- * `updateViaCache: 'none'` rather than a `_headers` rule, because Cloudflare Pages is known to
- * override cache-control on worker paths, and this option needs nobody's cooperation: the browser
- * skips its own HTTP cache for the script on the first fetch and on every update check.
- */
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {})
-  })
+  // no top-level await: the service worker's load listener below must be added before a catalogue arrives
+  void startLanguage().then(() => root.render(
+    <IntlRoot>
+      <Global styles={style}/>
+      <Mount/>
+    </IntlRoot>
+  ))
+
+  /**
+   * The worker makes the app installable, which is what lets the OS route .torrent files and magnet
+   * links to it, and it is also the thing every download is written through: `openStreamSink` needs a
+   * controller on this page or a save falls back to the picker.
+   *
+   * `updateViaCache: 'none'` rather than a `_headers` rule, because Cloudflare Pages is known to
+   * override cache-control on worker paths, and this option needs nobody's cooperation: the browser
+   * skips its own HTTP cache for the script on the first fetch and on every update check.
+   */
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {})
+    })
+  }
 }

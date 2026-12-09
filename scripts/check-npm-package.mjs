@@ -7,16 +7,22 @@
 // the only symptom was https://fkn.app/app/npm:@banou/ripple reporting "The download engine stopped"
 // with a 404 on /assets/worker-SJZDGuG-.js behind it.
 //
-// Each rule pins one thing that was measured broken.
+// Each rule pins one thing that was measured broken, plus the dual-purpose SDK and plugin exports.
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, posix, resolve } from 'node:path'
 
 /** a static or dynamic ES import, which is what makes the entry a module rather than a script */
 const ES_MODULE = /(?:^|[\s;}])(?:import|export)\s*[{*"'(]|(?:^|[\s;}])(?:import|export)\s+\w/
 
 /** an origin-absolute path naming a file the package must carry */
 const ABSOLUTE_ASSET = /["'`](\/[A-Za-z0-9_\-./@]*\.(?:js|mjs|wasm|woff2|png|svg|torrent|css))["'`]/g
+
+/** static ES module import / re-export specifiers */
+const STATIC_IMPORT = /^\s*(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']/gm
+
+/** dynamic import("...") specifiers with string literal arguments */
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g
 
 /**
  * Files the entry reaches by building a url at runtime, so no scan of it can see them.
@@ -40,8 +46,38 @@ const RESOLVED_AT_RUNTIME = [
 
 const named = (code) => new Set([...code.matchAll(ABSOLUTE_ASSET)].map((m) => m[1]))
 
+const rel = (path) => path.replace(/^\.\//, '')
+
+const stripComments = (code) =>
+  code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
+
+const importSpecifiers = (code) => {
+  const clean = stripComments(code)
+  const specs = new Set()
+  for (const match of clean.matchAll(STATIC_IMPORT)) if (match[1]) specs.add(match[1])
+  for (const match of clean.matchAll(DYNAMIC_IMPORT)) if (match[1]) specs.add(match[1])
+  return [...specs]
+}
+
+const isPeerLib = (specifier) => specifier === '@fkn/lib' || specifier.startsWith('@fkn/lib/')
+
+const checkModuleImports = (filePath, code, tree, label, problems) => {
+  const dir = posix.dirname(filePath)
+  for (const spec of importSpecifiers(code)) {
+    if (isPeerLib(spec)) continue
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      const target = posix.normalize(posix.join(dir, spec))
+      if (!tree.exists(target)) {
+        problems.push(`${label} (${filePath}) imports ${JSON.stringify(spec)}, which resolves to missing ${target}`)
+      }
+      continue
+    }
+    problems.push(`${label} (${filePath}) imports ${JSON.stringify(spec)}, which is not in peerDependencies (@fkn/lib)`)
+  }
+}
+
 /**
- * Every reason this directory would not load as an app, worst first. An empty array is a pass.
+ * Every reason this directory would not load as an app or be imported as an SDK, worst first. An empty array is a pass.
  *
  * @param pkg   the parsed package.json that ships WITH the build, not the repo's
  * @param repo  the repo's own package.json, which the shipped one must agree with
@@ -58,6 +94,12 @@ export const packageProblems = (pkg, repo, tree) => {
   }
   if (pkg.repository?.url !== repo.repository?.url) {
     problems.push(`the published repository.url is ${JSON.stringify(pkg.repository?.url)} and the repo's is ${JSON.stringify(repo.repository?.url)}, which is what provenance compares the upload against`)
+  }
+  if (pkg.dependencies !== undefined) {
+    problems.push('the published manifest must not declare runtime "dependencies"')
+  }
+  if (typeof pkg.peerDependencies?.['@fkn/lib'] !== 'string' || !pkg.peerDependencies['@fkn/lib'].trim()) {
+    problems.push('package.json declares no peerDependencies["@fkn/lib"] for the client SDK')
   }
 
   const main = pkg.main
@@ -96,15 +138,63 @@ export const packageProblems = (pkg, repo, tree) => {
     }
   }
 
-  // a plugin's author imports ripple-plugin@1's types from here, and the package is a site rather than a library: a
-  // declaration that imports a module cannot be resolved, and a value it declares type-checks and is not there
-  if (typeof pkg.types !== 'string') problems.push('package.json declares no "types", so a plugin cannot import ripple-plugin@1\'s types')
-  else {
-    const types = tree.read(pkg.types)
-    if (types === undefined) problems.push(`"types" names ${pkg.types}, which the package does not carry`)
-    else {
-      if (/^\s*import\b|\bfrom\s*["']/m.test(types)) problems.push(`${pkg.types} imports a module, which a plugin's build cannot resolve`)
-      if (/\bdeclare\s+(?:const|let|var|function|class|enum|namespace)\b/.test(types)) problems.push(`${pkg.types} declares a value, which the package does not export: its main is the app`)
+  // client SDK runtime & declarations (exports["."], pkg.types)
+  const rootExport = pkg.exports?.['.']
+  const sdkEntryRaw = rootExport && typeof rootExport === 'object' ? rootExport.default : undefined
+  if (typeof sdkEntryRaw !== 'string' || !sdkEntryRaw.trim()) {
+    problems.push('package.json declares no exports["."].default for the client SDK')
+  } else {
+    const sdkEntryPath = rel(sdkEntryRaw)
+    const sdkCode = tree.read(sdkEntryPath)
+    if (sdkCode === undefined) {
+      problems.push(`exports["."].default names ${sdkEntryRaw}, which the package does not carry`)
+    } else if (!sdkCode.trim()) {
+      problems.push(`${sdkEntryRaw} is empty`)
+    } else {
+      if (!ES_MODULE.test(sdkCode)) {
+        problems.push(`${sdkEntryRaw} carries no import or export`)
+      }
+      checkModuleImports(sdkEntryPath, sdkCode, tree, 'exports["."].default', problems)
+    }
+  }
+
+  const sdkTypesRaw = rootExport && typeof rootExport === 'object' ? rootExport.types : undefined
+  if (typeof pkg.types !== 'string' || !pkg.types.trim()) {
+    problems.push('package.json declares no "types" for the client SDK')
+  }
+  if (typeof sdkTypesRaw !== 'string' || !sdkTypesRaw.trim()) {
+    problems.push('package.json declares no exports["."].types for the client SDK')
+  }
+  if (typeof pkg.types === 'string' && typeof sdkTypesRaw === 'string') {
+    const pkgTypesPath = rel(pkg.types)
+    const sdkTypesPath = rel(sdkTypesRaw)
+    if (pkgTypesPath !== sdkTypesPath) {
+      problems.push(`"types" (${pkg.types}) disagrees with exports["."].types (${sdkTypesRaw})`)
+    }
+    const sdkDts = tree.read(sdkTypesPath)
+    if (sdkDts === undefined) {
+      problems.push(`exports["."].types names ${sdkTypesRaw}, which the package does not carry`)
+    } else if (!sdkDts.trim()) {
+      problems.push(`${sdkTypesRaw} is empty`)
+    } else {
+      checkModuleImports(sdkTypesPath, sdkDts, tree, 'exports["."].types', problems)
+    }
+  }
+
+  // a plugin's author imports ripple-plugin@1's standalone types from ./plugin: no external imports, no runtime values
+  const pluginExport = pkg.exports?.['./plugin']
+  const pluginTypesRaw = pluginExport && typeof pluginExport === 'object' ? pluginExport.types : undefined
+  if (typeof pluginTypesRaw !== 'string' || !pluginTypesRaw.trim()) {
+    problems.push('package.json declares no exports["./plugin"].types so a plugin cannot import ripple-plugin@1\'s types')
+  } else {
+    const pluginTypesPath = rel(pluginTypesRaw)
+    const types = tree.read(pluginTypesPath)
+    if (types === undefined) {
+      problems.push(`exports["./plugin"].types names ${pluginTypesRaw}, which the package does not carry`)
+    } else {
+      const cleanTypes = stripComments(types)
+      if (/^\s*import\b|\bfrom\s*["']/m.test(cleanTypes)) problems.push(`${pluginTypesRaw} imports a module, which a plugin's build cannot resolve`)
+      if (/\bdeclare\s+(?:const|let|var|function|class|enum|namespace)\b/.test(cleanTypes)) problems.push(`${pluginTypesRaw} declares a value, which ./plugin does not export`)
     }
   }
 
@@ -142,5 +232,5 @@ if (isMain) {
     console.error(`${resolve(dir)} cannot be loaded as an app:\n${problems.map((line) => `  - ${line}`).join('\n')}`)
     process.exit(1)
   }
-  console.log(`${dir}/${JSON.parse(shipped).main} is an ES module the platform can load, and every path it names is in the package`)
+  console.log(`${dir}/${JSON.parse(shipped).main} is an ES module the platform can load, and the client SDK exports validate cleanly`)
 }

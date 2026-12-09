@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes build/package.json, which turns the built site into the npm package.
+// Writes build/package.json, which turns the built site into the dual-purpose npm package.
 //
 // THE PACKAGE ROOT IS THE SITE ROOT, and that is the whole point. The platform maps a tenant path
 // 1:1 onto a package path (fkn-client, web/src/sources/package-files.ts: "tenant paths map 1:1 onto
@@ -10,7 +10,8 @@
 // for `/assets/worker-SJZDGuG-.js` (2026-09-11).
 //
 // Only the fields a consumer or the platform reads are carried over. No dependencies: the app is
-// bundled, and unpkg installs nothing. No scripts: there is nothing to run in a built site.
+// bundled, unpkg installs nothing for it, and `@fkn/lib` stays a peerDependency of the client SDK.
+// No scripts: there is nothing to run in a built site.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -21,15 +22,37 @@ import { readFileSync, writeFileSync } from 'node:fs'
 // every gate green, which is the failure this list caused before it named the field.
 const KEPT = ['name', 'version', 'type', 'repository', 'keywords', 'license', 'description', 'homepage', 'fkn']
 
-/** The plugin contract's types, ripple-plugin@1, which the npm-package script has tsc write beside the site. */
-export const TYPES = 'types/contract.d.ts'
+/** The client SDK runtime bundle emitted into `build/` by `vp pack`. */
+export const SDK_ENTRY = 'sdk/index.js'
+/** The client SDK declarations (which also re-export `ripple-plugin@1` types). */
+export const SDK_TYPES = 'sdk/index.d.ts'
+/** The plugin contract's standalone types, `ripple-plugin@1`, written by tsc into `build/`. */
+export const PLUGIN_TYPES = 'types/contract.d.ts'
+/** Alias kept for compatibility with existing manifest checks. */
+export const TYPES = PLUGIN_TYPES
+/** Minimum `@fkn/lib` peer version required by the `@banou/ripple` client SDK. */
+export const PEER_FKN_LIB = '>=0.9.94'
 
 /** The manifest that ships beside the built site, given the repo's own. `main` is always the entry
- *  at the root of that directory, whatever the repo calls its build output. */
+ *  at the root of that directory, while `exports["."]` exposes the client SDK and `./plugin`
+ *  exposes the standalone `ripple-plugin@1` contract types. */
 export const npmManifest = (pkg, entry) => ({
   ...Object.fromEntries(KEPT.filter((key) => pkg[key] !== undefined).map((key) => [key, pkg[key]])),
   main: entry,
-  types: TYPES,
+  types: `./${SDK_TYPES}`,
+  ...(entry ? { sideEffects: [`./${entry}`] } : {}),
+  exports: {
+    '.': {
+      types: `./${SDK_TYPES}`,
+      default: `./${SDK_ENTRY}`,
+    },
+    './plugin': {
+      types: `./${PLUGIN_TYPES}`,
+    },
+  },
+  peerDependencies: {
+    '@fkn/lib': PEER_FKN_LIB,
+  },
 })
 
 /**

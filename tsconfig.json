@@ -16,7 +16,8 @@
     "jsx": "preserve",
     "jsxImportSource": "@emotion/react",
     "paths": {
-      "@banou/ripple": ["./src/plugins/contract.ts"]
+      "@banou/ripple": ["./src/sdk/index.ts"],
+      "@banou/ripple/plugin": ["./src/plugins/contract.ts"]
     }
   }
 }
