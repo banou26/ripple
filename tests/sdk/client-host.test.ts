@@ -801,4 +801,131 @@ describe('Ripple client SDK + host hub', () => {
     closeServerConnection()
     await vi.waitFor(() => expect(engine.watches.size).toBe(0))
   })
+
+  it('stops subscribing without spinning when subscribe returns an error or rejects', async () => {
+    const engine = createMockTorrentClient()
+    const hub = createConnectionHub(() => engine.client)
+    cleanups.push(() => hub.dispose())
+
+    const failingSub = vi.fn<RippleHub['subscribe']>(async () => ({
+      ok: false,
+      code: 'not-found',
+      message: 'gone',
+    }))
+    const clientA = createRipple(async () => ({ ...hub, subscribe: failingSub }))
+    const torrentA = await clientA.add({ magnet: MAGNET_A }, { files: [0] })
+    await expect(torrentA.waitForComplete({ signal: AbortSignal.timeout(400) })).rejects.toMatchObject({ code: 'not-found' })
+    expect(failingSub).toHaveBeenCalledTimes(1)
+
+    const throwingSub = vi.fn<RippleHub['subscribe']>(async () => {
+      throw new Error('channel dead')
+    })
+    const clientB = createRipple(async () => ({ ...hub, subscribe: throwingSub }))
+    const torrentB = await clientB.add({ magnet: MAGNET_A }, { files: [0] })
+    await expect(torrentB.waitForComplete({ signal: AbortSignal.timeout(400) })).rejects.toMatchObject({ code: 'unavailable' })
+    expect(throwingSub).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborts pending add immediately, aborts connection signal on dispose/outdated, rejects duplicate readId, and pairs symbol-less hosts FIFO', async () => {
+    const engine = createMockTorrentClient()
+    const hub = createConnectionHub(() => engine.client)
+    cleanups.push(() => hub.dispose())
+
+    // Abort during slow add rejects immediately and releases late handle when add finishes
+    let finishSlowAdd!: (res: Awaited<ReturnType<RippleHub['add']>>) => void
+    const releasedLate: string[] = []
+    const slowClient = createRipple(async () => ({
+      ...hub,
+      add: () => new Promise((resolve) => { finishSlowAdd = resolve }),
+      release: async (handleId: string) => { releasedLate.push(handleId) },
+    }))
+    const ac = new AbortController()
+    const pendingAdd = slowClient.add({ magnet: MAGNET_A }, { signal: ac.signal })
+    await vi.waitFor(() => expect(finishSlowAdd).toBeTypeOf('function'))
+    ac.abort()
+    await expect(pendingAdd).rejects.toMatchObject({ code: 'aborted' })
+    finishSlowAdd({ ok: true, value: { handleId: 'late-1', infoHash: HASH_A, status: (await (await createRipple(async () => hub).add({ magnet: MAGNET_A })).status()) } })
+    await vi.waitFor(() => expect(releasedLate).toEqual(['late-1']))
+
+    // dispose() and outdated ensure() both abort the transport signal passed to connect
+    let capturedSignal: AbortSignal | undefined
+    const clientSig = createRipple(async (_onClosed, sig) => {
+      capturedSignal = sig
+      return hub
+    })
+    await clientSig.add({ magnet: MAGNET_A })
+    expect(capturedSignal?.aborted).toBe(false)
+    await clientSig.dispose()
+    expect(capturedSignal?.aborted).toBe(true)
+
+    let outdatedSignal: AbortSignal | undefined
+    const clientOutdated = createRipple(async (_onClosed, sig) => {
+      outdatedSignal = sig
+      return { ...hub, hello: async () => ({ protocol: 99, min: 99 }) }
+    })
+    expect(await clientOutdated.available()).toBe('outdated')
+    expect(outdatedSignal?.aborted).toBe(true)
+
+    // Duplicate in-flight readId is rejected cleanly while the first read completes
+    engine.setDeferReads(true)
+    const dupHash = '0123456789abcdef0123456789abcdef99999999'
+    const dupMagnet = `magnet:?xt=urn:btih:${dupHash}&dn=Dup`
+    const directAdd = await hub.add({ magnet: dupMagnet })
+    expect(directAdd.ok).toBe(true)
+    if (!directAdd.ok) return
+    const dupSnap = engine.snapshots().find((s) => s.magnet.includes(dupHash))
+    expect(dupSnap).toBeDefined()
+    if (!dupSnap) return
+    const payload = new TextEncoder().encode('read-collision')
+    engine.setFilePayload(dupSnap.handle, 0, payload)
+    engine.emitState([
+      ...engine.snapshots().filter((s) => s.handle !== dupSnap.handle),
+      makeSnapshot({
+        handle: dupSnap.handle,
+        magnet: dupMagnet,
+        ephemeral: true,
+        pieceLength: 16384,
+        heldPieces: [0],
+        files: [{ path: 'dup.bin', size: payload.byteLength, offset: 0 }],
+      }),
+    ])
+    const firstRead = hub.read(directAdd.value.handleId, 0, 0, payload.byteLength, { readId: 'same-id' })
+    const dupRead = await hub.read(directAdd.value.handleId, 0, 0, payload.byteLength, { readId: 'same-id' })
+    expect(dupRead).toMatchObject({ ok: false, code: 'invalid' })
+    engine.flushPendingReads()
+    expect(await firstRead).toMatchObject({ ok: true, value: payload })
+
+    // Two concurrent symbol-less createClientHost connections from the same (from, protocol) pair FIFO and dispose
+    const closeResolvers: (() => void)[] = []
+    const hostPayloads: Record<string, unknown>[] = []
+    const stopFifo = createClientHost({
+      getClient: () => engine.client,
+      onConnect: (createPayload, handler) => {
+        const makeInfo = () => ({ from: 'https://same.example', brokered: true, protocol: RIPPLE_PROTOCOL, uri: 'npm:@banou/ripple', name: '@banou/ripple', version: '0.0.130' })
+        for (let i = 0; i < 2; i++) {
+          const stripped = { ...createPayload(makeInfo()) as Record<string, unknown> }
+          hostPayloads.push(stripped)
+        }
+        for (let i = 0; i < 2; i++) {
+          const connClosed = new Promise<void>((resolve) => { closeResolvers.push(resolve) })
+          handler?.({ ...makeInfo(), remote: undefined as never, closed: connClosed, port: {} as MessagePort })
+        }
+        return { unsubscribe: () => {} }
+      },
+    })
+    cleanups.push(() => stopFifo.unsubscribe())
+    const h0 = hostPayloads[0] as RippleHub
+    const h1 = hostPayloads[1] as RippleHub
+    expect(await h0.add({ magnet: MAGNET_A })).toMatchObject({ ok: true })
+    expect(await h1.add({ magnet: MAGNET_A })).toMatchObject({ ok: true })
+    closeResolvers[0]?.()
+    await vi.waitFor(async () => {
+      expect(await h0.status('missing')).toMatchObject({ ok: false, code: 'disposed' })
+    })
+    expect(await h1.status('missing')).toMatchObject({ ok: false, code: 'not-found' })
+    closeResolvers[1]?.()
+    await vi.waitFor(async () => {
+      expect(await h1.status('missing')).toMatchObject({ ok: false, code: 'disposed' })
+    })
+  })
 })

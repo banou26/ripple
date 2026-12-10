@@ -74,4 +74,19 @@ describe('connectPackage transport', () => {
     await expect(connectPackage()()).rejects.toBe(timeoutErr)
     expect(mockConnect).toHaveBeenCalledTimes(1)
   })
+
+  it('forwards the second clientSignal argument to connect and triggers abort on dispose', async () => {
+    const remote = { hello: async () => ({ protocol: 1, min: 1 }) }
+    mockInstall.mockResolvedValue({ uri: RIPPLE_PACKAGE, name: '@banou/ripple', version: '0.0.130', installedAt: 1 })
+    mockConnect.mockResolvedValue({ remote, closed: new Promise(() => {}), port: {} })
+
+    const ac = new AbortController()
+    await connectPackage()(undefined, ac.signal)
+
+    const callOpts = mockConnect.mock.calls[0]?.[1] as { signal?: AbortSignal }
+    expect(callOpts?.signal).toBe(ac.signal)
+    expect(callOpts?.signal?.aborted).toBe(false)
+    ac.abort()
+    expect(callOpts?.signal?.aborted).toBe(true)
+  })
 })

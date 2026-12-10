@@ -1,3 +1,4 @@
+import type { RippleError } from './errors'
 import { isRippleError, rippleError } from './errors'
 import type {
   RippleFileInfo, RippleHub, RippleTorrentStatus, RpcResult, TorrentSource, WireAddResult,
@@ -5,7 +6,7 @@ import type {
 import { CLIENT_DEFAULT_CHUNK_BYTES, CLIENT_MAX_READ_BYTES, negotiate } from './protocol'
 
 /** Transport adapter opening a `ripple-client@1` session to Ripple. */
-export type RippleConnect = (onClosed?: () => void) => Promise<RippleHub>
+export type RippleConnect = (onClosed?: () => void, signal?: AbortSignal) => Promise<RippleHub>
 
 /** Options passed to `ripple.add()`. */
 export type AddTorrentOptions = {
@@ -149,12 +150,20 @@ type ManagedEntry = {
 export const createRipple = (connect: RippleConnect): RippleClient => {
   let hub: RippleHub | null = null
   let connecting: Promise<RippleHub> | null = null
+  let connAbort: AbortController | null = null
   let outdated = false
   let disposed = false
   const entries = new Set<ManagedEntry>()
+  const clientDisconnectWaiters = new Set<() => void>()
+  const clientDisposeWaiters = new Set<() => void>()
 
   const dropHub = (target: RippleHub) => {
-    if (hub === target) hub = null
+    if (hub === target) {
+      hub = null
+      connAbort = null
+    }
+    for (const wake of [...clientDisconnectWaiters]) wake()
+    clientDisconnectWaiters.clear()
     for (const entry of [...entries]) entry.onDisconnect()
   }
 
@@ -168,27 +177,34 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
       let closedBeforeReady = false
       let activeHub: RippleHub | null = null
       let dropOnce = false
-      const connected = await connect(() => {
-        closedBeforeReady = true
-        if (!activeHub || dropOnce) return
-        dropOnce = true
-        dropHub(activeHub)
-      })
-      if (closedBeforeReady) {
-        throw rippleError('unavailable', 'ripple: connection to Ripple closed')
+      const abort = new AbortController()
+      try {
+        const connected = await connect(() => {
+          closedBeforeReady = true
+          if (!activeHub || dropOnce) return
+          dropOnce = true
+          dropHub(activeHub)
+        }, abort.signal)
+        if (closedBeforeReady) {
+          throw rippleError('unavailable', 'ripple: connection to Ripple closed')
+        }
+        const negotiation = negotiate(await connected.hello())
+        if (closedBeforeReady) {
+          throw rippleError('unavailable', 'ripple: connection to Ripple closed')
+        }
+        if (!negotiation.usable) {
+          outdated = true
+          throw rippleError('outdated', 'ripple: client SDK is older than the installed Ripple package')
+        }
+        if (disposed) throw rippleError('disposed', 'ripple: client has been disposed')
+        activeHub = connected
+        hub = connected
+        connAbort = abort
+        return connected
+      } catch (err) {
+        abort.abort()
+        throw err
       }
-      const negotiation = negotiate(await connected.hello())
-      if (closedBeforeReady) {
-        throw rippleError('unavailable', 'ripple: connection to Ripple closed')
-      }
-      if (!negotiation.usable) {
-        outdated = true
-        throw rippleError('outdated', 'ripple: client SDK is older than the installed Ripple package')
-      }
-      if (disposed) throw rippleError('disposed', 'ripple: client has been disposed')
-      activeHub = connected
-      hub = connected
-      return connected
     })()
 
     connecting = pending
@@ -208,6 +224,7 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
     const listeners = new Set<(status: RippleTorrentStatus) => void>()
     const disconnectWaiters = new Set<() => void>()
     const releaseWaiters = new Set<() => void>()
+    const subscribeErrorWaiters = new Set<(err: RippleError) => void>()
     const activeReads = new Set<() => void>()
     let remoteSubId: string | null = null
     let subPromise: Promise<void> | null = null
@@ -221,15 +238,37 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
 
     const runRpc = async <T>(call: () => Promise<RpcResult<T>>): Promise<T> => {
       requireActive()
+      let onReleaseWaiter: (() => void) | undefined
+      let onDisconnectWaiter: (() => void) | undefined
       try {
-        return unwrap(await call())
+        const rpc = call()
+        void rpc.catch(() => {})
+        const interrupt = new Promise<never>((_, reject) => {
+          onReleaseWaiter = () => reject(rippleError('disposed', 'ripple: torrent handle has been released'))
+          onDisconnectWaiter = () => reject(rippleError('unavailable', 'ripple: connection to Ripple closed'))
+          releaseWaiters.add(onReleaseWaiter)
+          disconnectWaiters.add(onDisconnectWaiter)
+        })
+        const res = await Promise.race([rpc, interrupt])
+        requireActive()
+        return unwrap(res)
       } catch (err) {
+        if (released) throw rippleError('disposed', 'ripple: torrent handle has been released')
+        if (isUnavailable()) throw rippleError('unavailable', 'ripple: connection to Ripple closed')
         throw toError(err, 'ripple: RPC call failed')
+      } finally {
+        if (onReleaseWaiter) releaseWaiters.delete(onReleaseWaiter)
+        if (onDisconnectWaiter) disconnectWaiters.delete(onDisconnectWaiter)
       }
+    }
+
+    const notifySubscribeError = (err: RippleError) => {
+      for (const waiter of [...subscribeErrorWaiters]) waiter(err)
     }
 
     const ensureSubscribed = () => {
       if (released || isUnavailable() || remoteSubId !== null || subPromise !== null || listeners.size === 0) return
+      let retryAfterSettle = false
       const current = via.subscribe(initial.handleId, (next) => {
         if (released) return
         cachedStatus = next
@@ -239,15 +278,21 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
           } catch {}
         }
       }).then((res) => {
-        if (!res.ok) return
+        if (!res.ok) {
+          notifySubscribeError(rippleError(res.code, res.message))
+          return
+        }
         if (released || isUnavailable() || listeners.size === 0) {
           void via.unsubscribe(res.value).catch(() => {})
+          retryAfterSettle = !released && !isUnavailable()
           return
         }
         remoteSubId = res.value
-      }, () => {}).finally(() => {
+      }, (rawErr: unknown) => {
+        notifySubscribeError(toError(rawErr, 'ripple: subscribe failed'))
+      }).finally(() => {
         if (subPromise === current) subPromise = null
-        ensureSubscribed()
+        if (retryAfterSettle && listeners.size > 0) ensureSubscribed()
       })
       subPromise = current
     }
@@ -532,6 +577,7 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
         let onAbort = () => {}
         let onDisconnect = () => {}
         let onRelease = () => {}
+        let onSubscribeError = (_err: RippleError) => {}
 
         const finishResolve = (val: RippleTorrentStatus) => {
           if (settled) return
@@ -552,6 +598,7 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
           options?.signal?.removeEventListener('abort', onAbort)
           disconnectWaiters.delete(onDisconnect)
           releaseWaiters.delete(onRelease)
+          subscribeErrorWaiters.delete(onSubscribeError)
         }
 
         const check = (snap: RippleTorrentStatus) => {
@@ -571,10 +618,12 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
         onAbort = () => finishReject(rippleError('aborted', 'ripple: operation aborted'))
         onDisconnect = () => finishReject(rippleError('unavailable', 'ripple: connection to Ripple closed'))
         onRelease = () => finishReject(rippleError('disposed', 'ripple: torrent handle has been released'))
+        onSubscribeError = (err: RippleError) => finishReject(err)
 
         options?.signal?.addEventListener('abort', onAbort, { once: true })
         disconnectWaiters.add(onDisconnect)
         releaseWaiters.add(onRelease)
+        subscribeErrorWaiters.add(onSubscribeError)
         offProgress = onProgress(check)
 
         if (!settled) {
@@ -659,6 +708,8 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
       activeReads.clear()
       for (const wake of [...releaseWaiters]) wake()
       releaseWaiters.clear()
+      disconnectWaiters.clear()
+      subscribeErrorWaiters.clear()
       listeners.clear()
       if (remoteSubId !== null) {
         const id = remoteSubId
@@ -675,6 +726,7 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
         for (const cancel of [...activeReads]) cancel()
         for (const wake of [...disconnectWaiters]) wake()
         disconnectWaiters.clear()
+        subscribeErrorWaiters.clear()
       },
       release,
     }
@@ -712,17 +764,51 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
     const via = await ensure()
     if (options?.signal?.aborted) throw rippleError('aborted', 'ripple: add aborted')
 
+    let cancelled = false
+    const addRpc = via.add(source, {
+      ...(cleanedFiles !== undefined ? { files: cleanedFiles } : {}),
+      ...(options?.sequential !== undefined ? { sequential: options.sequential } : {}),
+    })
+    void addRpc.then((res) => {
+      if (cancelled && res.ok && hub === via) {
+        void via.release(res.value.handleId).catch(() => {})
+      }
+    }, () => {})
+
+    let onAbortWaiter: (() => void) | undefined
+    let onDisconnectWaiter: (() => void) | undefined
+    let onDisposeWaiter: (() => void) | undefined
     let added: WireAddResult
     try {
-      added = unwrap(await via.add(source, {
-        ...(cleanedFiles !== undefined ? { files: cleanedFiles } : {}),
-        ...(options?.sequential !== undefined ? { sequential: options.sequential } : {}),
-      }))
+      const interrupt = new Promise<never>((_, reject) => {
+        onAbortWaiter = () => {
+          cancelled = true
+          reject(rippleError('aborted', 'ripple: add aborted'))
+        }
+        onDisconnectWaiter = () => {
+          cancelled = true
+          reject(rippleError('unavailable', 'ripple: connection to Ripple closed'))
+        }
+        onDisposeWaiter = () => {
+          cancelled = true
+          reject(rippleError('disposed', 'ripple: client has been disposed'))
+        }
+        options?.signal?.addEventListener('abort', onAbortWaiter, { once: true })
+        clientDisconnectWaiters.add(onDisconnectWaiter)
+        clientDisposeWaiters.add(onDisposeWaiter)
+      })
+      added = unwrap(await Promise.race([addRpc, interrupt]))
     } catch (err) {
+      cancelled = true
       throw toError(err, 'ripple: could not add torrent')
+    } finally {
+      if (onAbortWaiter) options?.signal?.removeEventListener('abort', onAbortWaiter)
+      if (onDisconnectWaiter) clientDisconnectWaiters.delete(onDisconnectWaiter)
+      if (onDisposeWaiter) clientDisposeWaiters.delete(onDisposeWaiter)
     }
 
     if (options?.signal?.aborted || disposed) {
+      cancelled = true
       if (hub === via) void via.release(added.handleId).catch(() => {})
       throw disposed
         ? rippleError('disposed', 'ripple: client has been disposed')
@@ -735,9 +821,14 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
   const dispose = async (): Promise<void> => {
     if (disposed) return
     disposed = true
+    for (const wake of [...clientDisposeWaiters]) wake()
+    clientDisposeWaiters.clear()
     const pending = [...entries].map((entry) => entry.release())
     entries.clear()
     await Promise.allSettled(pending)
+    connAbort?.abort()
+    connAbort = null
+    hub = null
   }
 
   return {

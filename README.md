@@ -139,7 +139,8 @@ Why each part works the way it does is in [docs/embedding.md](./docs/embedding.m
 ## JavaScript library
 
 Third-party apps can add magnets or `.torrent` files temporarily, select files, stream byte ranges,
-and read completed files from `@banou/ripple` over `@fkn/lib/packages`:
+and read completed files from `@banou/ripple` over `@fkn/lib/packages`.
+Downloads run temporarily inside Ripple's shared origin engine without modifying the person's saved library.
 
 ```sh
 npm install @banou/ripple @fkn/lib

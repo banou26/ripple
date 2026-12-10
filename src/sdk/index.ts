@@ -24,34 +24,74 @@ export type ConnectPackageOptions = {
   signal?: AbortSignal
 }
 
+const combineSignals = (a?: AbortSignal, b?: AbortSignal): { signal?: AbortSignal, cleanup: () => void } => {
+  if (!a && !b) return { signal: undefined, cleanup: () => {} }
+  if (a && !b) return { signal: a, cleanup: () => {} }
+  if (!a && b) return { signal: b, cleanup: () => {} }
+  const controller = new AbortController()
+  const abortFromA = () => controller.abort(a?.reason)
+  const abortFromB = () => controller.abort(b?.reason)
+  if (a?.aborted) {
+    abortFromA()
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+  if (b?.aborted) {
+    abortFromB()
+    return { signal: controller.signal, cleanup: () => {} }
+  }
+  a?.addEventListener('abort', abortFromA, { once: true })
+  b?.addEventListener('abort', abortFromB, { once: true })
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      a?.removeEventListener('abort', abortFromA)
+      b?.removeEventListener('abort', abortFromB)
+    },
+  }
+}
+
 /**
  * Production `@fkn/lib/packages` transport: silently installs Ripple with `noConfirm: true`
  * and connects on `/client` using `ripple-client@1`.
  */
-export const connectPackage = (options?: ConnectPackageOptions): RippleConnect => async (onClosed) => {
+export const connectPackage = (options?: ConnectPackageOptions): RippleConnect => async (onClosed, clientSignal) => {
   const uri = options?.uri ?? RIPPLE_PACKAGE
   const path = options?.path ?? RIPPLE_CLIENT_PATH
-  const signal = options?.signal
-  if (signal?.aborted) throw rippleError('aborted', 'ripple: aborted before connecting')
-
-  const installed = await install(uri, { noConfirm: true })
-  if (installed === null) throw rippleError('unavailable', 'ripple: the package was not installed')
+  const { signal, cleanup } = combineSignals(options?.signal, clientSignal)
+  if (signal?.aborted) {
+    cleanup()
+    throw rippleError('aborted', 'ripple: aborted before connecting')
+  }
 
   const connectInstalled = async (targetUri: string): Promise<RippleHub> => {
     const connection = await connect<RippleHub>(targetUri, { protocol: RIPPLE_PROTOCOL, path, signal })
-    if (onClosed) void connection.closed.then(onClosed, onClosed)
+    const finish = () => {
+      cleanup()
+      onClosed?.()
+    }
+    void connection.closed.then(finish, finish)
     return connection.remote
   }
 
   try {
-    return await connectInstalled(installed.uri)
+    const installed = await install(uri, { noConfirm: true })
+    if (installed === null) throw rippleError('unavailable', 'ripple: the package was not installed')
+    if (signal?.aborted) throw rippleError('aborted', 'ripple: aborted before connecting')
+
+    try {
+      return await connectInstalled(installed.uri)
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code
+      const retryable = code === 'timeout' || code === 'unavailable'
+      if (!retryable || installed.version === null || signal?.aborted) throw err
+      const latest = await install(uri, { noConfirm: true, latest: true })
+      if (latest === null || latest.version === installed.version) throw err
+      if (signal?.aborted) throw rippleError('aborted', 'ripple: aborted before connecting')
+      return await connectInstalled(latest.uri)
+    }
   } catch (err) {
-    const code = (err as { code?: unknown } | null)?.code
-    const retryable = code === 'timeout' || code === 'unavailable'
-    if (!retryable || installed.version === null || signal?.aborted) throw err
-    const latest = await install(uri, { noConfirm: true, latest: true })
-    if (latest === null || latest.version === installed.version) throw err
-    return await connectInstalled(latest.uri)
+    cleanup()
+    throw err
   }
 }
 

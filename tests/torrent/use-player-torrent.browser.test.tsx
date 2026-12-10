@@ -333,3 +333,19 @@ it('drops the previous torrent snapshot immediately when switching to another ma
   await expect.element(screen.getByTestId('done')).toHaveTextContent('none')
   await screen.unmount()
 })
+
+it('keeps matching the running snapshot when switching between magnets with the same infohash', async () => {
+  const m1 = `magnet:?xt=urn:btih:${'a'.repeat(40)}&tr=https%3A%2F%2Fone.example%2Fannounce`
+  const m2 = `magnet:?xt=urn:btih:${'a'.repeat(40)}&tr=https%3A%2F%2Ftwo.example%2Fannounce`
+  const Done = ({ magnet }: { magnet?: string }) => {
+    const { snapshot } = usePlayerTorrent(magnet, 0)
+    return <div data-testid="done">{snapshot?.status?.totalDone ?? 'none'}</div>
+  }
+  const screen = await render(<Done magnet={m1} />)
+  listeners.state([{ handle: 7, magnet: m1, files: RELEASE, status: { totalDone: 123_456 } } as TorrentSnapshot])
+  await expect.element(screen.getByTestId('done')).toHaveTextContent('123456')
+
+  await screen.rerender(<Done magnet={m2} />)
+  await expect.element(screen.getByTestId('done')).toHaveTextContent('123456')
+  await screen.unmount()
+})

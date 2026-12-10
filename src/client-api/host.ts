@@ -604,6 +604,7 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
 
       const len = Math.min(length, target.size - offset)
       if (len === 0) return ok(new Uint8Array(0))
+      if (reads.has(options.readId)) return fail('invalid', 'duplicate readId')
 
       const abort = new AbortController()
       const readEntry: ReadEntry = { readId: options.readId, abort }
@@ -690,6 +691,7 @@ export const createClientHost = (deps?: {
     return fresh
   }
 
+  // Intentionally do not require info.brokered: any framing origin already matches /watch and stays origin-partitioned.
   return listen((info) => {
     if (info.protocol !== CLIENT_PROTOCOL_TAG) {
       throw new Error(`unsupported protocol ${String(info.protocol)}`)
@@ -714,7 +716,7 @@ export const createClientHost = (deps?: {
   }, (connection) => {
     const key = pairKey(connection)
     const waiting = waitingFor(key)
-    const hub = (connection as StampedConnection)[HOST_HUB] ?? (waiting.length === 1 ? waiting[0]?.hub : undefined)
+    const hub = (connection as StampedConnection)[HOST_HUB] ?? waiting[0]?.hub
     if (hub) {
       const rest = waiting.filter((one) => one.hub !== hub)
       if (rest.length) unpaired.set(key, rest)
