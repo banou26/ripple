@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Ripple's store background (3840x1240, no text) and cover (600x900, the mark and the wordmark), in one of three
+  Ripple's store background (3840x1240, no text) and cover (600x900, the mark, wordmark and tagline), in one of three
   directions: ?direction=ripples|posters|pieces&format=background|cover. scripts/store-art.mjs screenshots it.
 -->
 <html>
@@ -16,6 +16,13 @@
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     font-weight: 900; letter-spacing: 0.06em; color: #f2f2f2;
     text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+  }
+  .tagline {
+    position: absolute; left: 32px; right: 32px; text-align: center;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-weight: 600; font-size: 40px; line-height: 1.24; letter-spacing: 0.015em;
+    color: #b8cbd9;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.75);
   }
 </style>
 </head>
@@ -33,7 +40,7 @@ const cover = query.get('format') === 'cover'
 const [W, H] = cover ? [600, 900] : [3840, 1240]
 // fkn.app's hero is at most 400px tall and holds the background at `object-position: 50% 10%`, with the name's
 // scrim over its lower half, so the mark sits in the top quarter as stub's does; the cover's leaves room for the name
-const [mx, my, size] = cover ? [300, 360, 290] : [1920, 290, 400]
+const [mx, my, size] = cover ? [300, 325, 290] : [1920, 290, 400]
 
 const frame = document.querySelector('.frame')
 frame.style.width = `${W}px`
@@ -201,8 +208,11 @@ await mark.decode()
 
 if (cover) {
   const name = Object.assign(document.createElement('div'), { className: 'wordmark', textContent: 'Ripple' })
-  Object.assign(name.style, { top: '620px', fontSize: '112px' })
-  frame.append(name)
+  Object.assign(name.style, { top: '562px', fontSize: '112px', lineHeight: '1.05' })
+  const tagline = Object.assign(document.createElement('div'), { className: 'tagline' })
+  tagline.style.top = '708px'
+  tagline.append('Privacy-first', document.createElement('br'), 'torrent client')
+  frame.append(name, tagline)
   await document.fonts.ready
 }
 document.body.dataset.ready = '1'
