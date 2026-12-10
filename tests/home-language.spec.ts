@@ -974,9 +974,9 @@ const dialogSurfaces = async (page: Page, width: number, browserName = 'chromium
 const PACK = magnetOf('7', 'Fresh.Pack')
 const PACK_FILES = {
   files: [
-    { path: 'Fresh.Pack/Fresh.Pack.S01E01.1080p.mkv', size: 4.5 * GB },
-    { path: 'Fresh.Pack/Extras/Commentary.srt', size: 40_000 },
-    { path: 'Fresh.Pack/Extras/Notes.txt', size: 2_000 },
+    { path: 'Fresh.Pack/Fresh.Pack.S01E01.1080p.mkv', size: 4.5 * GB, offset: 0 },
+    { path: 'Fresh.Pack/Extras/Commentary.srt', size: 40_000, offset: 4.5 * GB },
+    { path: 'Fresh.Pack/Extras/Notes.txt', size: 2_000, offset: 4.5 * GB + 40_000 },
   ],
   contentSize: 4.5 * GB + 42_000,
   pieceLength: 16_384,
@@ -1116,7 +1116,8 @@ const downloadSurfaces = async (page: Page, width: number) => {
 const watchPage = (magnet: string) => `${origin}/watch?magnet=${encodeURIComponent(Buffer.from(magnet).toString('base64'))}`
 
 // the swarm as the trackers counted it, as an ordinary player's top row shows it
-const PLAYING = snapshot(9, '7', 'Fresh.Pack', { numPeers: 28, numSeeds: 26, swarmSeeds: 216, swarmPeers: 3, uploadRate: 312_000 }, { files: PACK_FILES, swarmDownloads: 8054 })
+const PLAYING_BITFIELD = { pieces: new Uint8Array([0xff, 0x80, 0]), numPieces: 19, pieceLength: 250_000_000, length: 4.5 * GB + 42_000 }
+const PLAYING = snapshot(9, '7', 'Fresh.Pack', { numPeers: 28, numSeeds: 26, swarmSeeds: 216, swarmPeers: 3, uploadRate: 312_000 }, { files: PACK_FILES, bitfield: PLAYING_BITFIELD, swarmDownloads: 8054 })
 const RECONNECTING = { reachable: { ...PORT, listeners: [{ healing: true }] } }
 
 /**
