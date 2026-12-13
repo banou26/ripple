@@ -253,8 +253,17 @@ export default defineConfig((env) => ({
     outDir: 'build',
     target: 'esnext',
     emptyOutDir: false,
-    // the entry at the root, where a package's main has to be (scripts/check-npm-package.mjs), and hashed like every chunk
-    rolldownOptions: { output: { entryFileNames: 'index-[hash].js' } },
+    // the entry at the root, where a package's main has to be (scripts/check-npm-package.mjs), and hashed like every chunk;
+    // keep Cadence's worker out of /assets/worker-*.js so scripts/build-sw.mjs keeps one engine worker and stays under 8 MB
+    rolldownOptions: {
+      output: {
+        entryFileNames: 'index-[hash].js',
+        assetFileNames: (info) =>
+          (info.originalFileNames ?? []).some((file) => /[\\/]@banou[\\/]cadence[\\/]/.test(file)) && (info.names ?? []).includes('worker.js')
+            ? 'cadence/worker-[hash][extname]'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
   },
   // the @banou/ripple client SDK published alongside the built site inside build/sdk/
   pack: {
@@ -321,6 +330,8 @@ export default defineConfig((env) => ({
       '@fkn/lib/packages',
       // and its WebRTC half, the only importer of these two
       'libtorrent-wasm/webtorrent', 'libtorrent-wasm/webrtc',
+      // opt-in Cadence video layer
+      '@banou/cadence',
       // And again with no build/ (CI, a fresh clone): the player's GET /build/libav-worker.js falls
       // back to index.html, vite pre-transforms its /src/index.tsx, and that reaches the only
       // `react-router` import. A tree with a build never shows it.

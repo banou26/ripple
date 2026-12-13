@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { compileFileSelection, embedIframe, embedPath, embedUrl, linkLanguages } from '../../src/router/embed-link'
+import { compileFileSelection, embedIframe, embedPath, embedUrl, linkAnime, linkLanguages } from '../../src/router/embed-link'
 import { parseFileSelection, resolveSelection } from '../../src/router/file-selection'
 import { decodeMagnetParam, encodeMagnetParam } from '../../src/router/magnet-codec'
 import { linkParams } from '../../src/router/path'
@@ -373,6 +373,30 @@ describe('the languages a link starts the player in', () => {
     const written = { language: 'fr', audio: 'ja', subtitles: 'off', alwaysSubtitles: '0' } as const
     const path = embedPath({ magnet: MAGNET, mode: 'watch', fileIndex: 2, ...written })!
     expect(linkLanguages(paramsOf(path))).toEqual(written)
+  })
+})
+
+describe('the anime hint on a link', () => {
+  const read = (anime: string) => linkAnime(new URLSearchParams({ anime }))
+
+  it('reads 1 as true and 0 as false, and omits everything else', () => {
+    expect(read('1')).toBe(true)
+    expect(read('0')).toBe(false)
+    expect(linkAnime(new URLSearchParams())).toBeUndefined()
+    for (const value of ['', 'true', 'false', 'yes', '2']) expect(read(value), value).toBeUndefined()
+  })
+
+  it('prefers # over ? just like other link parameters', () => {
+    expect(linkAnime(linkParams({ search: '?anime=1', hash: '#anime=0' }))).toBe(false)
+    expect(linkAnime(linkParams({ search: '?anime=0', hash: '' }))).toBe(false)
+  })
+
+  it('writes anime=1 or anime=0 on /watch, omits it when undefined, and omits it on /download', () => {
+    expect(embedPath({ magnet: MAGNET, mode: 'watch', fileIndex: 2, anime: true })).toMatch(/^\/watch#fileIndex=2&anime=1&m=/)
+    expect(embedPath({ magnet: MAGNET, mode: 'watch', anime: false })).toMatch(/^\/watch#anime=0&m=/)
+    expect(embedPath({ magnet: MAGNET, mode: 'watch' })).not.toContain('anime')
+    expect(embedPath({ magnet: MAGNET, mode: 'download', anime: true })).not.toContain('anime')
+    expect(embedPath({ magnet: MAGNET, mode: 'download', anime: false })).not.toContain('anime')
   })
 })
 

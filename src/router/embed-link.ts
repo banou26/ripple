@@ -91,6 +91,14 @@ export const linkLanguages = (params: URLSearchParams): LinkLanguages => {
   }
 }
 
+/** Optional per-play title hint (`1` -> true, `0` -> false, absent or anything else -> undefined). */
+export const linkAnime = (params: URLSearchParams): boolean | undefined => {
+  const value = params.get('anime')
+  if (value === '1') return true
+  if (value === '0') return false
+  return undefined
+}
+
 /**
  * The first of the browser's languages the player has text in. With none, the player is given no language rather than
  * one it would write only its numbers in (a Finnish browser's `0,5x` among English labels).
@@ -113,6 +121,11 @@ export type EmbedLink = LinkLanguages & {
    * plays the torrent's video file. Ignored in download mode, which uses `indices`.
    */
   fileIndex?: number
+  /**
+   * Optional per-play title hint (`true` -> `anime=1`, `false` -> `anime=0`, omitted if unknown).
+   * Watch links only.
+   */
+  anime?: boolean
 }
 
 /**
@@ -126,7 +139,7 @@ export type EmbedLink = LinkLanguages & {
  * written literally into the link a `+` reads back as a space and the magnet fails to decode.
  * The packed form is base64url and needs no escaping, which is part of why it is shorter.
  */
-export const embedPath = ({ magnet, mode, indices, fileCount, fileIndex, ...linked }: EmbedLink): string | null => {
+export const embedPath = ({ magnet, mode, indices, fileCount, fileIndex, anime, ...linked }: EmbedLink): string | null => {
   const encoded = encodeMagnetParam(magnet)
   if (encoded === null) return null
   // spread rather than a computed key, so the two parameter names stay distinguishable to the type
@@ -140,7 +153,7 @@ export const embedPath = ({ magnet, mode, indices, fileCount, fileIndex, ...link
    * putting it first buried the one part of the URL a person can actually parse behind forty
    * characters of noise. A link is read left to right, and truncated from the right.
    */
-  const options: { files?: string, fileIndex?: string } = {}
+  const options: { files?: string, fileIndex?: string, anime?: '0' | '1' } = {}
   if (mode === 'download') {
     /*
      * The selection and NOTHING about the files themselves.
@@ -156,8 +169,9 @@ export const embedPath = ({ magnet, mode, indices, fileCount, fileIndex, ...link
      */
     const files = compileFileSelection(indices ?? [], fileCount ?? 0)
     if (files) options.files = files
-  } else if (fileIndex != null) {
-    options.fileIndex = String(fileIndex)
+  } else {
+    if (fileIndex != null) options.fileIndex = String(fileIndex)
+    if (anime !== undefined) options.anime = anime ? '1' : '0'
   }
 
   // spread order IS the parameters' order: object keys keep insertion order and URLSearchParams preserves it

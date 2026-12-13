@@ -1297,6 +1297,9 @@ describe('a download nobody serves, on /watch', () => {
   })
 })
 
+const findSwitch = (root: ParentNode, label: string) =>
+  [...root.querySelectorAll<HTMLElement>('.control-bar [role="switch"]')].find((el) => el.textContent?.includes(label)) ?? null
+
 describe('the volume normalizer switch on /watch', () => {
   beforeEach(() => {
     state.current = torrent()
@@ -1308,8 +1311,8 @@ describe('the volume normalizer switch on /watch', () => {
     await expect.poll(() => screen.container.querySelector('button.settings')).not.toBeNull()
     ;(screen.container.querySelector('button.settings') as HTMLElement).click()
     // the player's own switch, in its menu: the row above the picture has the VPN's
-    await expect.poll(() => screen.container.querySelector('.control-bar [role="switch"]')).not.toBeNull()
-    return () => screen.container.querySelector('.control-bar [role="switch"]') as HTMLElement
+    await expect.poll(() => findSwitch(screen.container, 'Normalize volume')).not.toBeNull()
+    return () => findSwitch(screen.container, 'Normalize volume')!
   }
 
   /**
@@ -1332,6 +1335,72 @@ describe('the volume normalizer switch on /watch', () => {
     again().click()
     await expect.poll(() => again().getAttribute('aria-checked')).toBe('true')
     expect(localStorage.getItem(NORMALIZE_VOLUME_KEY)).toBe('1')
+  })
+})
+
+const CADENCE_KEY = 'media-player.cadence'
+const originalGpu = Object.getOwnPropertyDescriptor(navigator, 'gpu')
+const stubGpu = (value: unknown) => {
+  Object.defineProperty(navigator, 'gpu', { value, configurable: true })
+}
+const restoreGpu = () => {
+  if (originalGpu) Object.defineProperty(navigator, 'gpu', originalGpu)
+  else delete (navigator as unknown as { gpu?: unknown }).gpu
+}
+
+describe('the Cadence switch on /watch', () => {
+  beforeEach(() => {
+    state.current = torrent()
+    localStorage.removeItem(CADENCE_KEY)
+  })
+  afterEach(() => {
+    localStorage.removeItem(CADENCE_KEY)
+    restoreGpu()
+  })
+
+  const openCadenceSwitch = async (screen: Awaited<ReturnType<typeof mount>>) => {
+    await expect.poll(() => screen.container.querySelector('button.settings')).not.toBeNull()
+    ;(screen.container.querySelector('button.settings') as HTMLElement).click()
+    await expect.poll(() => findSwitch(screen.container, 'Cadence')).not.toBeNull()
+    return () => findSwitch(screen.container, 'Cadence')!
+  }
+
+  it('is offered in the player\'s settings menu, off by default, and toggles when WebGPU is available', async () => {
+    stubGpu({})
+    const first = await mount()
+    const row = await openCadenceSwitch(first)
+    expect(row().getAttribute('aria-checked')).toBe('false')
+    expect(row().getAttribute('aria-disabled')).toBe('false')
+    expect(first.container.querySelector('canvas[data-video-layer]')).toBeNull()
+
+    row().click()
+    await expect.poll(() => row().getAttribute('aria-checked')).toBe('true')
+    expect(localStorage.getItem(CADENCE_KEY)).toBe('on')
+    await expect.poll(() => first.container.querySelector('canvas[data-video-layer]')).not.toBeNull()
+    first.unmount()
+
+    const second = await mount()
+    const again = await openCadenceSwitch(second)
+    expect(again().getAttribute('aria-checked')).toBe('true')
+    await expect.poll(() => second.container.querySelector('canvas[data-video-layer]')).not.toBeNull()
+    again().click()
+    await expect.poll(() => again().getAttribute('aria-checked')).toBe('false')
+    expect(localStorage.getItem(CADENCE_KEY)).toBe('off')
+    await expect.poll(() => second.container.querySelector('canvas[data-video-layer]')).toBeNull()
+  })
+
+  it('shows Unavailable and stays off when WebGPU is absent', async () => {
+    stubGpu(undefined)
+    const screen = await mount()
+    const row = await openCadenceSwitch(screen)
+    expect(row().getAttribute('aria-disabled')).toBe('true')
+    expect(row().getAttribute('aria-checked')).toBe('false')
+    expect(row().textContent).toContain('Unavailable')
+
+    row().click()
+    expect(row().getAttribute('aria-checked')).toBe('false')
+    expect(localStorage.getItem(CADENCE_KEY)).toBeNull()
+    expect(screen.container.querySelector('canvas[data-video-layer]')).toBeNull()
   })
 })
 

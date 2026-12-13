@@ -219,7 +219,8 @@ test('short bursts are held and the dialogue is left as it is, on by default, an
   // opens the settings menu when the switch is not on screen, and reads or flips it
   const normalizeSwitch = (flip: boolean) => page.evaluate(async (flip) => {
     // the player's own, in its menu: the row above the picture has the VPN's
-    const find = () => document.querySelector<HTMLElement>('.control-bar [role="switch"]')
+    const find = () => [...document.querySelectorAll<HTMLElement>('.control-bar [role="switch"]')]
+      .find((el) => el.textContent?.includes('Normalize volume')) ?? null
     if (!find()) (document.querySelector('button.settings') as HTMLElement).click()
     for (let i = 0; i < 20 && !find(); i++) await new Promise((done) => setTimeout(done, 50))
     if (flip) find()?.click()

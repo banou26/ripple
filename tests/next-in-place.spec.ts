@@ -52,3 +52,45 @@ test('an open from the embedder keeps the document, the engine and the history',
   await expect.poll(() => ripple().evaluate(() => (window as any).__marker ?? null).catch(() => 'gone')).toBeNull()
   expect(await page.evaluate(() => history.length)).toBe(history + 1)
 })
+
+test('an open updates or clears the optional anime hint per play', async ({ page }) => {
+  const src = `/watch?${new URLSearchParams({ magnet: Buffer.from(FIRST).toString('base64'), anime: '1' })}`
+  await page.goto('/legal')
+  await page.evaluate((url) => {
+    const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src: url, allow: 'autoplay' })
+    document.body.append(frame)
+  }, src)
+  const ripple = () => page.frames().find(f => f.url().includes('/watch'))
+  const animeState = () => (ripple()?.evaluate(() => ({
+    param: new URLSearchParams(location.hash.slice(1)).get('anime') ?? new URLSearchParams(location.search).get('anime'),
+    attr: document.querySelector('[data-anime]')?.getAttribute('data-anime') ?? null,
+    playerMounted: Boolean(document.querySelector('video')),
+  })) ?? Promise.resolve(null)).catch(() => null)
+
+  await expect.poll(() => animeState()).toEqual({ param: '1', attr: '1', playerMounted: true })
+
+  await page.evaluate((magnet) => {
+    ;(document.getElementById('ripple') as HTMLIFrameElement).contentWindow!.postMessage(
+      { ripple: 'open', magnet, fileIndex: 2, anime: false },
+      '*',
+    )
+  }, NEXT)
+  await expect.poll(() => animeState()).toEqual({ param: '0', attr: '0', playerMounted: true })
+
+  // Leaving anime out clears the previous title's hint rather than inheriting it.
+  await page.evaluate((magnet) => {
+    ;(document.getElementById('ripple') as HTMLIFrameElement).contentWindow!.postMessage(
+      { ripple: 'open', magnet, fileIndex: 1 },
+      '*',
+    )
+  }, FIRST)
+  await expect.poll(() => animeState()).toEqual({ param: null, attr: null, playerMounted: true })
+
+  await page.evaluate((magnet) => {
+    ;(document.getElementById('ripple') as HTMLIFrameElement).contentWindow!.postMessage(
+      { ripple: 'open', magnet, fileIndex: 0, anime: true },
+      '*',
+    )
+  }, NEXT)
+  await expect.poll(() => animeState()).toEqual({ param: '1', attr: '1', playerMounted: true })
+})

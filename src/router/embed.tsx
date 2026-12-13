@@ -30,7 +30,7 @@ import { TooltipDisplay } from '../components/tooltip-display'
 import { VpnWarning, useVpnSwitch, wordRoom } from '../components/vpn-switch'
 import { setPlayerSlot } from '../plugins/player-slot'
 import DownloadPage from './download'
-import { browserLanguage, embedPath, linkLanguages } from './embed-link'
+import { browserLanguage, embedPath, linkAnime, linkLanguages } from './embed-link'
 import { tellPicked, useEmbedder } from './embedder'
 import { parseFileSelection } from './file-selection'
 import { decodeMagnetParam, encodeMagnetParam } from './magnet-codec'
@@ -40,6 +40,7 @@ import { usePlayingTitle } from './playing-title'
 import { OFF, savedLanguages, startLanguages, type TrackLanguages } from './track-languages'
 import { Route, getRoutePath, linkParams, linkPath } from './path'
 import { onSettingApplied, setSetting } from '../torrent/settings-sync'
+import { cadence } from '../cadence'
 import { STATE_LABEL } from './torrent-format'
 
 const playerStyle = css`
@@ -472,6 +473,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
    * empty player.
    */
   const magnet = useMemo(() => decodeMagnetParam(params), [params])
+  const anime = useMemo(() => linkAnime(params), [params])
   // parsed as /download parses it, so the two routes agree on what a link names. With no file
   // named, the hook plays the torrent's video file.
   const named = useMemo(() => {
@@ -483,7 +485,13 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const prepare = usePrepare()
   useEmbedder((ask) => {
     if (ask.ripple === 'prepare') return prepare({ magnet: ask.magnet, fileIndex: ask.fileIndex })
-    const path = embedPath({ magnet: ask.magnet, mode: 'watch', fileIndex: ask.fileIndex, ...linked })
+    const path = embedPath({
+      magnet: ask.magnet,
+      mode: 'watch',
+      fileIndex: ask.fileIndex,
+      ...ask.anime === undefined ? {} : { anime: ask.anime },
+      ...linked,
+    })
     if (path) void navigate(path, { replace: true })
   })
   // a player of its own for each file, so nothing of the last one's state reaches the next
@@ -884,9 +892,10 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
 
   const playerLanguage = linked.language ?? readPickedLanguage() ?? browserLanguage()
   return (
-    <div css={playerStyle} ref={box} dir="ltr">
+    <div css={playerStyle} ref={box} dir="ltr" data-anime={anime === undefined ? undefined : anime ? '1' : '0'}>
       <MediaPlayer
         key={played}
+        videoLayer={cadence}
         {...source}
         // Served to whoever frames this page, and only them, through @banou/media-player/remote: a
         // watch-together host's followers are made to match this player through it. A tab that opens

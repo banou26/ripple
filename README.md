@@ -104,6 +104,7 @@ visit is about. A link with them in the query (`?`) still works.
 | `audio` | a BCP 47 tag, or `original` | the audio language `/watch` starts in, ahead of the one last picked in it (`original`: the file's own) |
 | `subtitles` | a BCP 47 tag, or `off` | the subtitle language it starts in, the same way |
 | `alwaysSubtitles` | `1` or `0` | `0` starts subtitles off when the audio plays in their language |
+| `anime` | `1` or `0` | optional per-play title hint for `/watch` (`1`: anime, `0`: not anime; omitted if unknown) |
 
 Each audio or subtitle language picked in the player is posted to the framing window as
 `{ ripple: 'picked', audio }`, `{ ripple: 'picked', subtitles }` (null for off) or
