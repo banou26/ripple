@@ -18,6 +18,7 @@ test('the GitHub icon opens the repository and the build still links to its comm
   await expect(footer.locator('a.build')).toHaveAttribute('href', /^https:\/\/github\.com\/banou26\/ripple\/commit\/(?:[0-9a-f]{40}|main)$/)
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 720 })
+    await footer.scrollIntoViewIfNeeded()
     await expect(repo.locator('svg')).toBeInViewport({ ratio: 1 })
     await repo.click({ trial: true })
   }
