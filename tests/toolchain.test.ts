@@ -79,6 +79,11 @@ describe('the lock agrees with the manifest', () => {
     expect(entry('node_modules/@banou/media-player').dependencies?.['@banou/ponyfill']).toBe(declared.dependencies?.['@banou/ponyfill'])
     expect(installed(/(^|\/)node_modules\/@banou\/ponyfill$/).map(([path]) => path)).toEqual(['node_modules/@banou/ponyfill'])
   })
+
+  it('asks for the libav-wasm media-player does, so one copy serves both', () => {
+    expect(entry('node_modules/@banou/media-player').dependencies?.['libav-wasm']).toBe(declared.dependencies?.['libav-wasm'])
+    expect(installed(/(^|\/)node_modules\/libav-wasm$/).map(([path]) => path)).toEqual(['node_modules/libav-wasm'])
+  })
 })
 
 // Cloudflare Pages builds on whatever .node-version names, and on node 22.16.0 without one, which is
