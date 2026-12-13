@@ -14,7 +14,7 @@ import type { QuotaStatus } from '../torrent/use-quota'
 import type { StorageUsage } from '../torrent/use-storage-usage'
 import type { SyncState } from '../torrent/use-cloud-backup'
 
-import { ChevronDown, ChevronRight, CircleDashed, CirclePlay, Clock, Download, Ellipsis, FilePlus, Folder, Pause, Play, Plus, Search, Settings as Gear, Square, SquarePen, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleDashed, CirclePlay, Clock, Download, Ellipsis, FilePlus, Folder, Github, Pause, Play, Plus, Search, Settings as Gear, Square, SquarePen, X } from 'lucide-react'
 
 import { hexInfoHash, magnetInfoHash, readMagnets, sameInfoHash } from '../torrent/magnet'
 import { useTorrents } from '../torrent/use-torrents'
@@ -123,6 +123,8 @@ import type { ShareableMagnets } from '../torrent/use-shareable-magnet'
 
 // a brand and a build, the same in every language
 const WORDMARK = 'Ripple'
+const GITHUB = 'GitHub'
+const REPOSITORY = 'https://github.com/banou26/ripple'
 const LOGO = new URL('../assets/logo.svg', import.meta.url).href
 
 /** Up to this width the header is a phone's: one row, Create an icon. */
@@ -1841,6 +1843,23 @@ export const style = css`
       }
     }
 
+    .source {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .github {
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      margin-inline-start: -4px;
+      border-radius: 4px;
+
+      &:focus-visible { outline: 2px solid ${FOCUS_RING}; }
+    }
+
     .build {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-variant-numeric: tabular-nums;
@@ -2093,6 +2112,8 @@ export const style = css`
     /* each limit as its arrow, whole, beside Speed, which gives way to an ellipsis down to a letter and the ellipsis
        before a limit takes a second line */
     footer {
+      column-gap: 10px;
+
       .folder > span {
         flex: 1 1 0;
         min-width: 2em;
@@ -4990,15 +5011,20 @@ const Home = () => {
         <a href="https://fkn.app" target="_blank" rel="noreferrer">{intl.formatMessage({ id: 'Powered by FKN', defaultMessage: 'Powered by FKN' })}</a>
         <Link to="/legal">{intl.formatMessage({ id: 'Legal', defaultMessage: 'Legal' })}</Link>
         <Link to="/privacy">{intl.formatMessage({ id: 'Privacy', defaultMessage: 'Privacy' })}</Link>
-        <a
-          className="build"
-          href={`https://github.com/banou26/ripple/commit/${__COMMIT_HASH__}`}
-          target="_blank"
-          rel="noreferrer"
-          {...hint(intl.formatMessage({ id: 'commit {hash}', defaultMessage: 'commit {hash}' }, { hash: __COMMIT_HASH__ }))}
-        >
-          {BUILD}
-        </a>
+        <span className="source">
+          <a className="github" href={REPOSITORY} target="_blank" rel="noreferrer" aria-label={GITHUB} {...hint(GITHUB)}>
+            <Github size={16} aria-hidden="true"/>
+          </a>
+          <a
+            className="build"
+            href={`${REPOSITORY}/commit/${__COMMIT_HASH__}`}
+            target="_blank"
+            rel="noreferrer"
+            {...hint(intl.formatMessage({ id: 'commit {hash}', defaultMessage: 'commit {hash}' }, { hash: __COMMIT_HASH__ }))}
+          >
+            {BUILD}
+          </a>
+        </span>
         <div className="controls">
           {/* qBittorrent keeps the global limits in its status bar, reachable in one click from
               wherever you are, rather than buried in a preferences tree. Same here. */}

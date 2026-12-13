@@ -8,6 +8,21 @@ import { expect, test } from './offline'
 
 const MAGNET = 'input[aria-label="Add a magnet link, or search"]'
 
+test('the GitHub icon opens the repository and the build still links to its commit', async ({ page }) => {
+  await page.goto('/')
+  const footer = page.getByRole('contentinfo')
+  const repo = footer.getByRole('link', { name: 'GitHub', exact: true })
+  await expect(repo).toHaveAttribute('href', 'https://github.com/banou26/ripple')
+  await expect(repo).toHaveAttribute('target', '_blank')
+  await expect(repo).toHaveAttribute('rel', /\bnoreferrer\b/)
+  await expect(footer.locator('a.build')).toHaveAttribute('href', /^https:\/\/github\.com\/banou26\/ripple\/commit\/(?:[0-9a-f]{40}|main)$/)
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect(repo.locator('svg')).toBeInViewport({ ratio: 1 })
+    await repo.click({ trial: true })
+  }
+})
+
 test('a return visit runs the entry from the service worker cache, with no request to the server', async ({ page, request, browserName }) => {
   test.skip(browserName === 'webkit', 'Playwright newCDPSession is Chromium-only')
   const entry = /<script type="module"[^>]* src="([^"]+)"/.exec(await (await request.get('/')).text())?.[1]
