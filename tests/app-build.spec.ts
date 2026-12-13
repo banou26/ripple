@@ -1,7 +1,7 @@
 // What building ripple as an app, rather than as a library, gives a visitor, on the built bytes: a return visit runs the
 // hash-named entry from the service worker's cache, the engine's wasm arrives as a file of its own, and the manifest,
 // which the build leaves as it is, names icons that are there.
-import { readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { expect, test } from './offline'
@@ -91,4 +91,13 @@ test('no file of the build is empty', () => {
   const files = (readdirSync('build', { recursive: true }) as string[]).filter((name) => statSync(join('build', name)).isFile())
   expect(files.length, 'the build holds no files').toBeGreaterThan(20)
   expect(files.filter((name) => statSync(join('build', name)).size === 0)).toEqual([])
+})
+
+test('the engine worker bundle does not name public tracker URLs', () => {
+  const workers = readdirSync('build/assets').filter((name) => /^worker-.*\.js$/.test(name))
+  expect(workers.length).toBeGreaterThan(0)
+  for (const name of workers) {
+    const worker = readFileSync(join('build/assets', name), 'utf8')
+    expect(worker.includes('wss://tracker.'), `${name} names a public tracker`).toBe(false)
+  }
 })

@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 
 import { READ_SIZE } from '../../src/torrent/stream-plan'
-import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND } from '../../src/torrent/window-plan'
+import { CHUNK_BYTES } from '../../src/torrent/window-plan'
 import { installWorkerGlobals } from '../utils/worker-rig'
 
 const MiB = 1024 * 1024
@@ -127,7 +127,7 @@ const add = async (hash: string, hold = false) => {
   return rig.of('added').at(-1)!.handle as number
 }
 
-it('plans a separate prepared torrent at once under a download cap that drops on missing reads and lifts when held', async () => {
+it('plans a separate prepared torrent at once under a download cap that stays steady during player reads and lifts when held', async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
   const playing = await add(PLAYING)
@@ -145,14 +145,17 @@ it('plans a separate prepared torrent at once under a download cap that drops on
   ])
   expect(limitsOfHandle(next).at(-1)).toBe(PREPARE_CAP)
 
-  // A playing read waiting on unheld pieces drops the prepared torrent to the trickle rate.
+  // An in-flight playing read waiting on unheld pieces must keep the prepared cap steady at PREPARE_CAP.
   rig.send({ type: 'read', id: 77, viewer: 'player', handle: playing, fileIndex: 0, offset: 6 * MiB, len: MiB })
-  await vi.waitFor(() => expect(limitsOfHandle(next).at(-1)).toBe(TRICKLE_BYTES_PER_SECOND), { timeout: 2_000 })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(limitsOfHandle(next).at(-1)).toBe(PREPARE_CAP)
+  expect(limitsOfHandle(next)).toEqual([PREPARE_CAP])
 
-  // Completing the missing read restores PREPARE_CAP before the playing file reaches EOF.
+  // Resolving that read keeps PREPARE_CAP unchanged before the playing file reaches EOF.
   state.held.set(playing, range(0, 8))
   state.readWait.get(`${playing}:0:${6 * MiB}`)!.resolve(new Uint8Array(MiB))
-  await vi.waitFor(() => expect(limitsOfHandle(next).at(-1)).toBe(PREPARE_CAP), { timeout: 2_000 })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(limitsOfHandle(next).at(-1)).toBe(PREPARE_CAP)
 
   // Holding the whole playing file lifts the prepared cap without replanning or clearing the window.
   const clearedBefore = state.clearStreamWindow.mock.calls.filter(([h]) => h === next).length

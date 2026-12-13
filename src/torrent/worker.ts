@@ -12,7 +12,7 @@ import type { FileGeometry, Range, WindowPlan } from './window-plan'
 import type { Persisted, Removal, SaveLocation } from './library'
 
 import { magnetInfoHash, sameInfoHash } from './magnet'
-import { pickVideoFile } from './watch'
+import { pickVideoFile } from './pick-video'
 import { READ_SIZE, deadlineStepMsFor, shouldReanchor, windowBytes, windowPiecesFor } from './stream-plan'
 import { createResilientStorage, createSyncAccessHandle } from './opfs-storage'
 import { createChunkedStorage } from './chunked-storage'
@@ -852,10 +852,10 @@ const filePieceRange = (h: number, fileIndex: number) => {
  */
 /**
  * `prepare` marks the file an embedder expects to play next: only its head and last `READ_SIZE` are
- * wanted (`deadlines: false`). A prepare on a separate torrent activates at once under `prepareCap`
- * (`PREPARE_BYTES_PER_SECOND`, dropping to `TRICKLE_BYTES_PER_SECOND` while any player read waits on
- * missing pieces) and uncaps once every active player holds its remaining bytes (`playersHeld()`).
- * A prepare inside a playing torrent still waits for `playersHeld()` before adding bands alongside it.
+ * wanted (`deadlines: false`). A prepare on a separate torrent activates at once under a steady
+ * `prepareCap` (`PREPARE_BYTES_PER_SECOND`) while active players are still downloading, and uncaps
+ * once every active player holds its remaining bytes (`playersHeld()`). A prepare inside a playing
+ * torrent still waits for `playersHeld()` before adding bands alongside it.
  */
 type Viewer = { fileIndex: number, fromOffset: number, held?: boolean, bulk?: boolean, prepare?: boolean }
 const viewers = new Map<number, Map<string, Viewer>>()
@@ -878,15 +878,12 @@ const separatePrepare = (h: number) => {
   }
   return hasPrepare
 }
-const playerWaiting = () => [...viewers].some(([h, watching]) =>
-  [...watching.values()].some((v) => !v.held && !v.bulk && !v.prepare) && waitedOnMissing(h))
 const syncPrepareLimits = () => {
   if (!session) return
   const desired = new Map<number, number>()
   if (!preparing) {
-    const cap = playerWaiting() ? TRICKLE_BYTES_PER_SECOND : PREPARE_BYTES_PER_SECOND
     for (const h of preparedHandles()) {
-      if (separatePrepare(h)) desired.set(h, cap)
+      if (separatePrepare(h)) desired.set(h, PREPARE_BYTES_PER_SECOND)
     }
   }
   for (const h of new Set([...prepareCap.keys(), ...desired.keys()])) {
@@ -3187,7 +3184,6 @@ const handleMessage = async (session: Session, m: any) => {
       let inFlight = readsByHandle.get(m.handle)
       if (!inFlight) readsByHandle.set(m.handle, inFlight = new Map())
       inFlight.set(m.id, { fileIndex: m.fileIndex, offset: m.offset, len: m.len, viewer: m.viewer })
-      syncPrepareLimits()
       pumpWhileWaiting()
       try {
         let reconnecting = 0
@@ -3260,7 +3256,7 @@ const handleMessage = async (session: Session, m: any) => {
           }
         }
       // the handle check keeps a torrent that was given up mid-read from leaving an entry behind
-      } finally { inFlight.delete(m.id); syncPrepareLimits(); if (!m.viewer && handles.includes(m.handle)) lastReadAt.set(m.handle, Date.now()) }
+      } finally { inFlight.delete(m.id); if (!m.viewer && handles.includes(m.handle)) lastReadAt.set(m.handle, Date.now()) }
     } else if (m.type === 'cancel-read') {
       /**
        * The reader has gone away, so the read stops rather than going on planning the swarm.
@@ -3278,7 +3274,6 @@ const handleMessage = async (session: Session, m: any) => {
         inFlight.delete(m.id)
         if (!inFlight.size) readsByHandle.delete(m.handle)
       }
-      syncPrepareLimits()
     } else if (m.type === 'remove') {
       const ih = infoHashByHandle.get(m.handle)
       failReads(m.handle, TORRENT_REMOVED)
