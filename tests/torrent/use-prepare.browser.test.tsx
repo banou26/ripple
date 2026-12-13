@@ -34,24 +34,27 @@ const Harness = () => {
   return <div />
 }
 
-it('adds the torrent held and claims the file once its layout lands, until the next is asked or the page goes', async () => {
+it('adds the torrent without holding and claims immediately, before or after metadata lands', async () => {
   const screen = await render(<Harness />)
   ask({ magnet: PACK, fileIndex: 3 })
-  await vi.waitFor(() => expect(calls.addMagnet).toHaveBeenCalledExactlyOnceWith(PACK, { ephemeral: true, hold: true }))
+  await vi.waitFor(() => expect(calls.addMagnet).toHaveBeenCalledExactlyOnceWith(PACK, { ephemeral: true }))
   calls.state([{ handle: 4, magnet: PACK, files: null } as TorrentSnapshot])
-  expect(calls.prepare).not.toHaveBeenCalled()
-  calls.state([{ handle: 4, magnet: PACK, files: layout([10, 20, 30, 40]) } as unknown as TorrentSnapshot])
-  calls.state([{ handle: 4, magnet: PACK, files: layout([10, 20, 30, 40]) } as unknown as TorrentSnapshot])
   expect(calls.prepare).toHaveBeenCalledExactlyOnceWith('next', 4, 3)
 
-  // with no file named, the torrent's video file, not its first
+  // with no file named before metadata lands, leaves fileIndex undefined so the worker picks the video file on arrival
   ask({ magnet: FILM })
   await vi.waitFor(() => expect(calls.unwatch).toHaveBeenCalledWith('next'))
+  calls.state([{ handle: 5, magnet: FILM, files: null } as TorrentSnapshot])
+  expect(calls.prepare).toHaveBeenLastCalledWith('next', 5, undefined)
+
+  // when metadata is already present and no file is named, claims the torrent's video file immediately
+  ask({ magnet: FILM })
+  await vi.waitFor(() => expect(calls.unwatch).toHaveBeenCalledTimes(2))
   calls.state([{ handle: 5, magnet: FILM, files: layout([1, 900]) } as unknown as TorrentSnapshot])
   expect(calls.prepare).toHaveBeenLastCalledWith('next', 5, 1)
 
   await screen.unmount()
-  expect(calls.unwatch).toHaveBeenCalledTimes(2)
+  expect(calls.unwatch).toHaveBeenCalledTimes(3)
 })
 
 it('claims the torrent a link names in base32 when the engine lists it in hex', async () => {
@@ -59,7 +62,7 @@ it('claims the torrent a link names in base32 when the engine lists it in hex', 
   const screen = await render(<Harness />)
   // PACK's hash, in base32
   ask({ magnet: `magnet:?xt=urn:btih:${'VK'.repeat(16)}`, fileIndex: 2 })
-  await vi.waitFor(() => expect(calls.addMagnet).toHaveBeenLastCalledWith(`magnet:?xt=urn:btih:${'VK'.repeat(16)}`, { ephemeral: true, hold: true }))
+  await vi.waitFor(() => expect(calls.addMagnet).toHaveBeenLastCalledWith(`magnet:?xt=urn:btih:${'VK'.repeat(16)}`, { ephemeral: true }))
   calls.state([
     { handle: 5, magnet: FILM, files: layout([1, 900]) } as unknown as TorrentSnapshot,
     { handle: 4, magnet: PACK, files: layout([10, 20, 30]) } as unknown as TorrentSnapshot,

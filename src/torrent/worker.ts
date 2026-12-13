@@ -12,6 +12,7 @@ import type { FileGeometry, Range, WindowPlan } from './window-plan'
 import type { Persisted, Removal, SaveLocation } from './library'
 
 import { magnetInfoHash, sameInfoHash } from './magnet'
+import { pickVideoFile } from './watch'
 import { READ_SIZE, deadlineStepMsFor, shouldReanchor, windowBytes, windowPiecesFor } from './stream-plan'
 import { createResilientStorage, createSyncAccessHandle } from './opfs-storage'
 import { createChunkedStorage } from './chunked-storage'
@@ -514,6 +515,7 @@ const untrack = (h: number) => {
   totalsAtAdd.delete(h); totalsStored.delete(h)
   ephemeralHandles.delete(h); lastReadAt.delete(h); wokenByRead.delete(h); needsRootEntry.delete(h); holdingUpload.delete(h)
   headFirst.delete(h)
+  prepareCap.delete(h)
   windows.delete(h); roomByHandle.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
   deleting.delete(h); deletesRunning.delete(h); deletesAgain.delete(h)
   exporting.delete(h); noPeersSince.delete(h); folderUnchecked.delete(h)
@@ -577,8 +579,10 @@ const planByHandle = new Map<number, { wanted?: number[], firstLast?: boolean }>
  */
 let sessionLimits: RateLimits = { down: 0, up: 0 }
 
-// Per-torrent ceilings, kept because the engine's limits are write-only and a trickle is put on top of them.
+// Per-torrent ceilings, kept because the engine's limits are write-only and a trickle or prepare cap sits on top of them.
 const limitsByHandle = new Map<number, { down?: number, up?: number }>()
+const PREPARE_BYTES_PER_SECOND = 128 * 1024
+const prepareCap = new Map<number, number>()
 
 /**
  * What the engine's own run timers read when each torrent was added, and the totals last written.
@@ -653,10 +657,11 @@ const wantLimits = (h: number, limits: { down?: number, up?: number }) => {
   applyLimits(h)
 }
 
-// 0 is unlimited, so under no ceiling of the viewer's a trickle is the trickle alone
+// 0 is unlimited, so under no ceiling of the viewer's a trickle or prepare cap wins alone
 const downloadLimitOf = (h: number): number | undefined => {
   const own = limitsByHandle.get(h)?.down
-  return trickling.has(h) ? Math.min(own || TRICKLE_BYTES_PER_SECOND, TRICKLE_BYTES_PER_SECOND) : own
+  const cap = trickling.has(h) ? TRICKLE_BYTES_PER_SECOND : prepareCap.get(h)
+  return cap !== undefined ? Math.min(own || cap, cap) : own
 }
 
 const applyLimits = (h: number) => {
@@ -846,17 +851,62 @@ const filePieceRange = (h: number, fileIndex: number) => {
  * On a metered relay the user pays for both copies.
  */
 /**
- * `prepare` marks the file an embedder expects to play next: only its head and its last READ_SIZE are
- * wanted, the bytes a player waits on before its first frame, and only once every player's file is held
- * from its reader to its end (`preparing`), so it never takes bandwidth from what is playing. Until
- * then it counts as no claim, which parks a cache torrent with its file list fetched.
+ * `prepare` marks the file an embedder expects to play next: only its head and last `READ_SIZE` are
+ * wanted (`deadlines: false`). A prepare on a separate torrent activates at once under `prepareCap`
+ * (`PREPARE_BYTES_PER_SECOND`, dropping to `TRICKLE_BYTES_PER_SECOND` while any player read waits on
+ * missing pieces) and uncaps once every active player holds its remaining bytes (`playersHeld()`).
+ * A prepare inside a playing torrent still waits for `playersHeld()` before adding bands alongside it.
  */
 type Viewer = { fileIndex: number, fromOffset: number, held?: boolean, bulk?: boolean, prepare?: boolean }
 const viewers = new Map<number, Map<string, Viewer>>()
 let preparing = false
+const playerHeld = (h: number, v: Viewer): boolean => {
+  const w = windows.get(h)
+  if (w && w.fileIndex === v.fileIndex) return allHeld(h, w.ahead)
+  return hasBytes(h, v.fileIndex, v.fromOffset, Infinity)
+}
 const playersHeld = () => [...viewers].every(([h, watching]) => [...watching.values()]
-  .every((v) => v.held || v.bulk || v.prepare || hasBytes(h, v.fileIndex, v.fromOffset, Infinity)))
+  .every((v) => v.held || v.bulk || v.prepare || playerHeld(h, v)))
 const preparedHandles = () => [...viewers].filter(([, watching]) => [...watching.values()].some((v) => v.prepare)).map(([h]) => h)
+const separatePrepare = (h: number) => {
+  const watching = viewers.get(h)
+  if (!watching?.size) return false
+  let hasPrepare = false
+  for (const v of watching.values()) {
+    if (v.prepare) hasPrepare = true
+    else if (!v.held) return false
+  }
+  return hasPrepare
+}
+const playerWaiting = () => [...viewers].some(([h, watching]) =>
+  [...watching.values()].some((v) => !v.held && !v.bulk && !v.prepare) && waitedOnMissing(h))
+const syncPrepareLimits = () => {
+  if (!session) return
+  const desired = new Map<number, number>()
+  if (!preparing) {
+    const cap = playerWaiting() ? TRICKLE_BYTES_PER_SECOND : PREPARE_BYTES_PER_SECOND
+    for (const h of preparedHandles()) {
+      if (separatePrepare(h)) desired.set(h, cap)
+    }
+  }
+  for (const h of new Set([...prepareCap.keys(), ...desired.keys()])) {
+    const next = desired.get(h)
+    if (prepareCap.get(h) === next) continue
+    if (next === undefined) prepareCap.delete(h)
+    else prepareCap.set(h, next)
+    if (handles.includes(h)) session.setDownloadLimit(h, downloadLimitOf(h) ?? 0)
+  }
+}
+const resolveAutoViewers = (h: number, files: TorrentFiles) => {
+  const watching = viewers.get(h)
+  if (!watching) return
+  let picked: number | undefined
+  for (const v of watching.values()) {
+    if (v.fileIndex >= 0) continue
+    picked ??= pickVideoFile(files.files.map((f) => ({ name: f.path, size: f.size, pad: f.pad })))
+    v.fileIndex = picked
+  }
+}
 // torrents owed a budget pass with the layout known: one a first viewer claims, so the cache is given
 // up before the tail write the stream plan asks for alongside the head, and one a new player claim joins
 // while files it left could give room, as Stub's move to the next episode beside the one it prepared
@@ -1195,7 +1245,9 @@ const setPlan = async (h: number, plan: { wanted?: number[], firstLast?: boolean
  */
 const activeViewers = (h: number): Viewer[] => {
   const watching = viewers.get(h)
-  return watching ? [...watching.values()].filter((v) => !v.held && (!v.prepare || preparing)) : []
+  if (!watching) return []
+  const allowPrepare = preparing || separatePrepare(h)
+  return [...watching.values()].filter((v) => !v.held && (!v.prepare || allowPrepare))
 }
 
 // torrents whose first viewer still waits on its first read's pieces
@@ -1355,6 +1407,7 @@ const applyViewing = (h: number) => {
     return
   }
   const files = session.files(h)
+  if (files) resolveAutoViewers(h, files)
   if (files && (isSeedStopped(h) || (
     isCacheIdle(h)
     && !isForced(h)
@@ -1449,6 +1502,10 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
   // dead handle, and the engine reuses a handle number for the same infohash, so the entry would
   // then attach to whatever is added under it next.
   if (!handles.includes(h)) return
+  const files = session?.files(h)
+  const resolvedIndex = fileIndex < 0 && files
+    ? pickVideoFile(files.files.map((f) => ({ name: f.path, size: f.size, pad: f.pad })))
+    : fileIndex
   let watching = viewers.get(h)
   const first = !watching?.size
   if (!watching) viewers.set(h, watching = new Map())
@@ -1460,7 +1517,7 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
   // `held: undefined` rather than `false`, so the entry a real claim writes is shaped exactly as it
   // was before holds existed and nothing downstream has to know the difference
   watching.set(viewer, {
-    fileIndex,
+    fileIndex: resolvedIndex,
     fromOffset,
     ...(held ? { held } : {}),
     ...(kind ? { bulk: kind } : {}),
@@ -1471,8 +1528,9 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
   else if (was?.fromOffset !== fromOffset) headFirst.delete(h)
   if (!first && !was && !prepare && leftBehind(h).length) newlyWatched.add(h)
   // read now rather than at the next pump, which may be half a second away and from before this player
-  if (prepare) preparing = playersHeld()
+  if (prepare || preparedHandles().length) preparing = playersHeld()
   applyViewing(h)
+  syncPrepareLimits()
 }
 
 const unwatch = (matches: (viewer: string) => boolean) => {
@@ -1484,6 +1542,14 @@ const unwatch = (matches: (viewer: string) => boolean) => {
     if (!watching.size) { viewers.delete(h); if (changed) { touchUsed(h); released = true } }
     if (changed) applyViewing(h)
   }
+  const prepared = preparedHandles()
+  if (prepared.length && playersHeld() !== preparing) {
+    preparing = !preparing
+    for (const h of prepared) if (!separatePrepare(h)) applyViewing(h)
+  } else if (!prepared.length) {
+    preparing = false
+  }
+  syncPrepareLimits()
   if (released && storageFull) void runStorageBudget()
 }
 
@@ -1577,6 +1643,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
     const files = session?.files(h)
     const savePath = savePathByHandle.get(h)
     if (!live || !files || !watching.size || savePath === undefined || isGrantedSavePath(savePath)) continue
+    resolveAutoViewers(h, files)
     const played = new Set([...watching.values()].filter((v) => !v.prepare).map((v) => v.fileIndex))
     const chunkBytes = cache.chunkBytesOf(savePath)
     const measure = async (fileIndex: number) => {
@@ -2404,12 +2471,19 @@ const init = async () => {
         void releaseIfGone(session, h, folderHandle, files)
       }
     }
+    for (const [h] of viewers) {
+      const files = session.files(h)
+      if (files) resolveAutoViewers(h, files)
+    }
     const prepared = preparedHandles()
     if (prepared.length && playersHeld() !== preparing) {
       preparing = !preparing
-      for (const h of prepared) applyViewing(h)
+      for (const h of prepared) if (!separatePrepare(h)) applyViewing(h)
+    } else if (!prepared.length) {
+      preparing = false
     }
     for (const h of [...pendingViewing]) applyViewing(h)
+    syncPrepareLimits()
     planPastFirstRead()
     for (const h of [...wokenByRead]) {
       if (waitedOn(h) || now - (lastReadAt.get(h) ?? 0) < PARK_AFTER_READ_MS) continue
@@ -3113,6 +3187,7 @@ const handleMessage = async (session: Session, m: any) => {
       let inFlight = readsByHandle.get(m.handle)
       if (!inFlight) readsByHandle.set(m.handle, inFlight = new Map())
       inFlight.set(m.id, { fileIndex: m.fileIndex, offset: m.offset, len: m.len, viewer: m.viewer })
+      syncPrepareLimits()
       pumpWhileWaiting()
       try {
         let reconnecting = 0
@@ -3185,7 +3260,7 @@ const handleMessage = async (session: Session, m: any) => {
           }
         }
       // the handle check keeps a torrent that was given up mid-read from leaving an entry behind
-      } finally { inFlight.delete(m.id); if (!m.viewer && handles.includes(m.handle)) lastReadAt.set(m.handle, Date.now()) }
+      } finally { inFlight.delete(m.id); syncPrepareLimits(); if (!m.viewer && handles.includes(m.handle)) lastReadAt.set(m.handle, Date.now()) }
     } else if (m.type === 'cancel-read') {
       /**
        * The reader has gone away, so the read stops rather than going on planning the swarm.
@@ -3203,6 +3278,7 @@ const handleMessage = async (session: Session, m: any) => {
         inFlight.delete(m.id)
         if (!inFlight.size) readsByHandle.delete(m.handle)
       }
+      syncPrepareLimits()
     } else if (m.type === 'remove') {
       const ih = infoHashByHandle.get(m.handle)
       failReads(m.handle, TORRENT_REMOVED)
@@ -3539,7 +3615,7 @@ const handleMessage = async (session: Session, m: any) => {
       // a move carrying a read length is a reader advancing, so it takes the same re-anchor test a read
       // takes; without one it is a user seek, which moves the anchor unconditionally
       if (m.readLen != null) anchorSequential(m.viewer, m.handle, m.fileIndex, m.fromOffset ?? 0, m.readLen)
-      else watch(m.viewer, m.handle, m.fileIndex, m.fromOffset ?? 0, m.held === true, m.bulk === true ? true : undefined, m.prepare === true)
+      else watch(m.viewer, m.handle, typeof m.fileIndex === 'number' ? m.fileIndex : (m.prepare === true ? -1 : 0), m.fromOffset ?? 0, m.held === true, m.bulk === true ? true : undefined, m.prepare === true)
       pumpWhileWaiting()
     } else if (m.type === 'unwatch') {
       unwatch((viewer) => viewer === m.viewer)

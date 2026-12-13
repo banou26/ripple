@@ -266,10 +266,12 @@ export type TorrentClient = {
    */
   watch: (viewer: string, handle: number, fileIndex: number, fromOffset?: number, readLen?: number, held?: boolean, bulk?: boolean) => void
   /**
-   * Claim a file's head and tail ahead of playing it, once every player's file is held to its end. The
-   * claim is the viewer's, so `unwatch` drops it, and a player opening the file claims it as any other.
+   * Claim a file's head and tail ahead of playing it. Separate torrents start under a download cap
+   * until active players finish their remaining bytes; same-torrent packs wait until then. Omitting
+   * `fileIndex` lets the worker pick the largest video file once metadata arrives. The claim belongs
+   * to `viewer`, so `unwatch` drops it and a player opening the file claims it as any other.
    */
-  prepare: (viewer: string, handle: number, fileIndex: number) => void
+  prepare: (viewer: string, handle: number, fileIndex?: number) => void
   unwatch: (viewer: string) => void
   pause: (handle: number) => void
   /** Hands the torrent back to libtorrent's queue, which starts it when a slot is free. */
@@ -874,7 +876,7 @@ export const createTorrentClient = (): EngineClient => {
     importTorrent: (infoHash, magnet, resume) => send({ type: 'import', infoHash, magnet, resume }, [resume.buffer]),
     newViewerId: () => `${docId}:${++viewerId}`,
     watch: (viewer, handle, fileIndex, fromOffset = 0, readLen, held, bulk) => send({ type: 'watch', viewer, handle, fileIndex, fromOffset, readLen, held: held === true, bulk: bulk === true }),
-    prepare: (viewer, handle, fileIndex) => send({ type: 'watch', viewer, handle, fileIndex, fromOffset: 0, prepare: true }),
+    prepare: (viewer, handle, fileIndex) => send({ type: 'watch', viewer, handle, ...(fileIndex === undefined ? {} : { fileIndex }), fromOffset: 0, prepare: true }),
     unwatch: (viewer) => send({ type: 'unwatch', viewer }),
     destroy: () => {
       clearTimeout(reachableHeard)
