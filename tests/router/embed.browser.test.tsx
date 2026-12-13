@@ -1339,6 +1339,7 @@ describe('the volume normalizer switch on /watch', () => {
 })
 
 const CADENCE_KEY = 'media-player.cadence'
+const CADENCE_SETTINGS_KEY = 'media-player.cadence.settings'
 const originalGpu = Object.getOwnPropertyDescriptor(navigator, 'gpu')
 const stubGpu = (value: unknown) => {
   Object.defineProperty(navigator, 'gpu', { value, configurable: true })
@@ -1352,17 +1353,31 @@ describe('the Cadence switch on /watch', () => {
   beforeEach(() => {
     state.current = torrent()
     localStorage.removeItem(CADENCE_KEY)
+    localStorage.removeItem(CADENCE_SETTINGS_KEY)
   })
   afterEach(() => {
     localStorage.removeItem(CADENCE_KEY)
+    localStorage.removeItem(CADENCE_SETTINGS_KEY)
     restoreGpu()
   })
 
   const openCadenceSwitch = async (screen: Awaited<ReturnType<typeof mount>>) => {
     await expect.poll(() => screen.container.querySelector('button.settings')).not.toBeNull()
-    ;(screen.container.querySelector('button.settings') as HTMLElement).click()
+    screen.container.querySelector<HTMLButtonElement>('button.settings')!.click()
     await expect.poll(() => findSwitch(screen.container, 'Cadence')).not.toBeNull()
-    return () => findSwitch(screen.container, 'Cadence')!
+    return () => findSwitch(screen.container, 'Cadence')! as HTMLButtonElement
+  }
+
+  const openCadenceSettings = async (screen: Awaited<ReturnType<typeof mount>>) => {
+    await openCadenceSwitch(screen)
+    const openSubmenu = screen.container.querySelector<HTMLButtonElement>('button[aria-label="Cadence Settings"]')
+    expect(openSubmenu).not.toBeNull()
+    openSubmenu!.click()
+    await expect.poll(() => screen.container.querySelector('button[role="switch"][aria-label="Anime"]')).not.toBeNull()
+    return {
+      animeSwitch: () => screen.container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Anime"]')!,
+      submenu: () => screen.container.querySelector<HTMLElement>('.layer-settings section.cadence')!,
+    }
   }
 
   it('is offered in the player\'s settings menu, off by default, and toggles when WebGPU is available', async () => {
@@ -1370,7 +1385,7 @@ describe('the Cadence switch on /watch', () => {
     const first = await mount()
     const row = await openCadenceSwitch(first)
     expect(row().getAttribute('aria-checked')).toBe('false')
-    expect(row().getAttribute('aria-disabled')).toBe('false')
+    expect(row().disabled).toBe(false)
     expect(first.container.querySelector('canvas[data-video-layer]')).toBeNull()
 
     row().click()
@@ -1393,7 +1408,7 @@ describe('the Cadence switch on /watch', () => {
     stubGpu(undefined)
     const screen = await mount()
     const row = await openCadenceSwitch(screen)
-    expect(row().getAttribute('aria-disabled')).toBe('true')
+    expect(row().disabled).toBe(true)
     expect(row().getAttribute('aria-checked')).toBe('false')
     expect(row().textContent).toContain('Unavailable')
 
@@ -1401,6 +1416,67 @@ describe('the Cadence switch on /watch', () => {
     expect(row().getAttribute('aria-checked')).toBe('false')
     expect(localStorage.getItem(CADENCE_KEY)).toBeNull()
     expect(screen.container.querySelector('canvas[data-video-layer]')).toBeNull()
+  })
+
+  it('follows the anime query hint when automatic, and defaults to Cadence when omitted', async () => {
+    stubGpu({})
+    const omitted = await mount(DESKTOP, '?magnet=bWFnbmV0Og==')
+    const omittedMenu = await openCadenceSettings(omitted)
+    expect(omittedMenu.animeSwitch().getAttribute('aria-checked')).toBe('true')
+    expect(omittedMenu.submenu().textContent).toContain('Cadence')
+    expect(omittedMenu.submenu().textContent).toContain('Automatic')
+    expect(omittedMenu.submenu().querySelector('select[aria-label="Interpolation"]')).not.toBeNull()
+    omitted.unmount()
+
+    const anime = await mount(DESKTOP, '?magnet=bWFnbmV0Og==&anime=1')
+    const animeMenu = await openCadenceSettings(anime)
+    expect(animeMenu.animeSwitch().getAttribute('aria-checked')).toBe('true')
+    expect(animeMenu.submenu().textContent).toContain('Cadence')
+    expect(animeMenu.submenu().textContent).toContain('Automatic')
+    anime.unmount()
+
+    const other = await mount(DESKTOP, '?magnet=bWFnbmV0Og==&anime=0')
+    const otherMenu = await openCadenceSettings(other)
+    expect(otherMenu.animeSwitch().getAttribute('aria-checked')).toBe('false')
+    expect(otherMenu.submenu().textContent).toContain('FlyHigh Engine')
+    expect(otherMenu.submenu().textContent).toContain('Automatic')
+    expect(otherMenu.submenu().querySelector('select[aria-label="Interpolation"]')).toBeNull()
+  })
+
+  it('persists manual Anime override and preset changes across reloads until reset to automatic', async () => {
+    stubGpu({})
+    const first = await mount(DESKTOP, '?magnet=bWFnbmV0Og==&anime=0')
+    const firstMenu = await openCadenceSettings(first)
+    expect(firstMenu.animeSwitch().getAttribute('aria-checked')).toBe('false')
+
+    firstMenu.animeSwitch().click()
+    await expect.poll(() => firstMenu.animeSwitch().getAttribute('aria-checked')).toBe('true')
+    expect(firstMenu.submenu().textContent).toContain('Cadence')
+    expect(firstMenu.submenu().querySelector('button.reset')?.textContent).toBe('Use automatic')
+
+    const preset = firstMenu.submenu().querySelector('select[aria-label="Interpolation"]') as HTMLSelectElement
+    await userEvent.selectOptions(preset, 'strict')
+    await expect.poll(() => JSON.parse(localStorage.getItem(CADENCE_SETTINGS_KEY) ?? 'null')).toEqual({
+      anime: true,
+      preset: 'strict',
+      checks: {},
+    })
+    first.unmount()
+
+    const second = await mount(DESKTOP, '?magnet=bWFnbmV0Og==&anime=0')
+    const secondMenu = await openCadenceSettings(second)
+    expect(secondMenu.animeSwitch().getAttribute('aria-checked')).toBe('true')
+    expect(secondMenu.submenu().textContent).toContain('Cadence')
+    expect((secondMenu.submenu().querySelector('select[aria-label="Interpolation"]') as HTMLSelectElement).value).toBe('strict')
+
+    ;(secondMenu.submenu().querySelector('button.reset') as HTMLElement).click()
+    await expect.poll(() => secondMenu.animeSwitch().getAttribute('aria-checked')).toBe('false')
+    expect(secondMenu.submenu().textContent).toContain('FlyHigh Engine')
+    expect(secondMenu.submenu().textContent).toContain('Automatic')
+    expect(JSON.parse(localStorage.getItem(CADENCE_SETTINGS_KEY) ?? 'null')).toEqual({
+      preset: 'strict',
+      checks: {},
+    })
   })
 })
 

@@ -44,7 +44,7 @@
     "npm-package": "vp pack && tsc --ignoreConfig src/plugins/contract.ts --declaration --emitDeclarationOnly --strict --skipLibCheck --target esnext --module esnext --outDir build/types && node scripts/write-npm-manifest.mjs && node scripts/check-npm-package.mjs",
     "copy-libav": "shx cp node_modules/libav-wasm/build/worker.js build/libav-worker.js && shx cp node_modules/libav-wasm/build/libav.wasm build/libav.wasm && shx cp node_modules/libav-wasm/build/libav-jspi.wasm build/libav-jspi.wasm",
     "build-jassub": "vp build -c vite.jassub.config.ts",
-    "copy-html": "shx cp src/_headers build/_headers && shx cp README.md build/README.md && shx cp LICENSE build/LICENSE && copyfiles -u 2 ./src/assets/* build/assets && shx cp -r store build/store && node scripts/build-sw.mjs && shx mkdir -p build/.well-known && shx cp src/.well-known/fkn.json build/.well-known/fkn.json",
+    "copy-html": "shx cp src/_headers build/_headers && shx cp README.md build/README.md && shx cp LICENSE build/LICENSE && copyfiles -u 2 ./src/assets/* build/assets && shx cp -r store build/store && shx mkdir -p build/flyhigh && shx cp vendor/flyhigh/README.md vendor/flyhigh/NOTICE vendor/flyhigh/LICENSE vendor/flyhigh/WEIGHTS_LICENSE.md build/flyhigh/ && node scripts/build-sw.mjs && shx mkdir -p build/.well-known && shx cp src/.well-known/fkn.json build/.well-known/fkn.json",
     "lint": "vp lint",
     "typecheck": "tsc --noEmit",
     "i18n:check": "node scripts/i18n-check.mjs",
@@ -78,7 +78,6 @@
     "test:e2e:rig": "node scripts/rig-prepare.mjs && npm run build && npm run e2e:rig"
   },
   "dependencies": {
-    "@banou/cadence": "0.1.0-alpha.5",
     "@banou/media-player": "^0.10.76",
     "@banou/ponyfill": "^0.0.18",
     "@emotion/react": "^11.14.0",

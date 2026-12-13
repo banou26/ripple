@@ -1,17 +1,16 @@
-import type { SwitchableLayer, VideoLayer } from '@banou/media-player'
-
-import { attachCadence } from '@banou/cadence'
-import workerUrl from '@banou/cadence/worker.js?no-inline&url'
+import { useCadence } from '@banou/media-player/cadence'
+import workerUrl from '@banou/media-player/cadence-worker.js?no-inline&url'
 import decoderUrl from '@banou/media-player/cadence-video.wasm?no-inline&url'
 
-const mount: VideoLayer = (surface) => attachCadence({ ...surface, workerUrl, decoderUrl })
+import wasmUrl from '../vendor/flyhigh/flyhigh_web_bg.wasm?no-inline&url'
+import weightsUrl from '../vendor/flyhigh/flyhighfg.bin?no-inline&url'
+import manifestUrl from '../vendor/flyhigh/flyhighfg.json?no-inline&url'
+import graphUrl from '../vendor/flyhigh/graph.json?no-inline&url'
 
-/** Opt-in WebGPU motion-interpolation layer offered inside the watch player Settings menu. */
-export const cadence: SwitchableLayer = {
-  label: 'Cadence',
-  preference: 'media-player.cadence',
-  get available () {
-    return typeof navigator !== 'undefined' && 'gpu' in navigator && Boolean(navigator.gpu) && typeof OffscreenCanvas !== 'undefined'
-  },
-  mount,
-}
+const assets = { workerUrl, decoderUrl, flyHigh: { wasmUrl, weightsUrl, manifestUrl, graphUrl } }
+
+/**
+ * Opt-in video enhancement layer for `/watch`, choosing Cadence for anime and FlyHigh Engine
+ * for other video unless the viewer overrides Anime in Settings.
+ */
+export const useRippleCadence = (anime?: boolean) => useCadence(assets, anime)

@@ -1,7 +1,7 @@
 /*
- * Opt-in Cadence video layer (`@banou/cadence` + `@banou/media-player/cadence-video.wasm`) through
- * ripple's built bundle: off by default, toggleable on /watch and inside a cross-origin frame
- * under the FKN tenant CSP (Stub plugin topology), and Unavailable when WebGPU is absent.
+ * Opt-in Cadence & FlyHigh video layer (`@banou/media-player/cadence` + FlyHigh v0.22.0) through
+ * ripple's built bundle: off by default, toggleable on /watch and inside a cross-origin frame under
+ * the FKN tenant CSP, switches engines by anime hint or viewer override, and Unavailable without WebGPU.
  */
 import type { Frame, FrameLocator, Page } from '@playwright/test'
 
@@ -38,7 +38,7 @@ const instrument = () => {
   })
 }
 
-const watch = async (page: Page, scope: Page | FrameLocator, frame: Frame, file: string, name: string) => {
+const watch = async (page: Page, scope: Page | FrameLocator, frame: Frame, file: string, name: string, extraQuery = '') => {
   await scope.getByRole('button', { name: 'Create a torrent' }).click()
   const dialog = scope.getByRole('dialog')
   const chooser = page.waitForEvent('filechooser')
@@ -49,7 +49,9 @@ const watch = async (page: Page, scope: Page | FrameLocator, frame: Frame, file:
   await dialog.getByRole('button', { name: 'Close' }).click()
   const link = scope.getByRole('link', { name: `Watch ${name}` })
   await expect(link).toBeVisible({ timeout: 120_000 })
-  await frame.goto(new URL((await link.getAttribute('href'))!, frame.url()).href)
+  const url = new URL((await link.getAttribute('href'))!, frame.url())
+  if (extraQuery) url.search = extraQuery
+  await frame.goto(url.href)
 }
 
 const openSettings = async (scope: Page | FrameLocator) => {
@@ -57,7 +59,11 @@ const openSettings = async (scope: Page | FrameLocator) => {
   await scope.getByLabel('Settings', { exact: true }).click()
 }
 
-test('the build emits same-origin Cadence worker and decoder assets without colliding with the engine worker', () => {
+const isEnhancementAsset = (pathname: string) =>
+  /^\/cadence\/worker-/.test(pathname) ||
+  /^\/assets\/(?:cadence-video-|flyhigh_web_bg-|flyhighfg-|graph-)/.test(pathname)
+
+test('the build emits same-origin Cadence, FlyHigh, and license assets without colliding with the engine worker', () => {
   expect(existsSync('build/cadence')).toBe(true)
   const cadenceWorkers = readdirSync('build/cadence').filter((name) => /^worker-[\w-]+\.js$/.test(name))
   expect(cadenceWorkers).toHaveLength(1)
@@ -70,11 +76,34 @@ test('the build emits same-origin Cadence worker and decoder assets without coll
   expect(decoders).toHaveLength(1)
   expect(statSync(join('build/assets', decoders[0]!)).size).toBeGreaterThan(1_000_000)
 
+  const flyHighWasms = readdirSync('build/assets').filter((name) => /^flyhigh_web_bg-[\w-]+\.wasm$/.test(name))
+  expect(flyHighWasms).toHaveLength(1)
+  expect(statSync(join('build/assets', flyHighWasms[0]!)).size).toBeGreaterThan(500_000)
+
+  const flyHighBins = readdirSync('build/assets').filter((name) => /^flyhighfg-[\w-]+\.bin$/.test(name))
+  expect(flyHighBins).toHaveLength(1)
+  expect(statSync(join('build/assets', flyHighBins[0]!)).size).toBeGreaterThan(1_000_000)
+
+  const flyHighManifests = readdirSync('build/assets').filter((name) => /^flyhighfg-[\w-]+\.json$/.test(name))
+  expect(flyHighManifests).toHaveLength(1)
+
+  const flyHighGraphs = readdirSync('build/assets').filter((name) => /^graph-[\w-]+\.json$/.test(name))
+  expect(flyHighGraphs).toHaveLength(1)
+
+  for (const doc of ['LICENSE', 'NOTICE', 'WEIGHTS_LICENSE.md', 'README.md']) {
+    expect(existsSync(join('build/flyhigh', doc)), doc).toBe(true)
+    expect(statSync(join('build/flyhigh', doc)).size).toBeGreaterThan(100)
+  }
+
   const entries = readdirSync('build').filter((name) => /^index-[\w-]+\.js$/.test(name))
   expect(entries).toHaveLength(1)
   const bundle = readFileSync(join('build', entries[0]!), 'utf8')
   expect(bundle).toContain(`/cadence/${cadenceWorkers[0]}`)
   expect(bundle).toContain(`/assets/${decoders[0]}`)
+  expect(bundle).toContain(`/assets/${flyHighWasms[0]}`)
+  expect(bundle).toContain(`/assets/${flyHighBins[0]}`)
+  expect(bundle).toContain(`/assets/${flyHighManifests[0]}`)
+  expect(bundle).toContain(`/assets/${flyHighGraphs[0]}`)
 })
 
 const TOPOLOGIES = [
@@ -97,9 +126,7 @@ for (const { where, framed } of TOPOLOGIES) {
       page.on('pageerror', (err) => pageErrors.push(err.message))
       context.on('request', (req) => {
         const { origin, pathname } = new URL(req.url())
-        if (origin === ripple && (/^\/cadence\/worker-/.test(pathname) || /^\/assets\/cadence-video-/.test(pathname))) {
-          cadenceAssetRequests.push(pathname)
-        }
+        if (origin === ripple && isEnhancementAsset(pathname)) cadenceAssetRequests.push(pathname)
       })
       context.on('response', (res) => {
         const { origin, pathname } = new URL(res.url())
@@ -147,10 +174,9 @@ for (const { where, framed } of TOPOLOGIES) {
       const cadenceSwitch = scope.getByRole('switch', { name: 'Cadence' })
       await expect(cadenceSwitch).toHaveAttribute('aria-checked', 'false')
       await expect(scope.locator('canvas[data-video-layer]')).toHaveCount(0)
-      expect(cadenceAssetRequests, 'off by default fetches no Cadence worker or decoder').toEqual([])
+      expect(cadenceAssetRequests, 'off by default fetches no Cadence or FlyHigh asset').toEqual([])
 
-      const disabled = await cadenceSwitch.getAttribute('aria-disabled')
-      if (disabled === 'false') {
+      if (await cadenceSwitch.isEnabled()) {
         await cadenceSwitch.click()
         await expect(cadenceSwitch).toHaveAttribute('aria-checked', 'true')
         await expect(scope.locator('canvas[data-video-layer]')).toHaveCount(1)
@@ -178,12 +204,77 @@ for (const { where, framed } of TOPOLOGIES) {
   })
 }
 
+test('anime=0 starts on FlyHigh Engine and viewer Anime override switches to Cadence', async ({ browser, baseURL }) => {
+  test.setTimeout(240_000)
+  const file = makeSampleEpisode(test.info().outputPath())
+  const ripple = new URL(baseURL!).origin
+
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const page = await context.newPage()
+    const pageErrors: string[] = []
+    const requested: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+    context.on('request', (req) => {
+      const { origin, pathname } = new URL(req.url())
+      if (origin === ripple && isEnhancementAsset(pathname)) requested.push(pathname)
+    })
+    await page.addInitScript(instrument)
+    await page.goto('/')
+    await watch(page, page, page.mainFrame(), file, SAMPLE_NAME, '?anime=0')
+
+    await expect.poll(async () => page.evaluate(() => {
+      const v = document.querySelector('video')
+      return v ? v.readyState >= 2 && v.currentTime > 0.2 : false
+    }), { timeout: 60_000 }).toBe(true)
+
+    await openSettings(page)
+    const cadenceSwitch = page.getByRole('switch', { name: 'Cadence' })
+    expect(requested).toEqual([])
+
+    if (await cadenceSwitch.isEnabled()) {
+      await cadenceSwitch.click()
+      await expect(cadenceSwitch).toHaveAttribute('aria-checked', 'true')
+      await expect(page.locator('canvas[data-video-layer]')).toHaveCount(1)
+
+      await page.getByRole('button', { name: 'Cadence Settings' }).click()
+      const animeSwitch = page.getByRole('switch', { name: 'Anime' })
+      await expect(animeSwitch).toHaveAttribute('aria-checked', 'false')
+      await expect(page.locator('.layer-settings section.cadence')).toContainText('FlyHigh Engine')
+      await expect(page.locator('.layer-settings section.cadence')).toContainText('Automatic')
+
+      await expect.poll(() => requested.some((p) => /^\/assets\/flyhigh_web_bg-/.test(p)), { timeout: 15_000 }).toBe(true)
+      expect(requested.some((p) => /^\/cadence\/worker-/.test(p))).toBe(false)
+
+      await animeSwitch.click()
+      await expect(animeSwitch).toHaveAttribute('aria-checked', 'true')
+      await expect(page.locator('.layer-settings section.cadence')).toContainText('Cadence')
+      await expect(page.locator('.layer-settings section.cadence')).toContainText('Use automatic')
+      await expect.poll(() => requested.some((p) => /^\/cadence\/worker-/.test(p)), { timeout: 15_000 }).toBe(true)
+
+      await page.getByRole('button', { name: 'Use automatic' }).click()
+      await expect(animeSwitch).toHaveAttribute('aria-checked', 'false')
+      await expect(page.locator('.layer-settings section.cadence')).toContainText('FlyHigh Engine')
+      await expect(page.locator('.layer-settings section.cadence')).toContainText('Automatic')
+    } else {
+      await expect(cadenceSwitch).toContainText('Unavailable')
+      expect(requested).toEqual([])
+    }
+
+    const violations: string[] = await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)
+    expect(violations, 'no CSP violations expected').toEqual([])
+    expect(pageErrors).toEqual([])
+  } finally {
+    await context.close()
+  }
+})
+
 test('shows Cadence as Unavailable and stays off when WebGPU is absent', async ({ page, baseURL }) => {
   const ripple = new URL(baseURL!).origin
   const fetched: string[] = []
   page.on('request', (req) => {
     const { origin, pathname } = new URL(req.url())
-    if (origin === ripple && /^\/cadence\/worker-/.test(pathname)) fetched.push(pathname)
+    if (origin === ripple && isEnhancementAsset(pathname)) fetched.push(pathname)
   })
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
@@ -191,7 +282,7 @@ test('shows Cadence as Unavailable and stays off when WebGPU is absent', async (
   await page.goto(SAMPLE_MAGNET)
   await openSettings(page)
   const cadenceSwitch = page.getByRole('switch', { name: 'Cadence' })
-  await expect(cadenceSwitch).toHaveAttribute('aria-disabled', 'true')
+  await expect(cadenceSwitch).toBeDisabled()
   await expect(cadenceSwitch).toHaveAttribute('aria-checked', 'false')
   await expect(cadenceSwitch).toContainText('Unavailable')
 

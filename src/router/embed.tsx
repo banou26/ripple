@@ -40,7 +40,7 @@ import { usePlayingTitle } from './playing-title'
 import { OFF, savedLanguages, startLanguages, type TrackLanguages } from './track-languages'
 import { Route, getRoutePath, linkParams, linkPath } from './path'
 import { onSettingApplied, setSetting } from '../torrent/settings-sync'
-import { cadence } from '../cadence'
+import { useRippleCadence } from '../cadence'
 import { STATE_LABEL } from './torrent-format'
 
 const playerStyle = css`
@@ -474,6 +474,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
    */
   const magnet = useMemo(() => decodeMagnetParam(params), [params])
   const anime = useMemo(() => linkAnime(params), [params])
+  const videoLayer = useRippleCadence(anime)
   // parsed as /download parses it, so the two routes agree on what a link names. With no file
   // named, the hook plays the torrent's video file.
   const named = useMemo(() => {
@@ -895,7 +896,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     <div css={playerStyle} ref={box} dir="ltr" data-anime={anime === undefined ? undefined : anime ? '1' : '0'}>
       <MediaPlayer
         key={played}
-        videoLayer={cadence}
+        videoLayer={videoLayer}
         {...source}
         // Served to whoever frames this page, and only them, through @banou/media-player/remote: a
         // watch-together host's followers are made to match this player through it. A tab that opens

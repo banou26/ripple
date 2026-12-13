@@ -259,7 +259,7 @@ export default defineConfig((env) => ({
       output: {
         entryFileNames: 'index-[hash].js',
         assetFileNames: (info) =>
-          (info.originalFileNames ?? []).some((file) => /[\\/]@banou[\\/]cadence[\\/]/.test(file)) && (info.names ?? []).includes('worker.js')
+          (info.originalFileNames ?? []).some((file) => /[\\/]@banou[\\/]media-player[\\/]/.test(file)) && (info.names ?? []).includes('cadence-worker.js')
             ? 'cadence/worker-[hash][extname]'
             : 'assets/[name]-[hash][extname]',
       },
@@ -331,7 +331,7 @@ export default defineConfig((env) => ({
       // and its WebRTC half, the only importer of these two
       'libtorrent-wasm/webtorrent', 'libtorrent-wasm/webrtc',
       // opt-in Cadence video layer
-      '@banou/cadence',
+      '@banou/media-player/cadence',
       // And again with no build/ (CI, a fresh clone): the player's GET /build/libav-worker.js falls
       // back to index.html, vite pre-transforms its /src/index.tsx, and that reaches the only
       // `react-router` import. A tree with a build never shows it.
