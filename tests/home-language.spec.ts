@@ -435,14 +435,6 @@ const everySurface = async (page: Page, width: number, browserName = 'chromium')
   await expect(page.locator('.torrent')).toHaveCount(LIST.length)
   await read('library')
 
-  // a phone's header leaves FKN's mark to the footer's Powered by FKN
-  if (width > 700) {
-    await page.locator('.powered button').click()
-    await expect(page.locator('.powered [popover]')).toBeVisible()
-    await read('FKN mark')
-    await page.locator('.powered button').click()
-  }
-
   // an account brings two more readouts, the quota and the sync state
   await signIn(page, QUOTA_LEFT, SYNCED)
   await library(page, LIST, TORRENTS)
@@ -1029,10 +1021,6 @@ const downloadSurfaces = async (page: Page, width: number) => {
   await ready()
   await expect(card.locator('.file')).toHaveCount(3)
   await read('file list')
-  await page.locator('.powered button').click()
-  await expect(page.locator('.powered [popover]')).toBeVisible()
-  await read('FKN mark')
-  await page.locator('.powered button').click()
   await row('Fresh.Pack.S01E01').locator('input').uncheck()
   await read('two ticked')
   await row('Commentary').locator('input').uncheck()
@@ -1295,9 +1283,8 @@ test.describe('in each language', () => {
     await expect(page.locator('.storage-warning.offline')).toHaveText('Ein Download hatte ein Problem, neuer Versuch läuft')
     await expect(downloading.getByRole('button', { name: 'Some.Release.Name.S01.1080p pausieren' })).toBeVisible()
     await expect(seeding.locator('.pct')).toHaveText(/^100\s%$/u)
-    await expect(page.locator('.powered button')).toHaveAttribute('aria-label', 'Bereitgestellt von FKN')
-    await expect(page.locator('.powered [popover] a')).toHaveText('So funktioniert es')
-    await expect(page.locator('.powered [popover] a')).toHaveAttribute('href', 'https://docs.fkn.dev/user/')
+    await expect(page.locator('header .powered')).toHaveCount(0)
+    await expect(page.locator('footer a[href="https://fkn.app"]')).toHaveText('Bereitgestellt von FKN')
     const stalled = page.locator('.torrent', { hasText: 'Stalled' })
     await expect(stalled.locator('.meta > span').last()).toHaveText('eingereiht')
     await expect(page.locator('.torrent', { hasText: 'Metadaten werden geladen…' })).toBeVisible()
@@ -1599,7 +1586,7 @@ const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
     const { left, right, width } = element.getBoundingClientRect()
     return rtl ? { left: innerWidth - right, right: innerWidth - left, width } : { left, right, width }
   }
-  const brand = along(header.querySelector('.brand')!)
+  const brand = along(header.querySelector('.logo')!)
   const pill = along(header.querySelector('form .field')!)
   const input = header.querySelector<HTMLInputElement>('form input:not([type=file])')!
   const after = [...header.children].slice(2).map(along).filter(box => box.width > 0)
@@ -1886,6 +1873,30 @@ test.describe('the header', () => {
     }
   })
 
+  test('no FKN logo sits beside the Ripple logo on home or download, while the footer keeps Powered by FKN', async ({ page }) => {
+    await page.goto(origin)
+    await library(page, LIST, TORRENTS)
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(page.locator('header .powered')).toHaveCount(0)
+      await expect(page.locator('header a[href*="docs.fkn.dev"]')).toHaveCount(0)
+      await expect(page.locator('header button[aria-label="Powered by FKN"]')).toHaveCount(0)
+      await expect(page.locator('header .logo')).toBeVisible()
+      await expect(page.locator('footer a[href="https://fkn.app"]')).toHaveText('Powered by FKN')
+    }
+
+    await page.goto(downloadPage(PACK))
+    await library(page, PACK_LIST, PACK_TORRENTS)
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(page.locator('header .powered')).toHaveCount(0)
+      await expect(page.locator('header a[href*="docs.fkn.dev"]')).toHaveCount(0)
+      await expect(page.locator('header button[aria-label="Powered by FKN"]')).toHaveCount(0)
+      await expect(page.locator('header .wordmark')).toHaveText('Ripple')
+      await expect(page.locator('header .wordmark')).toHaveAttribute('href', '/')
+    }
+  })
+
   test('Open torrents with Ripple is on Settings alone, at every width', async ({ page }) => {
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
@@ -2048,7 +2059,7 @@ test.describe('right to left', () => {
         await page.setViewportSize({ width, height: 900 })
         await drawn(page)
         const at = `${width} px`
-        expect(before(await boxOf(page.locator('header .brand')), await boxOf(page.locator('header a.settings'))), `${at}: the logo starts the header`).toBe(true)
+        expect(before(await boxOf(page.locator('header .logo')), await boxOf(page.locator('header a.settings'))), `${at}: the logo starts the header`).toBe(true)
         const row = page.locator('.torrent', { hasText: 'Elsewhere' })
         expect(before(await boxOf(row.locator('> .row-check')), await boxOf(row.locator('.content'))), `${at}: a row's box starts it`).toBe(true)
         expect(before(await boxOf(page.locator('.list-toolbar .chip.show')), await boxOf(page.locator('.list-toolbar .views'))), `${at}: the filter starts the toolbar`).toBe(true)
@@ -3840,7 +3851,7 @@ test('the control: in English the same reading finds the page\'s own words', asy
   const { words } = await everySurface(page, 1280, browserName)
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   expect(englishIn([...new Set(words)], english()).length).toBeGreaterThan(100)
-  for (const text of ['Seeding', 'Stop', 'Stop A.Season.Pack', 'Completed', 'Start', 'Start Watched.Film']) expect(words).toContain(text)
+  for (const text of ['Seeding', 'Stop', 'Stop A.Season.Pack', 'Completed', 'Start', 'Start Watched.Film', 'Powered by FKN']) expect(words).toContain(text)
 })
 
 test('the control: in English the small parts\' own words are read too', async ({ page, browserName }) => {
@@ -3867,7 +3878,7 @@ test('the control: in English the download page\'s own words are read too, and f
     'Nothing to download', 'this torrent', 'Reading the torrent from the network', 'Loading torrent…', 'Copy magnet', 'Building…',
     'Save .torrent', 'Copy this torrent\'s magnet link', 'Save the .torrent file for this torrent', 'The metadata has not arrived yet',
     'Could not copy the magnet', 'Magnet copied', '4.5 GB · 3 files', 'Download 3 files as .zip', 'Watch Fresh.Pack.S01E01.1080p.mkv',
-    '3 files', 'Select all', 'Select none', 'Download Commentary.srt', 'Download', 'Powered by FKN', 'How it works', '2 of 3 files',
+    '3 files', 'Select all', 'Select none', 'Download Commentary.srt', 'Download', '2 of 3 files',
     'Download 2 files as .zip', '1 of 3 files', 'Nothing selected', 'Select at least one file', 'Downloading', '0%', '0 bytes of 4.5 GB',
     'Cancel', '82 peers', 'The download stopped. Start it again.', 'Downloading Commentary.srt', 'Saved Commentary.srt', 'Saved',
     'Saved 2 files', 'This file is too large to save here.', 'Out of storage space. Remove a download in Ripple to free room.',

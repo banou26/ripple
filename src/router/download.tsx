@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { css } from '@emotion/react'
-import { PoweredByFkn } from '@fkn/lib/react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 
@@ -96,20 +95,10 @@ const style = css`
     border-bottom: 1px solid ${BORDER};
   }
 
-  .brand {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-  }
-
-  /* FKN's mark is 1cap of its own font size, so it takes the wordmark's to stand as tall as its capitals */
-  .wordmark, .powered {
-    font-size: 1.2rem;
-  }
-
   /* Centred inside the card before, where it was a caption. In the bar it is the brand and the link,
      so it sits at the top text tier and brightens under the cursor like every other link here. */
   .wordmark {
+    font-size: 1.2rem;
     font-weight: 900;
     letter-spacing: 0.06em;
     color: ${TEXT};
@@ -1084,20 +1073,9 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
           * not a place ripple should put itself. Unframed it is an ordinary in-app navigation, so
           * the engine and anything it is running survive the trip.
           */}
-        <span className="brand">
-          <Link className="wordmark" to="/" target={framed ? '_blank' : undefined} rel={framed ? 'noreferrer' : undefined}>
-            {WORDMARK}
-          </Link>
-          {/* a page framing this one shows its own */}
-          {!framed && (
-            <PoweredByFkn
-              className="powered"
-              label={intl.formatMessage({ id: 'Powered by FKN', defaultMessage: 'Powered by FKN' })}
-              linkLabel={intl.formatMessage({ id: 'How it works', defaultMessage: 'How it works' })}
-              href="https://docs.fkn.dev/user/"
-            />
-          )}
-        </span>
+        <Link className="wordmark" to="/" target={framed ? '_blank' : undefined} rel={framed ? 'noreferrer' : undefined}>
+          {WORDMARK}
+        </Link>
         <VpnSwitch reachable={reachable} transport={transport} quota={quota}/>
       </header>
 

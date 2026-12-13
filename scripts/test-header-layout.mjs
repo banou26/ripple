@@ -59,34 +59,17 @@ const measure = () => {
   }
 }
 
-// FKN's mark beside the wordmark (HOR-1066): on its baseline, as tall as its capitals, and clear of what follows. When
-// the wordmark is hidden on narrow viewports (logo only), the mark is centred on the logo's height instead.
-const measureMark = () => {
-  const brand = document.querySelector('header .brand')
-  const svg = brand?.querySelector('.powered svg')
-  if (!svg) return null
-  const mark = svg.getBoundingClientRect()
-  const own = brand.getBoundingClientRect()
-  const next = brand.nextElementSibling?.getBoundingClientRect()
-  const around = {
-    overlaps: !!next && own.right > next.left && next.right > own.left && own.bottom > next.top && next.bottom > own.top,
-    docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  }
-  const word = brand.querySelector('.wordmark')
-  if (!word || getComputedStyle(word).display === 'none') {
-    const logo = brand.querySelector('.logo img')?.getBoundingClientRect()
-    return logo ? { offCentre: Math.round((mark.top + mark.bottom - logo.top - logo.bottom) * 5) / 10, ...around } : null
-  }
-  // an empty inline block sits on the baseline, so its bottom is the wordmark's baseline and its height the cap height
-  const probe = document.createElement('span')
-  probe.style.cssText = 'display: inline-block; width: 0; height: 1cap'
-  word.append(probe)
-  const line = probe.getBoundingClientRect()
-  probe.remove()
+// Confirm no FKN mark sits beside Ripple's brand in the header, the logo/wordmark is visible, clear of what follows,
+// and the document never scrolls sideways.
+const measureBrand = (selector) => {
+  const brand = document.querySelector(selector)
+  const rect = brand?.getBoundingClientRect()
+  const next = brand?.nextElementSibling?.getBoundingClientRect()
   return {
-    offBaseline: Math.round((mark.bottom - line.bottom) * 10) / 10,
-    offCap: Math.round((mark.height - line.height) * 10) / 10,
-    ...around,
+    marks: document.querySelectorAll('header .powered').length,
+    visible: !!rect && rect.width > 0 && rect.height > 0,
+    overlaps: !!rect && !!next && rect.right > next.left && next.right > rect.left && rect.bottom > next.top && next.bottom > rect.top,
+    docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   }
 }
 
@@ -244,37 +227,21 @@ try {
   console.log(`cleared      value=${JSON.stringify(cleared.value)} icons=${cleared.icons} focused=${cleared.focused}  ${badClear.length ? 'FAIL: ' + badClear.join('; ') : 'PASS'}`)
   if (badClear.length) code = 1
 
-  // a phone's library header leaves the mark to its footer
-  for (const [name, path, widths] of [['home', '/', [1440, 1024]], ['download', `/download?magnet=${Buffer.from(NO_PEERS).toString('base64')}`, [1440, 1024, 390]]]) {
+  for (const [name, path, selector, widths] of [['home', '/', 'header .logo', [1440, 1024, 390]], ['download', `/download?magnet=${Buffer.from(NO_PEERS).toString('base64')}`, 'header .wordmark', [1440, 1024, 390]]]) {
+    const label = String(name)
+    const target = String(selector)
     for (const width of widths) {
-      await page.setViewportSize({ width, height: 800 })
-      await page.goto(ORIGIN + path, { waitUntil: 'domcontentloaded' })
-      await page.waitForSelector('header .powered button', { timeout: 30_000 })
-      const m = await page.evaluate(measureMark)
+      await page.setViewportSize({ width: Number(width), height: 800 })
+      await page.goto(ORIGIN + String(path), { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector(target, { timeout: 30_000 })
+      const m = await page.evaluate(measureBrand, target)
       const bad = []
-      if (!m) bad.push('no mark, or neither a wordmark nor a logo beside it')
-      else {
-        if ('offCentre' in m) {
-          if (Math.abs(m.offCentre) > 1) bad.push(`the mark sits ${m.offCentre}px off the logo's middle`)
-        } else {
-          if (Math.abs(m.offBaseline) > 1) bad.push(`the mark sits ${m.offBaseline}px off the baseline`)
-          if (Math.abs(m.offCap) > 0.5) bad.push(`the mark is ${m.offCap}px off a capital's height`)
-        }
-        if (m.overlaps) bad.push('the brand and mark run into what follows them')
-        if (m.docOverflowX !== 0) bad.push(`document scrolls sideways by ${m.docOverflowX}px`)
-      }
-      await page.hover('header .powered button')
-      const card = page.getByRole('group', { name: 'Powered by FKN' })
-      const opened = await card.waitFor({ timeout: 2_000 }).then(() => true, () => false)
-      const href = opened ? await card.getByRole('link', { name: 'How it works' }).getAttribute('href') : null
-      const box = opened ? await card.boundingBox() : null
-      if (!opened) bad.push('the card did not open on hover')
-      else if (href !== 'https://docs.fkn.dev/user/') bad.push(`the card links to ${href}`)
-      else if (box.x < 0 || box.x + box.width > width) bad.push('the card runs out of the viewport')
-      if (width === 1440 || width === 390) await page.screenshot({ path: `${OUT}/mark-${String(name)}-${width}.png`, clip: { x: 0, y: 0, width: Math.min(width, 520), height: 200 } })
-      await page.mouse.move(width / 2, 600)
-      if (opened && !(await card.waitFor({ state: 'hidden', timeout: 2_000 }).then(() => true, () => false))) bad.push('the card stayed open after the pointer left')
-      console.log(`mark ${name.padEnd(8)} ${String(width).padStart(4)}px  ${JSON.stringify(m)}  ${bad.length ? 'FAIL: ' + bad.join('; ') : 'PASS'}`)
+      if (m.marks !== 0) bad.push(`found ${m.marks} FKN mark(s) beside the logo`)
+      if (!m.visible) bad.push(`brand selector ${target} is not visible`)
+      if (m.overlaps) bad.push('the brand runs into what follows it')
+      if (m.docOverflowX !== 0) bad.push(`document scrolls sideways by ${m.docOverflowX}px`)
+      if (width === 1440 || width === 390) await page.screenshot({ path: `${OUT}/brand-${label}-${width}.png`, clip: { x: 0, y: 0, width: Math.min(Number(width), 520), height: 200 } })
+      console.log(`brand ${label.padEnd(8)} ${String(width).padStart(4)}px  ${JSON.stringify(m)}  ${bad.length ? 'FAIL: ' + bad.join('; ') : 'PASS'}`)
       if (bad.length) code = 1
     }
   }

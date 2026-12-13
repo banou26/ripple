@@ -2,7 +2,6 @@ import type { Torrent, TorrentFile } from '../torrent/types'
 
 import { css } from '@emotion/react'
 import { connect } from '@fkn/lib'
-import { PoweredByFkn } from '@fkn/lib/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { defineMessages, useIntl, type IntlShape } from 'react-intl'
@@ -450,20 +449,8 @@ export const style = css`
     background: ${SURFACE_BG};
     border-bottom: 1px solid ${BORDER};
 
-    .brand {
-      flex: none;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    /* FKN's mark is 1cap of its own font size */
-    .powered {
-      font-size: 1.35rem;
-      line-height: 1;
-    }
-
     .logo {
+      flex: none;
       display: inline-flex;
       align-items: center;
       gap: 8px;
@@ -498,21 +485,9 @@ export const style = css`
     }
 
     @media (width >= ${WORDMARK_MIN}px) {
-      .brand {
-        align-items: baseline;
-        gap: 8px;
-      }
-
-      .powered {
-        font-size: 1.2rem;
-      }
-
       .logo {
-        align-items: baseline;
-
         img {
           height: 26px;
-          align-self: center;
         }
 
         .wordmark {
@@ -1926,10 +1901,6 @@ export const style = css`
       padding: 8px;
       padding-top: max(8px, var(--fkn-cover-height, 0px));
 
-      .powered {
-        display: none;
-      }
-
       .logo img {
         height: 24px;
       }
@@ -2057,7 +2028,7 @@ export const style = css`
             }
           }
 
-          > :not(.brand, form) {
+          > :not(.logo, form) {
             opacity: 0;
             pointer-events: none;
           }
@@ -4516,18 +4487,10 @@ const Home = () => {
       <header data-searching={searching || fieldMenuOpen || undefined} data-folded={folded || undefined}>
         {/* the way home from every other page, so it is one here too rather than a word that is a
             link on the download page and dead text on this one */}
-        <span className="brand">
-          <Link className="logo" to="/" aria-label={WORDMARK}>
-            <img src={LOGO} alt="" width={553} height={561}/>
-            <span className="wordmark">{WORDMARK}</span>
-          </Link>
-          <PoweredByFkn
-            className="powered"
-            label={intl.formatMessage({ id: 'Powered by FKN', defaultMessage: 'Powered by FKN' })}
-            linkLabel={intl.formatMessage({ id: 'How it works', defaultMessage: 'How it works' })}
-            href="https://docs.fkn.dev/user/"
-          />
-        </span>
+        <Link className="logo" to="/" aria-label={WORDMARK}>
+          <img src={LOGO} alt="" width={553} height={561}/>
+          <span className="wordmark">{WORDMARK}</span>
+        </Link>
         <form
           ref={formRef}
           onSubmit={(e) => {

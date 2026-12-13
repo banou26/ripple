@@ -11,7 +11,6 @@ const STUB_WORDS: Record<string, Record<string, string>> = {
   Disconnect: { ar: 'تسجيل الخروج', he: 'התנתקות' },
   'Disconnecting...': { ar: 'جارٍ تسجيل الخروج...', he: 'מתנתק...' },
   Disconnected: { ar: 'تم تسجيل الخروج', he: 'נותק' },
-  'How it works': { de: 'So funktioniert es', ja: '仕組み' },
   Legal: { 'es-419': 'Aviso legal', 'pt-BR': 'Aviso legal', tr: 'Yasal bilgiler', 'zh-Hans': '法律声明', 'zh-Hant': '法律聲明' },
   'Powered by FKN': { de: 'Bereitgestellt von FKN', 'es-419': 'Con tecnología de FKN', it: 'Con tecnologia FKN', 'zh-Hant': '由 FKN 提供技術支援' },
   Privacy: { ko: '개인정보 보호', 'zh-Hant': '隱私權' },
