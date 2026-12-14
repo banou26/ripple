@@ -12,12 +12,13 @@ import { rowDragAttrs, type DragPayload, type DropIndicator, type RowDragActions
 import type { Picked } from './bulk-selection'
 
 import { css } from '@emotion/react'
-import { ChevronRight, CircleDashed, Clock, Ellipsis, Folder } from 'lucide-react'
+import { ChevronRight, CircleDashed, Clock, Ellipsis, Folder, TriangleAlert } from 'lucide-react'
 import { defineMessage, useIntl } from 'react-intl'
 
 import { DEFAULT_ICON } from '../torrent/group-appearance'
 import { INCOMPLETE_HINT, NATURAL_DIR, SORT_LABEL, TEMPORARY_HINT, reclaimable } from '../torrent/list-view'
 import { noPeersLine } from '../torrent/no-peers'
+import { unavailableLine } from '../torrent/unavailable'
 import { GroupMiniIcon } from '../components/group-icon'
 import { badgeRules, stateHues } from './badge-style'
 import { pickable } from './bulk-selection'
@@ -27,7 +28,7 @@ import { hint, typedHint } from '../components/hint'
 import { RowCheck, pickedRowStyle, rowClicks } from '../components/bulk-actions'
 import {
   BORDER, BORDER_STRONG, CONTROL_BG, CONTROL_HOVER_BG, EMPHASIS, FOCUS_RING, GROUP_COUNT_BG, GROUP_TEXT, HOVER_WASH, STATE_DOWN, STATE_UP, SUNKEN_BG,
-  SURFACE_BG, TEXT, TEXT_FAINT, TEXT_MUTED,
+  SURFACE_BG, TEXT, TEXT_FAINT, TEXT_MUTED, WARN,
 } from '../theme'
 
 /**
@@ -260,6 +261,7 @@ const style = css`
     display: inline-flex;
     align-items: center;
     color: ${TEXT_MUTED};
+    &.unavailable { color: ${WARN}; }
   }
 
   .bar {
@@ -442,6 +444,14 @@ export const TorrentTable = ({
               <CircleDashed size={13} aria-hidden="true"/>
             </span>
           )}
+          {t.unavailable && (
+            <span
+              className="temp unavailable" role="img" aria-label={unavailableLine()}
+              {...hint(unavailableLine())}
+            >
+              <TriangleAlert size={13} aria-hidden="true"/>
+            </span>
+          )}
           <span className="title" dir="auto">{t.name}</span>
         </div>
       </td>
@@ -456,7 +466,7 @@ export const TorrentTable = ({
       <td className="c-status">
         {/* the cards have a line for it, and a row here has its state alone: with the VPN off nothing else tells
             a download nobody serves from one that has just begun */}
-        <span className={'badge ' + t.state} {...hint(t.noPeers && transport === 'direct' ? noPeersLine(transport) : null)}>
+        <span className={'badge ' + t.state} {...hint(t.unavailable ? unavailableLine() : t.noPeers && transport === 'direct' ? noPeersLine(transport) : null)}>
           {intl.formatMessage(STATE_LABEL[t.state])}
         </span>
       </td>

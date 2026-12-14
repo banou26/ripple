@@ -302,6 +302,7 @@
   "Peak down": "Μέγιστη λήψη",
   "Peers": "Peers",
   "Peers and trackers of every running torrent will see your IP address.": "Οι peers και οι trackers κάθε ενεργού torrent θα βλέπουν τη διεύθυνση IP σας.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Οι peers δεν διαθέτουν όλα τα κομμάτια. Αυτό το torrent δεν μπορεί να ολοκληρωθεί.",
   "Peers stopped sending data": "Οι peers σταμάτησαν να στέλνουν δεδομένα",
   "Persistent": "Μόνιμο",
   "Pick a file or a folder to share.": "Επιλέξτε ένα αρχείο ή έναν φάκελο για διαμοιρασμό.",

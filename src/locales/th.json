@@ -302,6 +302,7 @@
   "Peak down": "ดาวน์โหลดสูงสุด",
   "Peers": "เพียร์",
   "Peers and trackers of every running torrent will see your IP address.": "เพียร์และแทร็กเกอร์ของทุกทอร์เรนต์ที่กำลังทำงานจะเห็นที่อยู่ IP ของคุณ",
+  "Peers do not have all the pieces. This torrent cannot finish.": "เพียร์มีชิ้นส่วนไม่ครบ ทอร์เรนต์นี้ไม่สามารถดาวน์โหลดให้เสร็จได้",
   "Peers stopped sending data": "เพียร์หยุดส่งข้อมูล",
   "Persistent": "ถาวร",
   "Pick a file or a folder to share.": "เลือกไฟล์หรือโฟลเดอร์ที่จะแชร์",

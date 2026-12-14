@@ -302,6 +302,7 @@
   "Peak down": "שיא הורדה",
   "Peers": "עמיתים",
   "Peers and trackers of every running torrent will see your IP address.": "עמיתים ועוקבנים של כל טורנט פעיל יראו את כתובת ה-IP שלכם.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "לעמיתים אין את כל החתיכות. הטורנט הזה לא יוכל להסתיים.",
   "Peers stopped sending data": "העמיתים הפסיקו לשלוח נתונים",
   "Persistent": "קבוע",
   "Pick a file or a folder to share.": "בחרו קובץ או תיקייה לשיתוף.",

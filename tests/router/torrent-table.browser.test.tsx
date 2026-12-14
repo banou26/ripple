@@ -323,4 +323,19 @@ describe('the torrent table', () => {
     // THE CONTROL: one that has peers, or has not searched for long
     expect(await badge({ torrents: [t({ noPeers: false })], transport: 'direct' })).toEqual(['Downloading', null])
   })
+
+  it('marks rows whose peers lack pieces to finish in both the name cell and state badge', async () => {
+    const stuck = t({ unavailable: true })
+    const screen = await mount({ torrents: [stuck], transport: 'relay' }).screen
+    const mark = screen.container.querySelector('td.name .temp.unavailable')
+    expect(mark?.getAttribute('role')).toBe('img')
+    expect(mark?.getAttribute('aria-label')).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+    expect(mark?.getAttribute('data-tooltip-content')).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+    expect(screen.container.querySelector('td.c-status .badge')?.getAttribute('data-tooltip-content')).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+    await screen.unmount()
+
+    const normal = await mount({ torrents: [t({ unavailable: false })], transport: 'relay' }).screen
+    expect(normal.container.querySelector('td.name .temp.unavailable')).toBeNull()
+    expect(normal.container.querySelector('td.c-status .badge')?.getAttribute('data-tooltip-content')).toBeNull()
+  })
 })

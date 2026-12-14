@@ -881,4 +881,25 @@ describe('a library row', () => {
     })
   })
 
+  describe('a download whose peers lack pieces to finish', () => {
+    it('warns in the meta line that the torrent cannot finish', async () => {
+      thumbnail.current = null
+      const { screen } = await inPage(torrent({ unavailable: true }), {}, { transport: 'relay' })
+      const warning = screen.container.querySelector('.meta .unavailable')
+      expect(warning?.textContent).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+      expect(warning?.getAttribute('role')).toBe('status')
+    })
+
+    it('hides the warning when retry owns the slot or pieces are available', async () => {
+      thumbnail.current = null
+      const retry = { reason: 'stalled' as const, attempt: 1, retryInSeconds: 30 }
+      const { screen: retrying } = await inPage(torrent({ unavailable: true, retry }), {}, { transport: 'relay' })
+      expect(retrying.container.querySelector('.meta .unavailable')).toBeNull()
+      await retrying.unmount()
+
+      const { screen: ok } = await inPage(torrent({ unavailable: false }), {}, { transport: 'relay' })
+      expect(ok.container.querySelector('.meta .unavailable')).toBeNull()
+    })
+  })
+
 })

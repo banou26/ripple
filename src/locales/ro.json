@@ -302,6 +302,7 @@
   "Peak down": "Vârf de descărcare",
   "Peers": "Parteneri",
   "Peers and trackers of every running torrent will see your IP address.": "Partenerii și urmăritoarele fiecărui torrent activ vă vor vedea adresa IP.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Partenerii nu au toate bucățile. Acest torrent nu se poate finaliza.",
   "Peers stopped sending data": "Partenerii nu mai trimit date",
   "Persistent": "Persistentă",
   "Pick a file or a folder to share.": "Alegeți un fișier sau un dosar de partajat.",

@@ -19,6 +19,7 @@ import { magnetInfoHash } from '../torrent/magnet'
 import { snapshotState } from '../torrent/use-torrents'
 import { usePlayerTorrent } from '../torrent/use-player-torrent'
 import { noPeersFound, noPeersLine } from '../torrent/no-peers'
+import { unavailableFound, unavailableLine } from '../torrent/unavailable'
 import { usePrepare } from '../torrent/use-prepare'
 import { useEngineTransport, useReachability } from '../torrent/use-reachability'
 import { useQuota } from '../torrent/use-quota'
@@ -166,6 +167,8 @@ const overlayStyle = css`
   .loading-information {
     min-width: 0;
     white-space: normal;
+
+    &.unavailable { color: ${WARN}; }
   }
 
   /* the anchor is the Tab stop, as it holds no control, and a tap opens its chip on a phone */
@@ -592,7 +595,9 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
 
   const hasMetadata = Boolean(snapshot?.files)
   const downloaded = useMemo(() => downloadedFileBytes(snapshot, fileIndex), [snapshot, fileIndex])
-
+  const fileHeld = Boolean(fileSize && fileSize > 0 && downloaded >= fileSize)
+  const tooBig = storageFull && isFramed()
+  const showUnavailable = !unreadable && !engineError && !tooBig && !storageFull && !noPeersFound(snapshot) && !fileHeld && unavailableFound(snapshot)
   // This page's own URL, opened as a tab of its own: first party, so it gets Ripple's storage rather
   // than the separate 10 GiB Firefox gives a frame inside another site's page.
   const watchHref = useMemo(() => {
@@ -609,7 +614,6 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   // explanation anywhere. Ripple reclaims what it can on its own first, so seeing this at all means
   // the space is held by torrents the user added themselves, or, in a frame, whose storage holds
   // nothing else, that the file is too big for it.
-  const tooBig = storageFull && isFramed()
   const status = (unreadable ? intl.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) : null)
     ?? engineError
     ?? (tooBig
@@ -623,6 +627,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
       : null)
     // in place of the loading line: a magnet nobody serves would otherwise read as loading for good
     ?? (noPeersFound(snapshot) ? noPeersLine(transport) : null)
+    ?? (showUnavailable ? unavailableLine() : null)
     ?? (hasMetadata ? null : intl.formatMessage({ id: 'Loading metadata…', defaultMessage: 'Loading metadata…' }))
     ?? (snapshot?.windowed && isFramed()
       ? (
@@ -791,7 +796,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
       <div className="torrent-report">
         {/* once the engine errors nothing will ever arrive, so say that instead of spinning forever */}
         {status
-          ? <div className="loading-information">{status}</div>
+          ? <div className={showUnavailable ? 'loading-information unavailable' : 'loading-information'} role={showUnavailable ? 'status' : undefined}>{status}</div>
           : (
             <div className="downloaded">
               {intl.formatMessage({ id: 'Downloaded {size}', defaultMessage: 'Downloaded {size}' }, { size: getHumanReadableByteString(downloaded) })}

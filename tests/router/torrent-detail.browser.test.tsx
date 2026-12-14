@@ -321,6 +321,16 @@ describe('the docked torrent details', () => {
     const facts = [...screen.container.querySelectorAll('.fact')]
     const availability = facts.find((f) => f.querySelector('label')?.textContent === 'Availability')!
     expect(availability.querySelector('span')?.textContent).toBe('2.40')
+    expect(availability.querySelector('.unavailable-note')).toBeNull()
+  })
+
+  it('warns under availability when connected peers lack pieces needed to finish', async () => {
+    const screen = await mount(torrent({ stats: { ...torrent().stats!, availability: 0.45 }, unavailable: true }))
+    const facts = [...screen.container.querySelectorAll('.fact')]
+    const availability = facts.find((f) => f.querySelector('label')?.textContent === 'Availability')!
+    const note = availability.querySelector('.unavailable-note')
+    expect(note?.textContent).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+    expect(note?.getAttribute('role')).toBe('status')
   })
 
   /** All-time, not this session: a ratio from session figures is wrong for anything ever restarted. */

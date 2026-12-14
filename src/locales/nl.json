@@ -302,6 +302,7 @@
   "Peak down": "Piek download",
   "Peers": "Peers",
   "Peers and trackers of every running torrent will see your IP address.": "Peers en trackers van elke actieve torrent zien je IP-adres.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Peers hebben niet alle deeltjes. Deze torrent kan niet worden voltooid.",
   "Peers stopped sending data": "Peers sturen geen gegevens meer",
   "Persistent": "Blijvend",
   "Pick a file or a folder to share.": "Kies een bestand of map om te delen.",

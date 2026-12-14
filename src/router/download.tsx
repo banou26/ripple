@@ -21,6 +21,7 @@ import {
   TEXT_FAINT,
   TEXT_MUTED,
   TEXT_ON_LIGHT,
+  WARN,
 } from '../theme'
 import { ArrowDown, Check, Download, File as FileIcon, Link2, Play, User } from 'lucide-react'
 
@@ -37,6 +38,7 @@ import {
 } from '../torrent/save-file'
 import { useDownloadTorrent } from '../torrent/use-download-torrent'
 import { noPeersFound, noPeersLine } from '../torrent/no-peers'
+import { unavailableFound, unavailableLine } from '../torrent/unavailable'
 import { useEngineTransport, useReachability } from '../torrent/use-reachability'
 import { useQuota } from '../torrent/use-quota'
 import { vpnOffAvailable } from '../torrent/vpn-setting'
@@ -385,6 +387,14 @@ const style = css`
     overflow-wrap: anywhere;
   }
 
+  .warning {
+    color: ${WARN};
+    font-size: 0.85rem;
+    line-height: 1.6;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
   .done {
     color: ${OK};
     font-size: 0.85rem;
@@ -573,7 +583,8 @@ type Props = {
 }
 
 /** True only when the snapshot proves every piece of every chosen file is already on disk. */
-const allChosenHeld = (snap: TorrentSnapshot | null, chosen: SaveEntry[]): boolean => {
+const allChosenHeld = (snap: TorrentSnapshot | null, chosen: readonly { index: number }[]): boolean => {
+  if (!chosen.length) return false
   const bf = snap?.bitfield
   const files = snap?.files?.files
   if (!bf || !files) return false
@@ -1089,6 +1100,9 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
                 defaultMessage: '{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}',
               }, { count: entries.length })
 
+  const activeTarget = job ? job.indices.map((index) => ({ index })) : entries
+  const unavailable = !status && !failure && finished === null && activeTarget.length > 0 && !allChosenHeld(snapshot, activeTarget) && unavailableFound(snapshot)
+
   return (
     <div css={style}>
       <header>
@@ -1200,7 +1214,8 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
 
           {status && <div className="failure">{status}</div>}
           {failure && <div className="failure">{failure}</div>}
-          {!status && noPeersFound(snapshot) && <div className="note" role="status">{noPeersLine(transport)}</div>}
+          {unavailable && <div className="warning" role="status">{unavailableLine()}</div>}
+          {!status && !unavailable && noPeersFound(snapshot) && <div className="note" role="status">{noPeersLine(transport)}</div>}
           {finished !== null && (
             <div className="done">
               {typeof finished === 'string'

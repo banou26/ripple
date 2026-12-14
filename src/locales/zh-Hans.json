@@ -302,6 +302,7 @@
   "Peak down": "下载峰值",
   "Peers": "用户",
   "Peers and trackers of every running torrent will see your IP address.": "每个正在运行的 torrent 的用户和 Tracker 都会看到你的 IP 地址。",
+  "Peers do not have all the pieces. This torrent cannot finish.": "用户没有全部区块。此 torrent 无法完成。",
   "Peers stopped sending data": "用户已停止发送数据",
   "Persistent": "持久",
   "Pick a file or a folder to share.": "选择要分享的文件或文件夹。",

@@ -6,7 +6,7 @@ import { css } from '@emotion/react'
 
 import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG, CONTROL_ACTIVE_BG, CONTROL_BG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG,
-  EMPHASIS, FOCUS_RING, OK, SUNKEN_BG, TEXT, TEXT_MUTED,
+  EMPHASIS, FOCUS_RING, OK, SUNKEN_BG, TEXT, TEXT_MUTED, WARN,
 } from '../theme'
 import { Children, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { defineMessages, useIntl, type IntlShape } from 'react-intl'
@@ -32,6 +32,7 @@ import { reclaimable } from '../torrent/list-view'
 import { ownPieces } from '../torrent/piece-plan'
 import { hexInfoHash } from '../torrent/magnet'
 import { hint, typedHint } from '../components/hint'
+import { unavailableLine } from '../torrent/unavailable'
 import { DetailButtons, FileButtons } from '../plugins/plugin-buttons'
 
 /**
@@ -193,7 +194,9 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
           {/* Below 1 means no combination of the peers we can see holds a whole copy. Negative is
               libtorrent's "not known yet", which happens before metadata or before any peer has
               sent a bitfield, and printing it as -1.00 reads as a real measurement of nothing. */}
-          <Fact label={intl.formatMessage({ id: 'Availability', defaultMessage: 'Availability' })} value={s && s.availability >= 0 ? twoPlaces(s.availability) : UNKNOWN}/>
+          <Fact label={intl.formatMessage({ id: 'Availability', defaultMessage: 'Availability' })} value={s && s.availability >= 0 ? twoPlaces(s.availability) : UNKNOWN}>
+            {t.unavailable && <div className="unavailable-note" role="status">{unavailableLine()}</div>}
+          </Fact>
           <Fact
             label={intl.formatMessage({ id: 'Inbound peers', defaultMessage: 'Inbound peers' })}
             value={s ? (s.hadIncoming ? intl.formatMessage({ id: 'Yes', defaultMessage: 'Yes' }) : intl.formatMessage({ id: 'None yet', defaultMessage: 'None yet' })) : UNKNOWN}
@@ -719,6 +722,14 @@ export const dockStyle = css`
       height: 4px;
       border-radius: 2px;
       background: ${SUNKEN_BG};
+    }
+
+    .unavailable-note {
+      grid-column: 1 / -1;
+      color: ${WARN};
+      font-size: 0.75rem;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
     }
   }
 

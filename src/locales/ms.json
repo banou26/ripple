@@ -302,6 +302,7 @@
   "Peak down": "Puncak muat turun",
   "Peers": "Rakan",
   "Peers and trackers of every running torrent will see your IP address.": "Rakan dan penjejak bagi setiap torrent yang berjalan akan melihat alamat IP anda.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Rakan tidak mempunyai semua cebisan. Torrent ini tidak dapat diselesaikan.",
   "Peers stopped sending data": "Rakan berhenti menghantar data",
   "Persistent": "Kekal",
   "Pick a file or a folder to share.": "Pilih fail atau folder untuk dikongsi.",

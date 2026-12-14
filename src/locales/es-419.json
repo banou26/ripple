@@ -302,6 +302,7 @@
   "Peak down": "Pico de bajada",
   "Peers": "Pares",
   "Peers and trackers of every running torrent will see your IP address.": "Los pares y trackers de cada torrent en ejecución verán tu dirección IP.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Los pares no tienen todas las piezas. Este torrent no puede finalizar.",
   "Peers stopped sending data": "Los pares dejaron de enviar datos",
   "Persistent": "Persistente",
   "Pick a file or a folder to share.": "Elige un archivo o una carpeta para compartir.",

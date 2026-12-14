@@ -302,6 +302,7 @@
   "Peak down": "Пик загрузки",
   "Peers": "Пиры",
   "Peers and trackers of every running torrent will see your IP address.": "Пиры и трекеры каждого запущенного торрента увидят ваш IP-адрес.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "У пиров нет всех частей. Этот торрент не сможет завершиться.",
   "Peers stopped sending data": "Пиры перестали отправлять данные",
   "Persistent": "Постоянное",
   "Pick a file or a folder to share.": "Выберите файл или папку, которыми хотите поделиться.",

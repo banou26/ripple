@@ -302,6 +302,7 @@
   "Peak down": "सबसे तेज़ डाउनलोड",
   "Peers": "पीयर",
   "Peers and trackers of every running torrent will see your IP address.": "हर चल रहे टॉरेंट के पीयर और ट्रैकर आपका IP पता देखेंगे।",
+  "Peers do not have all the pieces. This torrent cannot finish.": "पीयर के पास सभी पीस नहीं हैं। यह टॉरेंट पूरा नहीं हो सकता।",
   "Peers stopped sending data": "पीयर ने डेटा भेजना बंद कर दिया",
   "Persistent": "स्थायी",
   "Pick a file or a folder to share.": "शेयर करने के लिए कोई फ़ाइल या फ़ोल्डर चुनें।",

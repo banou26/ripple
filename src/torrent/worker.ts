@@ -17,6 +17,7 @@ import { READ_SIZE, deadlineStepMsFor, shouldReanchor, windowBytes, windowPieces
 import { createResilientStorage, createSyncAccessHandle } from './opfs-storage'
 import { createChunkedStorage } from './chunked-storage'
 import { ACTIVE_STATES, CHECKING_STATES, pauseLanded, createRecoveryTracker } from './recovery'
+import { hasMissingWantedPiece } from './unavailable'
 import { NO_INBOUND, countInbound } from './inbound'
 import type { Totals, Uptime } from './uptime'
 
@@ -84,6 +85,11 @@ export type TorrentSnapshot = {
    * while it has a peer, and while it is not looking for one. The engine keeps looking either way.
    */
   noPeersSince?: number
+  /**
+   * Since when this torrent has been downloading with connected peers that collectively lack at least
+   * one wanted piece, as `Date.now()` of the engine. Absent once a seeder or missing pieces arrive.
+   */
+  unavailableSince?: number
 }
 
 /**
@@ -256,6 +262,7 @@ const wantPause = (h: number) => { wantStarted.delete(h); wantPaused.add(h) }
 const wantStart = (h: number) => { wantPaused.delete(h); wantStarted.add(h) }
 const resumeRetry = new Map<number, { tries: number, at: number }>()
 const noPeersSince = new Map<number, number>()
+const unavailableSince = new Map<number, number>()
 // with no relay, a torrent that finds no WebRTC peer is ordinary, and kicking it only tells its trackers stopped
 const recovery = createRecoveryTracker(transport === 'relay')
 
@@ -283,6 +290,7 @@ const snapshot = (): TorrentSnapshot[] =>
       ephemeral: ephemeralHandles.has(h),
       // left out while it has nothing to say: this rides every beat, for every torrent
       ...(noPeersSince.has(h) ? { noPeersSince: noPeersSince.get(h) } : {}),
+      ...(unavailableSince.has(h) ? { unavailableSince: unavailableSince.get(h) } : {}),
       swarmDownloads: Math.max(-1, ...(session?.lastTrackers(h).map((t) => t.downloaded) ?? [])),
       // the ACCUMULATED totals, not the engine's session-only counters; see uptime.ts
       uptime: uptimeOf(h),
@@ -518,7 +526,7 @@ const untrack = (h: number) => {
   prepareCap.delete(h)
   windows.delete(h); roomByHandle.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
   deleting.delete(h); deletesRunning.delete(h); deletesAgain.delete(h)
-  exporting.delete(h); noPeersSince.delete(h); folderUnchecked.delete(h)
+  exporting.delete(h); noPeersSince.delete(h); unavailableSince.delete(h); folderUnchecked.delete(h)
   resumingCommands.delete(h)
 }
 
@@ -2605,6 +2613,27 @@ const init = async () => {
       recovery.observe(h, st && observed(st), isStoppedOnPurpose(h), now)
       if (!st || st.paused || !ACTIVE_STATES.has(st.state) || st.numPeers > 0) noPeersSince.delete(h)
       else if (!noPeersSince.has(h)) noPeersSince.set(h, now)
+      if (!st || st.paused || st.state !== 3 || !st.hasMetadata || st.numPeers <= 0 || (st.numSeeds ?? 0) > 0
+        || typeof st.availability !== 'number' || st.availability < 0 || st.availability >= 1) {
+        unavailableSince.delete(h)
+      } else {
+        const active = activeViewers(h)
+        const wanted = ephemeralHandles.has(h) && active.length > 0
+          ? [...new Set(active.map((v) => v.fileIndex))]
+          : planByHandle.get(h)?.wanted
+        const missing = hasMissingWantedPiece({
+          status: st,
+          files: session.files(h),
+          bitfield: session.bitfield(h),
+          pieceAvailability: session.pieceAvailability?.(h) ?? null,
+          wanted,
+        })
+        if (missing) {
+          if (!unavailableSince.has(h)) unavailableSince.set(h, now)
+        } else {
+          unavailableSince.delete(h)
+        }
+      }
     }
     for (const { handle, reason } of recovery.due(now)) {
       if (reason === 'stalled') session.pauseTorrent(handle)

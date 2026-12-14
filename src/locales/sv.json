@@ -302,6 +302,7 @@
   "Peak down": "Topphämtning",
   "Peers": "Jämlikar",
   "Peers and trackers of every running torrent will see your IP address.": "Jämlikar och spårare för varje aktiv torrent kommer att se din IP-adress.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Jämlikarna har inte alla delar. Denna torrent kan inte slutföras.",
   "Peers stopped sending data": "Jämlikarna slutade skicka data",
   "Persistent": "Beständig",
   "Pick a file or a folder to share.": "Välj en fil eller en mapp att dela.",

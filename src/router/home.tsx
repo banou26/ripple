@@ -78,6 +78,7 @@ import { TorrentDetailDock } from './torrent-detail'
 import { VpnSwitch } from '../components/vpn-switch'
 import { vpnOffAvailable } from '../torrent/vpn-setting'
 import { noPeersLine } from '../torrent/no-peers'
+import { unavailableLine } from '../torrent/unavailable'
 import { AccountWidget } from '../components/account-widget'
 import { ContextMenu } from '../components/menu'
 import type { MenuPosition } from '../components/menu'
@@ -1266,6 +1267,11 @@ export const style = css`
        it does not read as one more of them */
     .retry {
       color: ${TEXT};
+      overflow-wrap: anywhere;
+    }
+
+    .unavailable {
+      color: ${WARN};
       overflow-wrap: anywhere;
     }
 
@@ -2564,7 +2570,9 @@ export const TorrentRow = memo(({
                   that line says so, where two lines in turn would say one thing twice */}
               {t.retry
                 ? <span className="retry">{retryLine(t, t.retry)}</span>
-                : t.noPeers && transport === 'direct' && <span className="retry">{noPeersLine(transport)}</span>}
+                : t.unavailable
+                  ? <span className="unavailable" role="status">{unavailableLine()}</span>
+                  : t.noPeers && transport === 'direct' && <span className="retry">{noPeersLine(transport)}</span>}
             </div>
             {/* only while there is something to watch: at 100% it is a solid bar saying what the
                 percentage beside the name already says, across the whole width of the card */}

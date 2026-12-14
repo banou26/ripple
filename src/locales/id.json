@@ -302,6 +302,7 @@
   "Peak down": "Puncak unduh",
   "Peers": "Rekanan",
   "Peers and trackers of every running torrent will see your IP address.": "Rekanan dan pelacak setiap torrent yang berjalan akan melihat alamat IP Anda.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Rekanan tidak memiliki semua bagian. Torrent ini tidak dapat selesai.",
   "Peers stopped sending data": "Rekanan berhenti mengirim data",
   "Persistent": "Tetap",
   "Pick a file or a folder to share.": "Pilih file atau folder untuk dibagikan.",

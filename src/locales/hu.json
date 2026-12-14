@@ -302,6 +302,7 @@
   "Peak down": "Letöltési csúcs",
   "Peers": "Peerek",
   "Peers and trackers of every running torrent will see your IP address.": "Minden futó torrent peerjei és trackerei látni fogják az IP-címedet.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "A peerek nem rendelkeznek az összes szelettel. Ez a torrent nem tud befejeződni.",
   "Peers stopped sending data": "A peerek nem küldenek több adatot",
   "Persistent": "Tartós",
   "Pick a file or a folder to share.": "Válassz egy fájlt vagy mappát a megosztáshoz.",

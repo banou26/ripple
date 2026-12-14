@@ -193,3 +193,13 @@ describe('a download that has found nobody', () => {
     expect(snapshotToTorrent(snap({ state: 5 }), NOW).noPeers).toBe(false)
   })
 })
+
+describe('a download whose peers lack pieces to finish', () => {
+  const NOW = 1_800_000_000_000
+
+  it('sets unavailable once the grace period elapses, and not before', () => {
+    expect(snapshotToTorrent(snap({ state: 3 }, { unavailableSince: NOW - 59_000 }), NOW).unavailable).toBe(false)
+    expect(snapshotToTorrent(snap({ state: 3 }, { unavailableSince: NOW - 60_000 }), NOW).unavailable).toBe(true)
+    expect(snapshotToTorrent(snap({ state: 3 }), NOW).unavailable).toBe(false)
+  })
+})

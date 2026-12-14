@@ -426,6 +426,34 @@ describe('the download route', () => {
     expect(screen.container.querySelector('[role="status"]')).toBeNull()
   })
 
+  it('warns on /download when peers lack pieces to finish once the grace window elapses, and clears when held', async () => {
+    const pieceLength = 1 << 20
+    const unavailableSnap = (since: number) => torrent({
+      snapshot: { ...torrent().snapshot!, unavailableSince: Date.now() - since },
+    })
+    state.current = unavailableSnap(59_000)
+    const screen = await mount('&files=0')
+    expect(screen.container.querySelector('.warning[role="status"]')).toBeNull()
+
+    state.current = unavailableSnap(61_000)
+    await screen.rerender(await downloadPage('&files=0'))
+    const warn = screen.container.querySelector('.warning[role="status"]')
+    expect(warn?.textContent).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+
+    // Hide the warning once every piece covering the selected file is locally held.
+    const numPieces = 4300
+    const full = new Uint8Array(Math.ceil(numPieces / 8)).fill(0xff)
+    state.current = torrent({
+      snapshot: {
+        ...torrent().snapshot!,
+        bitfield: { pieces: full, numPieces, pieceLength, length: 4_500_002_048 },
+        unavailableSince: Date.now() - 61_000,
+      },
+    })
+    await screen.rerender(await downloadPage('&files=0'))
+    expect(screen.container.querySelector('.warning[role="status"]')).toBeNull()
+  })
+
   /**
    * Arriving must cost nothing, which is the whole reason the page has a button.
    *

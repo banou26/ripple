@@ -302,6 +302,7 @@
   "Peak down": "Tải xuống cao nhất",
   "Peers": "Máy ngang hàng",
   "Peers and trackers of every running torrent will see your IP address.": "Máy ngang hàng và máy theo dõi của mọi torrent đang chạy sẽ thấy địa chỉ IP của bạn.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Các máy ngang hàng không có đủ tất cả các mảnh. Torrent này không thể hoàn tất.",
   "Peers stopped sending data": "Máy ngang hàng đã ngừng gửi dữ liệu",
   "Persistent": "Lâu dài",
   "Pick a file or a folder to share.": "Chọn một tệp hoặc thư mục để chia sẻ.",

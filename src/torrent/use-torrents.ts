@@ -13,6 +13,7 @@ import { DEMO_MAGNET, DEMO_SAVE_PATH, DEMO_SEEDED_KEY } from './constants'
 import { NO_INBOUND } from './inbound'
 import { magnetInfoHash, magnetParam } from './magnet'
 import { noPeersFound } from './no-peers'
+import { unavailableFound } from './unavailable'
 import { CHECKING_STATES, pauseLanded } from './recovery'
 import { heldBytes } from './downloaded-ranges'
 import { cloudRestoreSettled } from './use-cloud-backup'
@@ -211,6 +212,7 @@ export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = 
     // a person sees, saves or archives includes them; see `contentFiles`
     files: s.files?.files.map((f, index) => ({ name: f.path, size: f.size, offset: f.offset, index, pad: f.pad })),
     noPeers: noPeersFound(s, now),
+    unavailable: unavailableFound(s, now),
     retry: s.recovery && !s.userPaused
       ? {
         reason: s.recovery.reason,

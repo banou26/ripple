@@ -302,6 +302,7 @@
   "Peak down": "Špička stahování",
   "Peers": "Peery",
   "Peers and trackers of every running torrent will see your IP address.": "Peery a trackery všech spuštěných torrentů uvidí vaši IP adresu.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Peeři nemají všechny části. Tento torrent se nemůže dokončit.",
   "Peers stopped sending data": "Peery přestaly posílat data",
   "Persistent": "Trvalé",
   "Pick a file or a folder to share.": "Vyberte soubor nebo složku ke sdílení.",

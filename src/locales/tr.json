@@ -302,6 +302,7 @@
   "Peak down": "İndirme zirvesi",
   "Peers": "Kişiler",
   "Peers and trackers of every running torrent will see your IP address.": "Çalışan her torrentin kişileri ve izleyicileri IP adresinizi görecek.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "Kişilerde tüm parçalar yok. Bu torrent tamamlanamaz.",
   "Peers stopped sending data": "Kişiler veri göndermeyi durdurdu",
   "Persistent": "Kalıcı",
   "Pick a file or a folder to share.": "Paylaşmak için bir dosya veya klasör seçin.",

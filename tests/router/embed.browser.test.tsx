@@ -1295,6 +1295,42 @@ describe('a download nobody serves, on /watch', () => {
     await expect.element(screen.getByText('The download engine stopped. Reload the page to try again.')).toBeInTheDocument()
     expect(screen.container.textContent).not.toContain('No peers found')
   })
+
+  it('warns on /watch when peers lack pieces to finish once elapsed, unless the watched file is already held', async () => {
+    const pieceLength = 1 << 20
+    const unavailableSnap = (since: number) => {
+      const { snapshot } = torrent()
+      return torrent({
+        snapshot: {
+          ...snapshot!,
+          status: { ...snapshot!.status!, numPeers: 4, numSeeds: 0 },
+          unavailableSince: Date.now() - since,
+        },
+      })
+    }
+    state.current = unavailableSnap(59_000)
+    const screen = await mount(DESKTOP, WITH_LINKS)
+    expect(screen.container.querySelector('.loading-information.unavailable')).toBeNull()
+
+    state.current = unavailableSnap(61_000)
+    await screen.rerender(await watching(WITH_LINKS))
+    const info = screen.container.querySelector('.loading-information.unavailable')
+    expect(info?.textContent).toBe('Peers do not have all the pieces. This torrent cannot finish.')
+    expect(info?.getAttribute('role')).toBe('status')
+
+    const numPieces = 1400
+    const full = new Uint8Array(Math.ceil(numPieces / 8)).fill(0xff)
+    const { snapshot } = torrent()
+    state.current = torrent({
+      snapshot: {
+        ...snapshot!,
+        bitfield: { pieces: full, numPieces, pieceLength, length: FILE.size },
+        unavailableSince: Date.now() - 61_000,
+      },
+    })
+    await screen.rerender(await watching(WITH_LINKS))
+    expect(screen.container.querySelector('.loading-information.unavailable')).toBeNull()
+  })
 })
 
 const findSwitch = (root: ParentNode, label: string) =>

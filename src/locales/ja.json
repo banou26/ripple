@@ -302,6 +302,7 @@
   "Peak down": "ダウンロードのピーク",
   "Peers": "ピア",
   "Peers and trackers of every running torrent will see your IP address.": "実行中のすべての Torrent のピアとトラッカーに、お使いの IP アドレスが見えるようになります。",
+  "Peers do not have all the pieces. This torrent cannot finish.": "ピアがすべてのピースを持っていません。この Torrent は完了できません。",
   "Peers stopped sending data": "ピアからのデータ送信が止まりました",
   "Persistent": "永続",
   "Pick a file or a folder to share.": "共有するファイルかフォルダを選択してください。",

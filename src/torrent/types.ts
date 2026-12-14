@@ -175,6 +175,8 @@ export type Torrent = {
   files?: TorrentFile[]
   /** True once a download has gone long enough with nobody connected for its row to say so. See `no-peers.ts`. */
   noPeers?: boolean
+  /** True once connected peers have gone long enough without holding every needed piece. See `unavailable.ts`. */
+  unavailable?: boolean
   retry?: {
     reason: 'stopped' | 'stalled'
     attempt: number

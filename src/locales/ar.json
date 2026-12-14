@@ -302,6 +302,7 @@
   "Peak down": "ذروة التنزيل",
   "Peers": "القرناء",
   "Peers and trackers of every running torrent will see your IP address.": "سيرى القرناء والمتتبعات لكل تورنت قيد التشغيل عنوان IP الخاص بك.",
+  "Peers do not have all the pieces. This torrent cannot finish.": "لا يملك القرناء جميع القطع. لا يمكن لهذا التورنت أن يكتمل.",
   "Peers stopped sending data": "توقف القرناء عن إرسال البيانات",
   "Persistent": "دائم",
   "Pick a file or a folder to share.": "اختر ملفًا أو مجلدًا لمشاركته.",
