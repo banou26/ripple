@@ -36,6 +36,8 @@ const claimed: number[] = []
 const planned: { wanted?: number[], firstLast?: boolean }[] = []
 /** How many times the page has handed its claim back, which is what stops the fetching. */
 const released = { count: 0 }
+/** Every torrent handle the page asked the engine to resume before starting a download. */
+const resumed: number[] = []
 
 /**
  * What the library holds for this torrent.
@@ -65,6 +67,7 @@ const torrent = (over: Partial<DownloadTorrent> = {}): DownloadTorrent => ({
     // latched in the real client, so a page that subscribes late is still answered
     onList: (cb: (list: unknown[]) => void) => { cb(listed.current); return () => {} },
     setPlan: (_handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push(plan) },
+    resume: (handle: number) => { resumed.push(handle) },
   } as unknown as DownloadTorrent['client'],
   claim: (fileIndex: number) => { claimed.push(fileIndex) },
   release: () => { released.count++ },
@@ -185,6 +188,7 @@ describe('the download route', () => {
     claimed.length = 0
     planned.length = 0
     released.count = 0
+    resumed.length = 0
     listed.current = [{ infoHash: 'abc', magnet: 'magnet:?xt=urn:btih:abc', ephemeral: true, firstLast: false }]
   })
 
@@ -697,6 +701,51 @@ describe('the download route', () => {
     await expect.element(screen.getByRole('button', { name: /Download 4 files/ })).toBeInTheDocument()
     await screen.getByRole('button', { name: 'Download E03.mkv', exact: true }).click()
     expect(claimed).toEqual([2])
+  })
+
+  it('resumes a user-paused torrent before starting a download when chosen bytes are missing', async () => {
+    const base = torrent()
+    state.current = torrent({
+      snapshot: {
+        ...base.snapshot!,
+        userPaused: true,
+        bitfield: null,
+      },
+    })
+    const screen = await mount('&files=2')
+    await screen.getByRole('button', { name: 'Download', exact: true }).click()
+
+    expect(resumed).toEqual([7])
+    expect(saved.file).toHaveLength(1)
+  })
+
+  it('leaves a user-paused torrent paused when every chosen file is already held on disk', async () => {
+    const base = torrent()
+    state.current = torrent({
+      snapshot: {
+        ...base.snapshot!,
+        userPaused: true,
+        bitfield: {
+          pieces: new Uint8Array(Math.ceil(4300 / 8)).fill(0xff),
+          pieceLength: 1 << 20,
+          numPieces: 4300,
+          length: 4_500_002_048,
+        },
+      },
+    })
+    const screen = await mount('&files=2')
+    await screen.getByRole('button', { name: 'Download', exact: true }).click()
+
+    expect(resumed).toEqual([])
+    expect(saved.file).toHaveLength(1)
+  })
+
+  it('does not call resume when the torrent is not user-paused', async () => {
+    const screen = await mount('&files=2')
+    await screen.getByRole('button', { name: 'Download', exact: true }).click()
+
+    expect(resumed).toEqual([])
+    expect(saved.file).toHaveLength(1)
   })
 })
 

@@ -75,3 +75,151 @@ test('a download page for a torrent with no metadata yet does not trap the engin
     (window as unknown as { __workers: string[] }).__workers.filter((url) => !/libav|jassub/.test(url)))
   expect(workers.length, 'no engine worker was ever constructed, so this test proved nothing').toBeGreaterThan(0)
 })
+
+const SINTEL_MAGNET = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel'
+
+const capturePauseState = () => {
+  const scope = window as unknown as {
+    __engine: Worker | null
+    __added: number[]
+    __answers: string[]
+    __states: { torrents: { handle: number, userPaused: boolean, paused: boolean, state: number | null, filesCount: number }[] }[]
+    __readErrors: string[]
+    showSaveFilePicker?: unknown
+  }
+  try { localStorage.setItem('ripple:demo-seeded', '1') } catch { /* private mode */ }
+  delete scope.showSaveFilePicker
+  scope.__engine = null
+  scope.__added = []
+  scope.__answers = []
+  scope.__states = []
+  scope.__readErrors = []
+  const Original = window.Worker
+  class Probe extends Original {
+    constructor (url: string | URL, options?: WorkerOptions) {
+      super(url, options)
+      this.addEventListener('message', (event: MessageEvent) => {
+        const data = event.data
+        if (!data || typeof data !== 'object') return
+        if (data.type === 'ready' || data.type === 'state') scope.__engine = this
+        if (data.type === 'added' && typeof data.handle === 'number') scope.__added.push(data.handle)
+        if (data.type === 'answer' && data.id !== undefined) scope.__answers.push(String(data.id))
+        if (data.type === 'read-error') {
+          scope.__readErrors.push(typeof data.error === 'string' ? data.error : String(data.error?.message ?? data.error))
+        }
+        if (data.type !== 'state') return
+        scope.__states.push({
+          torrents: (data.torrents ?? []).map((t: { handle: number, userPaused?: boolean, status?: { paused?: boolean, state?: number }, files?: { files?: unknown[] } | null }) => ({
+            handle: t.handle,
+            userPaused: t.userPaused === true,
+            paused: t.status?.paused === true,
+            state: t.status?.state ?? null,
+            filesCount: t.files?.files?.length ?? 0,
+          })),
+        })
+      })
+    }
+  }
+  window.Worker = Probe
+}
+
+test('a download page resumes a torrent that is paused in the library when a download starts', async ({ page }) => {
+  await page.addInitScript(capturePauseState)
+  await page.goto('/')
+  await page.waitForFunction(() => (window as unknown as { __engine: Worker | null }).__engine !== null, undefined, { timeout: 30_000 })
+
+  await page.evaluate(async () => {
+    const bytes = new Uint8Array(await (await fetch('/assets/sintel.torrent')).arrayBuffer())
+    ;(window as unknown as { __engine: Worker }).__engine.postMessage({ type: 'add-torrent-file', bytes })
+  })
+
+  const handle = await page
+    .waitForFunction(() => {
+      const scope = window as unknown as {
+        __added: number[]
+        __states: { torrents: { handle: number, state: number | null, filesCount: number }[] }[]
+      }
+      if (!scope.__added.length) return null
+      const row = scope.__states.at(-1)?.torrents.find((t) =>
+        t.filesCount > 0 && t.state !== null && t.state !== 1 && t.state !== 2 && t.state !== 7)
+      return row ? row.handle : null
+    }, undefined, { timeout: 30_000 })
+    .then((h) => h.jsonValue() as Promise<number>)
+
+  await page.evaluate((h) => (window as unknown as { __engine: Worker }).__engine.postMessage({ type: 'pause', handle: h }), handle)
+
+  await page.waitForFunction(
+    (h) => new Promise<boolean>((resolve) => {
+      const states = (window as unknown as { __states: { torrents: { handle: number, userPaused: boolean, paused: boolean }[] }[] }).__states
+      const row = states.at(-1)?.torrents.find((t) => t.handle === h)
+      if (!row?.userPaused || !row.paused) { resolve(false); return }
+      const req = indexedDB.open('keyval-store')
+      req.onerror = () => resolve(false)
+      req.onsuccess = () => {
+        const getReq = req.result.transaction('keyval', 'readonly').objectStore('keyval').get('ripple:torrents')
+        getReq.onerror = () => resolve(false)
+        getReq.onsuccess = () => {
+          const list = getReq.result as { infoHash?: string, paused?: boolean }[] | undefined
+          resolve(list?.some((e) => e.infoHash === '08ada5a7a6183aae1e09d831df6748d566095a10' && e.paused === true) ?? false)
+        }
+      }
+    }),
+    handle,
+    { timeout: 15_000 },
+  )
+
+  await page.evaluate(() => (window as unknown as { __engine: Worker }).__engine.postMessage({ type: 'flush-resume', id: 'flush-before-download' }))
+  await page.waitForFunction(
+    () => (window as unknown as { __answers: string[] }).__answers.includes('flush-before-download'),
+    undefined,
+    { timeout: 15_000 },
+  )
+
+  await page.goto(`/download?magnet=${Buffer.from(SINTEL_MAGNET).toString('base64')}&files=0`)
+
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+  const download = page.getByRole('button', { name: 'Download', exact: true })
+
+  await expect(async () => {
+    const isCancel = await cancel.isVisible().catch(() => false)
+    if (isCancel) return
+    await expect(download).toBeEnabled()
+  }).toPass({ timeout: 30_000 })
+
+  if (!(await cancel.isVisible().catch(() => false))) {
+    await download.click()
+  }
+  await expect(cancel).toBeVisible({ timeout: 15_000 })
+
+  await page.waitForFunction(() => {
+    const states = (window as unknown as { __states: { torrents: { userPaused: boolean, paused: boolean }[] }[] }).__states
+    const row = states.at(-1)?.torrents[0]
+    return row ? (!row.userPaused && !row.paused) : false
+  }, undefined, { timeout: 15_000 })
+
+  // Exceed the 6 s 4-attempt READ_ATTEMPTS backoff window where unfixed reads fail with `torrent paused`.
+  await page.waitForTimeout(7_000)
+
+  const after = await page.evaluate(() => {
+    const scope = window as unknown as {
+      __states: { torrents: { userPaused: boolean, paused: boolean }[] }[]
+      __readErrors: string[]
+    }
+    return {
+      readErrors: scope.__readErrors,
+      latest: scope.__states.at(-1)?.torrents[0] ?? null,
+    }
+  })
+
+  expect(after.readErrors.filter((e) => /torrent paused/i.test(e))).toEqual([])
+  await expect(page.locator('.failure')).toHaveCount(0)
+  expect(after.latest).toEqual({
+    userPaused: false,
+    paused: false,
+    state: expect.any(Number),
+    handle: expect.any(Number),
+    filesCount: expect.any(Number),
+  })
+
+  if (await cancel.isVisible().catch(() => false)) await cancel.click()
+})

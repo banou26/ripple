@@ -24,9 +24,11 @@ import {
 } from '../theme'
 import { ArrowDown, Check, Download, File as FileIcon, Link2, Play, User } from 'lucide-react'
 
+import type { TorrentSnapshot } from '../torrent/client'
 import type { SaveEntry } from '../torrent/save-file'
 import type { LinkLanguages } from './embed-link'
 import type { FileSelection } from './file-selection'
+import { heldBytes } from '../torrent/downloaded-ranges'
 import {
   DownloadUnavailableError,
   isSaveCancelled,
@@ -570,6 +572,17 @@ type Props = {
   link: string
 }
 
+/** True only when the snapshot proves every piece of every chosen file is already on disk. */
+const allChosenHeld = (snap: TorrentSnapshot | null, chosen: SaveEntry[]): boolean => {
+  const bf = snap?.bitfield
+  const files = snap?.files?.files
+  if (!bf || !files) return false
+  return chosen.every((entry) => {
+    const file = files[entry.index]
+    return file != null && (file.size <= 0 || heldBytes(bf, file) >= file.size)
+  })
+}
+
 const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   const intl = useIntl()
   const { client, snapshot, handle, viewer, claim, release, engineError, storageFull, unreadable } = useDownloadTorrent(magnet)
@@ -750,6 +763,8 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
    */
   const knownRef = useRef(known)
   knownRef.current = known
+  const snapshotRef = useRef(snapshot)
+  useEffect(() => { snapshotRef.current = snapshot })
 
   /** Files the person could pick, which is the count a full selection has to match to count as one. */
   const contentCount = files ? files.reduce((n, file) => n + (file.pad ? 0 : 1), 0) : 0
@@ -912,6 +927,11 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
     // Called straight from the click with nothing awaited before it: the service worker handshake
     // and the save picker both spend the gesture's transient activation, and an await here loses it.
     if (handle == null || !chosen.length || abortRef.current) return
+    // A torrent paused in the library refuses reads for bytes not on disk (`torrent paused`), so
+    // starting a download resumes it unless every chosen file is already held locally.
+    if (snapshotRef.current?.userPaused && !allChosenHeld(snapshotRef.current, chosen)) {
+      client.resume(handle)
+    }
     /**
      * The click is what starts the transfer, and this is where it starts.
      *

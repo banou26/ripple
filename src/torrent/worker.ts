@@ -519,6 +519,7 @@ const untrack = (h: number) => {
   windows.delete(h); roomByHandle.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
   deleting.delete(h); deletesRunning.delete(h); deletesAgain.delete(h)
   exporting.delete(h); noPeersSince.delete(h); folderUnchecked.delete(h)
+  resumingCommands.delete(h)
 }
 
 // A read or a viewer means someone wants these bytes now, so an idle-paused cache torrent goes back
@@ -3156,6 +3157,18 @@ const handleMessage = async (session: Session, m: any) => {
       reservedHashes.delete(ih)
       answerAdd(m, { type: 'added', handle: h, magnet })
     } else if (m.type === 'read') {
+      if (resumingCommands.has(m.handle)) {
+        waitingReads.add(m.id)
+        try {
+          while (resumingCommands.has(m.handle)) {
+            const resuming = resumingCommands.get(m.handle)
+            if (resuming) await resuming
+          }
+          if (!waitingReads.has(m.id)) return
+        } finally {
+          waitingReads.delete(m.id)
+        }
+      }
       // The engine reuses a handle number for the same infohash, so a read that arrives after the
       // budget pass evicted its torrent would otherwise attach to whatever is added under it next.
       if (!handles.includes(m.handle)) {
@@ -3258,6 +3271,7 @@ const handleMessage = async (session: Session, m: any) => {
       // the handle check keeps a torrent that was given up mid-read from leaving an entry behind
       } finally { inFlight.delete(m.id); if (!m.viewer && handles.includes(m.handle)) lastReadAt.set(m.handle, Date.now()) }
     } else if (m.type === 'cancel-read') {
+      waitingReads.delete(m.id)
       /**
        * The reader has gone away, so the read stops rather than going on planning the swarm.
        *
@@ -3713,6 +3727,10 @@ const handleMessage = async (session: Session, m: any) => {
 // read, export-chunk and torrent-detail are unqueued because reads are pure, and playback must never wait behind a list mutation
 const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail'])
 let commands: Promise<void> = Promise.resolve()
+// Queued resume/force-start (and any trailing watch on that handle) that an unqueued `read` must wait behind.
+const resumingCommands = new Map<number, Promise<void>>()
+// Read ids currently parked awaiting `resumingCommands`, so `cancel-read` can drop them before `readsByHandle` is populated.
+const waitingReads = new Set<number>()
 
 self.addEventListener('message', (e: MessageEvent) => {
   const m = e.data
@@ -3736,7 +3754,20 @@ self.addEventListener('message', (e: MessageEvent) => {
   // on arrival rather than once done, as a command may wait in the queue: the answer is how a page tells this engine
   // from an older one, which drops the command
   if (m.type === 'start-many') post({ type: 'answer', id: m.id, value: true })
-  commands = commands.then(() => handleMessage(live, m))
+  if (m.type === 'clear-list') resumingCommands.clear()
+  else if ((m.type === 'pause' || m.type === 'remove') && typeof m.handle === 'number') resumingCommands.delete(m.handle)
+  const runCommand = commands.then(() => handleMessage(live, m))
+  commands = runCommand
+  if (
+    typeof m.handle === 'number'
+    && (m.type === 'resume' || m.type === 'force-start' || (m.type === 'watch' && resumingCommands.has(m.handle)))
+  ) {
+    const handle = m.handle
+    resumingCommands.set(handle, runCommand)
+    void runCommand.finally(() => {
+      if (resumingCommands.get(handle) === runCommand) resumingCommands.delete(handle)
+    })
+  }
 })
 
 // before ready no session will ever exist here, so the page has to be told; after ready it is one command's problem, not the engine's
