@@ -112,6 +112,7 @@ const saved = {
    * is to resolve on the spot.
    */
   holds: false,
+  progress: null as null | ((fraction: number) => void),
   settle: null as null | { resolve: () => void, reject: (error: unknown) => void },
 }
 
@@ -122,12 +123,12 @@ vi.mock('../../src/torrent/save-file', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/torrent/save-file')>()),
   saveTorrentEntriesAsZipToDisk: async (
     _client: unknown, _handle: number, name: string, entries: SaveEntry[],
-    _onProgress?: unknown, options?: { viewer?: string },
-  ) => { saved.zip.push({ name, entries, viewer: options?.viewer }); return held() },
+    onProgress?: (fraction: number) => void, options?: { viewer?: string },
+  ) => { saved.zip.push({ name, entries, viewer: options?.viewer }); saved.progress = onProgress ?? null; return held() },
   saveTorrentFileToDisk: async (
     _client: unknown, _handle: number, index: number, path: string, size: number,
-    _onProgress?: unknown, options?: { viewer?: string },
-  ) => { saved.file.push({ index, path, size, viewer: options?.viewer }); return held() },
+    onProgress?: (fraction: number) => void, options?: { viewer?: string },
+  ) => { saved.file.push({ index, path, size, viewer: options?.viewer }); saved.progress = onProgress ?? null; return held() },
 }))
 
 /** Each `.torrent` the page asks for waits here until the test answers it with `result`. */
@@ -184,6 +185,7 @@ describe('the download route', () => {
     saved.zip = []
     saved.file = []
     saved.holds = false
+    saved.progress = null
     saved.settle = null
     claimed.length = 0
     planned.length = 0
@@ -747,6 +749,102 @@ describe('the download route', () => {
     expect(resumed).toEqual([])
     expect(saved.file).toHaveLength(1)
   })
+
+  describe('overall downloaded progress', () => {
+    const piecesHeld = (numPieces: number, ...ranges: [number, number][]) => {
+      const pieces = new Uint8Array(Math.ceil(numPieces / 8))
+      for (const [from, to] of ranges) {
+        for (let p = from; p <= to; p++) pieces[p >> 3] = (pieces[p >> 3] ?? 0) | (0x80 >> (p & 7))
+      }
+      return { pieces, pieceLength: 1 << 20, numPieces, length: 4_500_002_048 }
+    }
+
+    it('shows overall downloaded progress across non-sequential pieces instead of staying stuck on sequential writes', async () => {
+      saved.holds = true
+      const screen = await mount('&files=2')
+      await screen.getByRole('button', { name: 'Download', exact: true }).click()
+      await expect.poll(() => saved.progress !== null).toBe(true)
+
+      saved.progress!(0.04)
+      state.current = torrent({
+        snapshot: {
+          ...torrent().snapshot!,
+          bitfield: piecesHeld(4300, [3530, 4291]),
+        },
+      })
+      await screen.rerender(await downloadPage('&files=2'))
+
+      await expect.element(screen.container.querySelector<HTMLElement>('.progress .line')!).toHaveTextContent('53%862.5 MB of 1.6 GB')
+      expect((screen.container.querySelector('.progress .fill') as HTMLElement).style.width).toBe('53%')
+      saved.settle?.resolve()
+    })
+
+    it('counts only the active job\'s files when showing overall progress for a multi-file zip', async () => {
+      saved.holds = true
+      const screen = await mount()
+      await screen.getByRole('checkbox', { name: 'E02.mkv' }).click()
+      await screen.getByRole('button', { name: /Download 3 files as \.zip/ }).click()
+      await expect.poll(() => saved.progress !== null).toBe(true)
+
+      // E02.mkv (unselected, pieces 1336..2764) is held on disk and must not inflate [0, 2, 3]'s progress.
+      state.current = torrent({
+        snapshot: {
+          ...torrent().snapshot!,
+          bitfield: piecesHeld(4300, [1336, 2764], [3530, 4291]),
+        },
+      })
+      await screen.rerender(await downloadPage())
+
+      await expect.element(screen.container.querySelector<HTMLElement>('.progress .line')!).toHaveTextContent('26%798.5 MB of 3 GB')
+      saved.settle?.resolve()
+    })
+
+    it('does not move progress backwards when windowed storage drops pieces already written', async () => {
+      saved.holds = true
+      const screen = await mount('&files=2')
+      await screen.getByRole('button', { name: 'Download', exact: true }).click()
+      await expect.poll(() => saved.progress !== null).toBe(true)
+
+      saved.progress!(0.6)
+      // Pieces covering [0, 0.6) of E03.mkv were evicted after streaming; only [3720, 4025] ahead remain in the window.
+      state.current = torrent({
+        snapshot: {
+          ...torrent().snapshot!,
+          bitfield: piecesHeld(4300, [3720, 4025]),
+        },
+      })
+      await screen.rerender(await downloadPage('&files=2'))
+
+      await expect.element(screen.container.querySelector<HTMLElement>('.progress .line')!).toHaveTextContent('80%1.28 GB of 1.6 GB')
+      saved.settle?.resolve()
+    })
+
+    it('floors progress below 100% until every byte of the job is downloaded', async () => {
+      saved.holds = true
+      const screen = await mount('&files=2')
+      await screen.getByRole('button', { name: 'Download', exact: true }).click()
+      await expect.poll(() => saved.progress !== null).toBe(true)
+
+      state.current = torrent({
+        snapshot: {
+          ...torrent().snapshot!,
+          bitfield: piecesHeld(4300, [2765, 4290]),
+        },
+      })
+      await screen.rerender(await downloadPage('&files=2'))
+      await expect.element(screen.container.querySelector<HTMLElement>('.progress .line')!).toHaveTextContent('99%1.6 GB of 1.6 GB')
+
+      state.current = torrent({
+        snapshot: {
+          ...torrent().snapshot!,
+          bitfield: piecesHeld(4300, [2765, 4291]),
+        },
+      })
+      await screen.rerender(await downloadPage('&files=2'))
+      await expect.element(screen.container.querySelector<HTMLElement>('.progress .line')!).toHaveTextContent('100%1.6 GB of 1.6 GB')
+      saved.settle?.resolve()
+    })
+  })
 })
 
 describe('the offer to switch the VPN off once the FKN quota is used up', () => {
@@ -1014,6 +1112,7 @@ const GERMAN: Record<string, string> = {
 describe('the download page\'s words', () => {
   afterEach(() => {
     saved.holds = false
+    saved.progress = null
     saved.settle = null
     return showEnglish()
   })

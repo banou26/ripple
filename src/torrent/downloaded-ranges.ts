@@ -63,6 +63,47 @@ export const downloadedFileBytes = (snapshot: TorrentSnapshot | null, fileIndex:
 export const heldShare = (bf: Bitfield, file: Span): number =>
   file.size > 0 ? heldBytes(bf, file) / file.size : 1
 
+/**
+ * Bytes downloaded overall for a running save over `indices`, combining what has already been written
+ * sequentially (`writtenBytes`) with pieces already held on disk beyond the write cursor.
+ *
+ * Walking each file's unwritten tail keeps the two byte ranges disjoint: non-sequential pieces ahead of a
+ * stalled chunk count immediately, and windowed storage forgetting earlier pieces after they were streamed
+ * never drops progress backwards.
+ */
+export const jobDownloadedBytes = (
+  snapshot: TorrentSnapshot | null,
+  indices: readonly number[],
+  writtenBytes: number,
+  totalBytes: number,
+): number => {
+  const written = Math.max(0, Math.min(totalBytes, writtenBytes))
+  if (totalBytes <= 0 || !indices.length) return written
+  const files = snapshot?.files?.files
+  if (!files) return written
+  const bf = snapshot.bitfield
+  if (!bf) {
+    // Same single-file fallback as `downloadedFileBytes`: multi-file torrents without a bitfield must not
+    // let sibling files inflate a subset's progress.
+    if (files.filter((f) => !f.pad).length <= 1 && indices.length === 1) {
+      return Math.max(written, Math.min(totalBytes, snapshot.status?.totalDone ?? 0))
+    }
+    return written
+  }
+  let remainingWritten = written
+  let done = 0
+  for (const index of indices) {
+    const file = files[index]
+    if (!file || file.size <= 0) continue
+    const fileWritten = Math.min(file.size, remainingWritten)
+    remainingWritten -= fileWritten
+    done += fileWritten
+    const tail = file.size - fileWritten
+    if (tail > 0) done += heldBytes(bf, { offset: file.offset + fileWritten, size: tail })
+  }
+  return Math.min(totalBytes, Math.max(written, done))
+}
+
 export const downloadedFractions = (
   snapshot: TorrentSnapshot | null,
   fileIndex: number,

@@ -28,7 +28,7 @@ import type { TorrentSnapshot } from '../torrent/client'
 import type { SaveEntry } from '../torrent/save-file'
 import type { LinkLanguages } from './embed-link'
 import type { FileSelection } from './file-selection'
-import { heldBytes } from '../torrent/downloaded-ranges'
+import { heldBytes, jobDownloadedBytes } from '../torrent/downloaded-ranges'
 import {
   DownloadUnavailableError,
   isSaveCancelled,
@@ -1034,6 +1034,11 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   const rate = snapshot?.displayDownloadRate ?? 0
 
   const busy = job !== null
+  const doneBytes = job ? jobDownloadedBytes(snapshot, job.indices, job.fraction * job.total, job.total) : 0
+  const progress = job
+    ? (job.total > 0 ? Math.min(1, doneBytes / job.total) : job.fraction)
+    : 0
+  const percent = Math.floor(progress * 100 + 1e-9)
   /** Enough to run the button at the top, which acts on the ticked set and needs one. */
   const ready = Boolean(files) && entries.length > 0 && handle != null
   /**
@@ -1178,12 +1183,12 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
 
           {busy && (
             <div className="progress">
-              <div className="bar"><div className="fill" style={{ width: `${Math.round(job.fraction * 100)}%` }} /></div>
+              <div className="bar"><div className="fill" style={{ width: `${percent}%` }} /></div>
               <div className="line">
-                <span>{writePercent(Math.round(job.fraction * 100) / 100)}</span>
+                <span>{writePercent(percent / 100)}</span>
                 <span>
                   {intl.formatMessage({ id: '{done} of {total}', defaultMessage: '{done} of {total}' }, {
-                    done: getHumanReadableByteString(job.fraction * job.total),
+                    done: getHumanReadableByteString(doneBytes),
                     total: getHumanReadableByteString(job.total),
                   })}
                 </span>

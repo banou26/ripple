@@ -2,7 +2,7 @@ import type { TorrentSnapshot } from '../../src/torrent/worker'
 
 import { describe, expect, it } from 'vitest'
 
-import { downloadedFileBytes, heldShare } from '../../src/torrent/downloaded-ranges'
+import { downloadedFileBytes, heldShare, jobDownloadedBytes } from '../../src/torrent/downloaded-ranges'
 import { NO_TOTALS, NO_UPTIME } from '../../src/torrent/uptime'
 
 // pieces of 4 bytes, MSB first: `held(1)` holds the second piece alone
@@ -125,5 +125,115 @@ describe('downloadedFileBytes', () => {
       status: { totalDone: 4 } as TorrentSnapshot['status'],
       bitfield: bitfield(4, 0),
     }), 0)).toBe(0)
+  })
+})
+
+describe('jobDownloadedBytes', () => {
+  const customBitfield = (length: number, pieceLength: number, ...indices: number[]) => {
+    const numPieces = Math.ceil(length / pieceLength)
+    const pieces = new Uint8Array(Math.ceil(numPieces / 8))
+    for (const p of indices) pieces[p >> 3] = (pieces[p >> 3] ?? 0) | (0x80 >> (p & 7))
+    return { pieces, numPieces, pieceLength, length }
+  }
+
+  const snap = (over: Partial<TorrentSnapshot> = {}): TorrentSnapshot => ({
+    handle: 1,
+    magnet: 'magnet:?xt=urn:btih:abc',
+    files: null,
+    status: { totalDone: 0 } as TorrentSnapshot['status'],
+    bitfield: null,
+    recovery: null,
+    userPaused: false,
+    windowed: false,
+    ephemeral: true,
+    swarmDownloads: -1,
+    uptime: NO_UPTIME,
+    sessionUptime: NO_UPTIME,
+    totals: NO_TOTALS,
+    ...over,
+  })
+
+  it('counts non-sequential pieces held beyond a stalled write cursor', () => {
+    const files = [{ path: 'Show/E01.mkv', size: 40, offset: 0, pad: false }]
+    // Piece 0 (bytes 0..10) is still missing, while pieces 2 and 3 (bytes 20..40) arrived out of order.
+    const s = snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 4, totalSize: 40, contentSize: 40, files },
+      bitfield: customBitfield(40, 10, 2, 3),
+    })
+
+    expect(jobDownloadedBytes(s, [0], 0, 40)).toBe(20)
+  })
+
+  it('counts only the unwritten tail of a piece straddling the write cursor boundary', () => {
+    const files = [
+      { path: 'Show/pre.bin', size: 5, offset: 0, pad: false },
+      { path: 'Show/E02.mkv', size: 30, offset: 5, pad: false },
+    ]
+    // Piece 1 covers [10..20); file 1 starts at 5, and 12 bytes have been written (cursor at torrent offset 17).
+    // Only the remaining 3 bytes of piece 1 [17..20) and piece 2 [20..30) are ahead of the cursor.
+    const s = snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 4, totalSize: 35, contentSize: 35, files },
+      bitfield: customBitfield(35, 10, 0, 1, 2),
+    })
+
+    expect(jobDownloadedBytes(s, [1], 12, 30)).toBe(25)
+  })
+
+  it('does not move backwards when windowed storage forgets pieces behind the write cursor', () => {
+    const files = [{ path: 'Show/E01.mkv', size: 40, offset: 0, pad: false }]
+    // 12 bytes already streamed to the sink; pieces 0 and 1 were evicted, and piece 3 [30..40) is held.
+    const s = snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 4, totalSize: 40, contentSize: 40, files },
+      bitfield: customBitfield(40, 10, 3),
+    })
+
+    expect(jobDownloadedBytes(s, [0], 12, 40)).toBe(22)
+    // Even if nothing ahead is held, overall progress never drops below writtenBytes.
+    expect(jobDownloadedBytes(snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 4, totalSize: 40, contentSize: 40, files },
+      bitfield: customBitfield(40, 10),
+    }), [0], 12, 40)).toBe(12)
+  })
+
+  it('excludes unselected sibling files and tracks sequential cursor across chosen files', () => {
+    const files = [
+      { path: 'Show/E01.mkv', size: 10, offset: 0, pad: false },
+      { path: 'Show/E02.mkv', size: 10, offset: 10, pad: false },
+      { path: 'Show/E03.mkv', size: 10, offset: 20, pad: false },
+    ]
+    // Selected: [0, 2] (total 20). Written = 12 (all 10 of E01 + 2 of E03). E02 (piece 1) is unselected.
+    // Piece 2 covers [20..30); cursor sits at 22, so tail [22..30) contributes 8 bytes.
+    const s = snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 3, totalSize: 30, contentSize: 30, files },
+      bitfield: customBitfield(30, 10, 1, 2),
+    })
+
+    expect(jobDownloadedBytes(s, [0, 2], 12, 20)).toBe(20)
+    expect(jobDownloadedBytes(s, [0, 2], 0, 20)).toBe(10)
+  })
+
+  it('handles missing bitfield fallback for single-file vs multi-file torrents and edge inputs', () => {
+    const single = [{ path: 'Film.mkv', size: 20, offset: 0, pad: false }]
+    const singleSnap = snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 2, totalSize: 20, contentSize: 20, files: single },
+      status: { totalDone: 14 } as TorrentSnapshot['status'],
+    })
+    expect(jobDownloadedBytes(singleSnap, [0], 4, 20)).toBe(14)
+    expect(jobDownloadedBytes(singleSnap, [0], 16, 20)).toBe(16)
+
+    const multi = [
+      { path: 'Show/E01.mkv', size: 10, offset: 0, pad: false },
+      { path: 'Show/E02.mkv', size: 10, offset: 10, pad: false },
+    ]
+    const multiSnap = snap({
+      files: { storageIndex: 0, pieceLength: 10, numPieces: 2, totalSize: 20, contentSize: 20, files: multi },
+      status: { totalDone: 14 } as TorrentSnapshot['status'],
+    })
+    expect(jobDownloadedBytes(multiSnap, [0], 4, 10)).toBe(4)
+
+    expect(jobDownloadedBytes(null, [0], 5, 20)).toBe(5)
+    expect(jobDownloadedBytes(singleSnap, [], 5, 20)).toBe(5)
+    expect(jobDownloadedBytes(singleSnap, [0], 100, 20)).toBe(20)
+    expect(jobDownloadedBytes(singleSnap, [0], 0, 0)).toBe(0)
   })
 })
