@@ -58,39 +58,67 @@ test('an open updates or clears the optional anime hint per play', async ({ page
   await page.goto('/legal')
   await page.evaluate((url) => {
     const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src: url, allow: 'autoplay' })
+    frame.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;border:0'
     document.body.append(frame)
   }, src)
   const ripple = () => page.frames().find(f => f.url().includes('/watch'))
+  const scope = page.frameLocator('#ripple')
+  const settingsPanel = scope.locator('.layer-settings section.cadence')
+  const animeSwitch = scope.getByRole('switch', { name: 'Anime' })
   const animeState = () => (ripple()?.evaluate(() => ({
     param: new URLSearchParams(location.hash.slice(1)).get('anime') ?? new URLSearchParams(location.search).get('anime'),
     attr: document.querySelector('[data-anime]')?.getAttribute('data-anime') ?? null,
     playerMounted: Boolean(document.querySelector('video')),
   })) ?? Promise.resolve(null)).catch(() => null)
+  const sendOpen = (payload: { magnet: string, fileIndex: number, anime?: boolean }) =>
+    page.evaluate((msg) => {
+      document.querySelector<HTMLIFrameElement>('#ripple')?.contentWindow?.postMessage({ ripple: 'open', ...msg }, '*')
+    }, payload)
+  const openCadenceSettings = async () => {
+    await scope.locator('.video').hover()
+    await scope.getByLabel('Settings', { exact: true }).click()
+    await scope.getByRole('button', { name: 'Cadence Settings' }).click()
+  }
 
   await expect.poll(() => animeState()).toEqual({ param: '1', attr: '1', playerMounted: true })
+  await openCadenceSettings()
+  await expect(animeSwitch).toHaveAttribute('aria-checked', 'true')
+  await expect(settingsPanel).toContainText('Cadence')
+  await expect(settingsPanel).toContainText('Automatic')
 
-  await page.evaluate((magnet) => {
-    ;(document.getElementById('ripple') as HTMLIFrameElement).contentWindow!.postMessage(
-      { ripple: 'open', magnet, fileIndex: 2, anime: false },
-      '*',
-    )
-  }, NEXT)
+  await sendOpen({ magnet: NEXT, fileIndex: 2, anime: false })
+  await expect(scope.locator('.layer-settings')).toHaveCount(0)
   await expect.poll(() => animeState()).toEqual({ param: '0', attr: '0', playerMounted: true })
+  await openCadenceSettings()
+  await expect(animeSwitch).toHaveAttribute('aria-checked', 'false')
+  await expect(settingsPanel).toContainText('FlyHigh Engine')
+  await expect(settingsPanel).toContainText('Automatic')
 
   // Leaving anime out clears the previous title's hint rather than inheriting it.
-  await page.evaluate((magnet) => {
-    ;(document.getElementById('ripple') as HTMLIFrameElement).contentWindow!.postMessage(
-      { ripple: 'open', magnet, fileIndex: 1 },
-      '*',
-    )
-  }, FIRST)
+  await sendOpen({ magnet: FIRST, fileIndex: 1 })
+  await expect(scope.locator('.layer-settings')).toHaveCount(0)
   await expect.poll(() => animeState()).toEqual({ param: null, attr: null, playerMounted: true })
+  await openCadenceSettings()
+  await expect(animeSwitch).toHaveAttribute('aria-checked', 'true')
+  await expect(settingsPanel).toContainText('Cadence')
+  await expect(settingsPanel).toContainText('Automatic')
 
-  await page.evaluate((magnet) => {
-    ;(document.getElementById('ripple') as HTMLIFrameElement).contentWindow!.postMessage(
-      { ripple: 'open', magnet, fileIndex: 0, anime: true },
-      '*',
-    )
-  }, NEXT)
+  // Viewer override to Off persists across an in-place open carrying anime: true until reset.
+  await animeSwitch.click()
+  await expect(animeSwitch).toHaveAttribute('aria-checked', 'false')
+  await expect(settingsPanel).toContainText('FlyHigh Engine')
+  await expect(settingsPanel).toContainText('Use automatic')
+
+  await sendOpen({ magnet: NEXT, fileIndex: 0, anime: true })
+  await expect(scope.locator('.layer-settings')).toHaveCount(0)
   await expect.poll(() => animeState()).toEqual({ param: '1', attr: '1', playerMounted: true })
+  await openCadenceSettings()
+  await expect(animeSwitch).toHaveAttribute('aria-checked', 'false')
+  await expect(settingsPanel).toContainText('FlyHigh Engine')
+  await expect(settingsPanel).toContainText('Use automatic')
+
+  await scope.getByRole('button', { name: 'Use automatic' }).click()
+  await expect(animeSwitch).toHaveAttribute('aria-checked', 'true')
+  await expect(settingsPanel).toContainText('Cadence')
+  await expect(settingsPanel).toContainText('Automatic')
 })

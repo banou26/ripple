@@ -78,8 +78,8 @@
     "test:e2e:rig": "node scripts/rig-prepare.mjs && npm run build && npm run e2e:rig"
   },
   "dependencies": {
-    "@banou/media-player": "file:vendor/media-player-192163e2b377.tgz",
-    "@banou/ponyfill": "^0.0.18",
+    "@banou/media-player": "^0.10.77",
+    "@banou/ponyfill": "^0.0.19",
     "@emotion/react": "^11.14.0",
     "@fkn/lib": "^0.9.95",
     "@formatjs/icu-messageformat-parser": "^3.5.22",
