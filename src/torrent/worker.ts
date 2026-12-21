@@ -1380,6 +1380,9 @@ const applySeedingPolicy = () => {
   }
 }
 
+// Look back one MiB for the index. Skip the extra request if even one piece is larger.
+const MATROSKA_TAIL_BYTES = 1024 * 1024
+
 const applyViewing = (h: number) => {
   if (!session) return
   // a handle the engine no longer has is not a torrent with no viewers, it is not a torrent at all;
@@ -1447,12 +1450,16 @@ const applyViewing = (h: number) => {
     const head = { fileIndex, offset: fromOffset }
     const file = files.files[fileIndex]
     if (prepare) return file?.size ? [head, { fileIndex, offset: Math.max(0, file.size - READ_SIZE) }] : []
-    // Fetch trailing container metadata alongside the head, before the demuxer asks for it. In a first plan too: asked
-    // for once the head was in, it waited behind the pieces requested meanwhile, and an MP4 with its index at the end
-    // or a Matroska file with its tags there showed its first frame 0.4 to 0.5 s later (swarm rig, 2026-11-18).
-    return !bulk && file?.size
-      ? [head, { fileIndex, offset: file.size - 1 }]
-      : [head]
+    if (bulk || !file?.size) return [head]
+    const tail = { fileIndex, offset: file.size - 1 }
+    // Matroska can read across the last piece boundary before the first frame.
+    // Keep the last piece due immediately too: a claim's later pieces get staggered deadlines.
+    const offset = file.size - MATROSKA_TAIL_BYTES
+    if (fromOffset === 0 && offset > 0 && files.pieceLength <= MATROSKA_TAIL_BYTES && /\.(mkv|webm)$/i.test(file.path)) {
+      const { start, end } = piecesOf({ ...file, pieceLength: files.pieceLength }, offset, file.size)
+      if (end - start > 1) return [head, tail, { fileIndex, offset }]
+    }
+    return [head, tail]
   })
   const players = active.filter((viewer) => !viewer.prepare)
   // Skipping the unwatched files is not a bandwidth optimization: libtorrent's sequential cursor
@@ -3231,6 +3238,9 @@ const handleMessage = async (session: Session, m: any) => {
         let reconnecting = 0
         // Bound each attempt so stalled requests can be reassigned while the rest keeps downloading.
         for (let attempt = 0; ; attempt++) {
+          // A partial read waits on just its first missing piece. Reassigning the
+          // rest of the original request too would interrupt the next reads.
+          const len = m.partial ? partialLen(m.handle, m.fileIndex, m.offset, m.len) : m.len
           try {
             /*
              * `deadlineMs: null` for a bulk reader, and it is the larger half of the fix.
@@ -3246,7 +3256,6 @@ const handleMessage = async (session: Session, m: any) => {
              * a duplicated block that arrives in time is exactly the trade the rescue exists to make.
              */
             const bulk = m.viewer ? viewers.get(m.handle)?.get(m.viewer)?.bulk === true : false
-            const len = m.partial ? partialLen(m.handle, m.fileIndex, m.offset, m.len) : m.len
             const data = await session.read(m.handle, m.fileIndex, m.offset, len, {
               timeoutMs: READ_ATTEMPT_MS,
               ...(bulk ? { deadlineMs: null } : {}),
@@ -3262,10 +3271,10 @@ const handleMessage = async (session: Session, m: any) => {
             // a relay outage stops every piece at once, and the readout already says Reconnecting
             if (healing(session) && reconnecting < READ_RECONNECTING_ATTEMPTS) reconnecting++
             else if (attempt + 1 - reconnecting >= READ_ATTEMPTS) throw err
-            const missing = missingPieces(m.handle, m.fileIndex, m.offset, m.len)
+            const missing = missingPieces(m.handle, m.fileIndex, m.offset, len)
             post({
               type: 'read-stalled',
-              id: m.id, handle: m.handle, fileIndex: m.fileIndex, offset: m.offset, len: m.len,
+              id: m.id, handle: m.handle, fileIndex: m.fileIndex, offset: m.offset, len,
               waitedMs: (attempt + 1) * READ_ATTEMPT_MS,
               missing,
               cancelled: Math.min(missing.length, CANCEL_PER_STALL),

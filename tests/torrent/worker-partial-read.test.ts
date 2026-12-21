@@ -1,11 +1,11 @@
 // A partial read, which a player makes, is answered with the pieces already in from its offset, or with the rest of the
 // first piece while that one is missing, so the demuxer starts on the first piece in. Any other read gets every byte.
-import { expect, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
 
 const MiB = 1_048_576
-const engine = vi.hoisted(() => ({ read: vi.fn() }))
+const engine = vi.hoisted(() => ({ read: vi.fn(), cancelPieceRequests: vi.fn() }))
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10_000_000_000 }) })
 
 vi.mock('@fkn/lib/net', () => ({}))
@@ -26,7 +26,7 @@ vi.mock('libtorrent-wasm', async () => {
       read: engine.read,
       setStreamWindow: () => true,
       clearStreamWindow: () => {},
-      cancelPieceRequests: () => {},
+      cancelPieceRequests: engine.cancelPieceRequests,
     }),
     PRIORITY: { skip: 0 },
     TORRENT_FLAG: { uploadMode: 1 },
@@ -52,13 +52,15 @@ const read = async (message: { handle?: number, fileIndex?: number, viewer?: str
   return { asked: engine.read.mock.calls.map((call) => call[3]), got: (rig.of('read-result').find((m) => m.id === mine)!.data as Uint8Array).byteLength }
 }
 
-it('a partial read is answered with the run of pieces in from its offset', async () => {
+beforeAll(async () => {
   engine.read.mockImplementation(async (_h: number, _f: number, _offset: number, len: number) => new Uint8Array(len))
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
   rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` })
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(1))
+})
 
+it('a partial read is answered with the run of pieces in from its offset', async () => {
   // inside pieces 1 and 2, up to where piece 3 is missing
   expect(await read({ viewer: 'player', partial: true, offset: 2_000_000, len: 2_500_000 })).toEqual({ asked: [3 * MiB - 2_000_000], got: 3 * MiB - 2_000_000 })
   // all of it is in
@@ -77,6 +79,19 @@ it('any other read gets every byte it asked for, whoever its viewer is', async (
   expect(await read({ viewer: 'save', offset: 2_000_000, len: 2_500_000 })).toEqual({ asked: [2_500_000], got: 2_500_000 })
   expect(await read({ offset: 3_200_000, len: 2_500_000 })).toEqual({ asked: [2_500_000], got: 2_500_000 })
   expect(rig.of('worker-error')).toEqual([])
+})
+
+it('reassigns only the piece blocking a partial read and leaves later requests in flight', async () => {
+  const request = { viewer: 'player', offset: 5 * MiB, len: 2_500_000 }
+  engine.read.mockRejectedValueOnce(new Error('pieces did not arrive'))
+  expect(await read({ ...request, partial: true })).toEqual({ asked: [MiB, MiB], got: MiB })
+  expect(engine.cancelPieceRequests.mock.calls).toEqual([[1, 5]])
+  expect(rig.of('read-stalled').at(-1)).toMatchObject({ len: MiB, missing: [5], cancelled: 1 })
+
+  engine.cancelPieceRequests.mockClear()
+  engine.read.mockRejectedValueOnce(new Error('pieces did not arrive'))
+  expect(await read(request)).toEqual({ asked: [request.len, request.len], got: request.len })
+  expect(engine.cancelPieceRequests.mock.calls).toEqual([[1, 5], [1, 6], [1, 7]])
 })
 
 it('a partial read of a file that starts inside a piece counts its pieces from where the file starts', async () => {
