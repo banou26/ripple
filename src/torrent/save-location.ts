@@ -63,9 +63,6 @@ export type { SaveLocation }
 
 export const SAVE_LOCATION_KEY = 'ripple:save-location'
 
-export const isSaveLocation = (value: unknown): value is SaveLocation =>
-  value === 'browser' || value === 'folder' || value === 'source'
-
 /**
  * A torrent whose bytes are the user's own originals, picked to create it from.
  *

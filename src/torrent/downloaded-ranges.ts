@@ -103,12 +103,3 @@ export const jobDownloadedBytes = (
   }
   return Math.min(totalBytes, Math.max(written, done))
 }
-
-export const downloadedFractions = (
-  snapshot: TorrentSnapshot | null,
-  fileIndex: number,
-): [number, number][] => {
-  const file = snapshot?.files?.files[fileIndex]
-  if (!file || file.size <= 0) return []
-  return downloadedByteRanges(snapshot, fileIndex).map(([from, to]) => [from / file.size, to / file.size])
-}

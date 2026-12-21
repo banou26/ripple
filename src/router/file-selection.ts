@@ -75,16 +75,6 @@ export const parseFileSelection = (
   return { kind: 'list', spans }
 }
 
-/** The lowest index a selection could name, without expanding it. Used before the file list exists. */
-export const firstIndexOf = (selection: FileSelection): number => {
-  if (selection.kind === 'all') return 0
-  if (selection.kind === 'single') return selection.index
-  if (selection.kind === 'range') return selection.from
-  // reduce, not Math.min(...spans): a spread passes one argument per element and blows the call
-  // stack somewhere above 100k of them, which is a crash rather than a slow path
-  return selection.spans.reduce((lowest, s) => Math.min(lowest, s.from), Number.MAX_SAFE_INTEGER)
-}
-
 /**
  * The selection against a torrent that actually has `fileCount` files.
  *

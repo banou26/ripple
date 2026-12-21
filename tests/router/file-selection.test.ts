@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { firstIndexOf, parseFileSelection, resolveSelection } from '../../src/router/file-selection'
+import { parseFileSelection, resolveSelection } from '../../src/router/file-selection'
 
 describe('the files grammar', () => {
   it('takes the whole torrent when nothing is asked for', () => {
@@ -78,26 +78,6 @@ describe('a selection far wider than any real torrent', () => {
   it('resolves it against the torrent rather than against the number in the URL', () => {
     expect(withinAMoment(() => resolveSelection(parseFileSelection('0-2000000000', undefined), 4)))
       .toEqual([0, 1, 2, 3])
-  })
-
-  /**
-   * `Math.min(...indices)` passed one argument per selected file and threw RangeError above roughly
-   * 100k of them, inside a render, so the page did not merely stall: it never mounted.
-   */
-  it('finds the first index of a huge multi-part list without a spread', () => {
-    const selection = parseFileSelection('900-2000000000,5', undefined)
-    expect(selection.kind).toBe('list')
-    expect(withinAMoment(() => firstIndexOf(selection))).toBe(5)
-  })
-})
-
-describe('the first index of a selection', () => {
-  it('is where the engine claim starts, before any file list exists', () => {
-    expect(firstIndexOf({ kind: 'all' })).toBe(0)
-    expect(firstIndexOf({ kind: 'single', index: 4 })).toBe(4)
-    expect(firstIndexOf({ kind: 'range', from: 2, to: 9 })).toBe(2)
-    // lowest, not first written: a list is in the order the URL gave it
-    expect(firstIndexOf({ kind: 'list', spans: [{ from: 5, to: 5 }, { from: 1, to: 2 }] })).toBe(1)
   })
 })
 

@@ -12,7 +12,6 @@ import {
   limitInputValue,
   limitLabel,
   limitNote,
-  limitsOf,
   normalizeLimits,
   parseLimit,
 } from '../../src/torrent/rate-limits'
@@ -49,26 +48,6 @@ describe('reading a stored pair', () => {
   it('drops junk per direction rather than the whole pair', () => {
     expect(normalizeLimits({ down: 2_000_000, up: -5 })).toEqual({ down: 2_000_000, up: 0 })
     expect(normalizeLimits({ down: 'fast', up: 1000 })).toEqual({ down: 0, up: 1000 })
-  })
-})
-
-describe('one torrent\'s own limits', () => {
-  /**
-   * The distinction the whole file exists to protect. A torrent that has never been given a limit
-   * follows the session and nothing else; a torrent explicitly set to 0 has been exempted on purpose.
-   */
-  it('keeps never-set apart from deliberately unlimited', () => {
-    expect(limitsOf({}).down).toBeUndefined()
-    expect(limitsOf({ downloadLimit: 0 }).down).toBe(0)
-  })
-
-  it('reads both directions, and copes with no entry at all', () => {
-    expect(limitsOf({ downloadLimit: 1000, uploadLimit: 2000 })).toEqual({ down: 1000, up: 2000 })
-    expect(limitsOf(null)).toEqual({ down: undefined, up: undefined })
-  })
-
-  it('treats a stored value it cannot use as never set', () => {
-    expect(limitsOf({ downloadLimit: -1 }).down).toBeUndefined()
   })
 })
 

@@ -103,11 +103,10 @@ describe('the stored choice', () => {
 
 describe('Remember this decision', () => {
   it('is not set until somebody ticks it, and is kept beside the choice, not in it', async () => {
-    const { rememberVpnWarning, storeVpn, vpnOn, vpnWarningRemembered } = await setting()
+    const { storeVpn, vpnOn, vpnWarningRemembered } = await setting()
     expect(vpnWarningRemembered()).toBe(false)
-    rememberVpnWarning()
+    store.set('ripple:vpn-off-remembered', '1')
     expect(vpnWarningRemembered()).toBe(true)
-    expect([...store]).toEqual([['ripple:vpn-off-remembered', '1']])
     // remembering the warning switches nothing, and the choice changing forgets nothing
     expect(vpnOn()).toBe(true)
     storeVpn(false)
@@ -117,8 +116,7 @@ describe('Remember this decision', () => {
 
   it('asks again where the browser refuses storage, rather than throwing', async () => {
     refuse.storage = true
-    const { rememberVpnWarning, vpnWarningRemembered } = await setting()
-    expect(() => rememberVpnWarning()).not.toThrow()
+    const { vpnWarningRemembered } = await setting()
     expect(vpnWarningRemembered()).toBe(false)
   })
 })

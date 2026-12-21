@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { del, get, set } from 'idb-keyval'
+import { get, set } from 'idb-keyval'
 
 import { showDirectoryPicker, showOpenFilePicker } from '@banou/ponyfill'
 
@@ -679,7 +679,5 @@ export const useCreatedSources = (
 
   return { waiting, allow }
 }
-
-export const forgetSource = (infoHash: string) => del(sourceKey(infoHash)).catch(() => {})
 
 export { DEFAULT_TRACKERS }

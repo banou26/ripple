@@ -57,19 +57,6 @@ export const normalizeLimits = (raw: unknown): RateLimits => {
   }
 }
 
-/** One torrent's own ceilings, absent where it has never been given one. */
-export type TorrentLimits = {
-  down?: number
-  up?: number
-}
-
-export const limitsOf = (
-  entry: { downloadLimit?: number, uploadLimit?: number } | null | undefined,
-): TorrentLimits => ({
-  down: isLimit(entry?.downloadLimit) ? entry.downloadLimit : undefined,
-  up: isLimit(entry?.uploadLimit) ? entry.uploadLimit : undefined,
-})
-
 /**
  * The ceiling that actually applies, which is the tighter of the two.
  *

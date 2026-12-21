@@ -34,11 +34,6 @@ export const vpnWarningRemembered = (): boolean => {
   try { return localStorage.getItem(REMEMBERED_KEY) === '1' } catch { return false }
 }
 
-/** Stores that the warning shown when the VPN is switched off is not to be shown here again. */
-export const rememberVpnWarning = (): void => {
-  try { localStorage.setItem(REMEMBERED_KEY, '1') } catch { /* a browser that refused is warned again */ }
-}
-
 const QUOTA_OFFER_KEY = 'ripple:quota-offer'
 
 /** The UTC day the relay counts the FKN quota in, as a number: the quota starts again with the next one. */

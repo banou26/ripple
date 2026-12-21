@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { intl, startLanguage } from '../../src/i18n'
 import de from '../../src/locales/de.json'
-import { currentLocation, intendedLocation, isOwnContent, isSaveLocation, mirrorsToFolder, moveReadiness, pendingLabel, readGlobalDefault, savePathIn, SAVE_LOCATION_KEY } from '../../src/torrent/save-location'
+import { currentLocation, intendedLocation, isOwnContent, mirrorsToFolder, moveReadiness, pendingLabel, readGlobalDefault, savePathIn, SAVE_LOCATION_KEY } from '../../src/torrent/save-location'
 import { isNativeSavePath } from '../../src/torrent/hybrid-storage'
 
 /**
@@ -30,12 +30,6 @@ describe('reading a stored preference', () => {
 
   it('ignores anything it does not recognise rather than trusting it', () => {
     for (const junk of ['Folder', 'opfs', '', 'true', '{}']) expect(readGlobalDefault(() => junk)).toBe('browser')
-  })
-
-  it('knows what is a location and what is not', () => {
-    expect(isSaveLocation('browser')).toBe(true)
-    expect(isSaveLocation('folder')).toBe(true)
-    for (const junk of [undefined, null, 0, 'FOLDER', {}]) expect(isSaveLocation(junk)).toBe(false)
   })
 })
 

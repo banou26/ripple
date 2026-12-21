@@ -35,10 +35,3 @@ export const savedLanguages = (read: (key: string) => string | null): TrackLangu
     return {}
   }
 }
-
-export const saveLanguages = (write: (key: string, value: string) => void, { audio, subtitles }: TrackLanguages) => {
-  try {
-    if (audio) write(AUDIO_LANGUAGE_KEY, audio)
-    if (subtitles !== undefined) write(SUBTITLE_LANGUAGE_KEY, subtitles ?? OFF)
-  } catch {}
-}
