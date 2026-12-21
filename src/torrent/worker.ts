@@ -497,6 +497,12 @@ const postState = () => {
   }, detail?.availability ? [detail.availability.buffer] : [])
 }
 
+/** Looks for WebRTC peers once a torrent is to run. Behind the relay that takes a 1 MB file, a socket and a connection. */
+const findWebrtcPeers = () => {
+  if (!WEBRTC_PEERS || webrtc || closing || !session || !handles.some((h) => !isStoppedOnPurpose(h))) return
+  webrtc = relay ? relayPeers(session, relay) : directPeers(session, post)
+}
+
 /** The names this torrent occupies directly inside its save path. Empty until the layout lands. */
 const rootEntriesOf = (h: number): string[] => {
   const files = session?.files(h)
@@ -2335,7 +2341,6 @@ const init = async () => {
     ? { net: relay.net, dgram: relay.dgram, dnsLookup: lookup, storage, utpReceiveBufferBytes: 4_194_304 }
     : { ...offlineHost(), storage, enableDht: false, reserveListenPort: false })
   for (let i = 0; i < 30; i++) session.tick()
-  if (WEBRTC_PEERS) webrtc = relay ? relayPeers(session, relay) : directPeers(session, post)
 
   // before the restore loop below adds anything, so a stored ceiling is in force from the first byte
   // rather than from a tick later
@@ -2461,6 +2466,7 @@ const init = async () => {
     // the stream itself is deliberately drained and dropped, since every failure worth acting on arrives attributed on the status instead
     session.popAlerts()
     for (const h of handles) session.postStatus(h)
+    findWebrtcPeers()
     webrtc?.refresh()
 
     // both of these need the file layout, which only exists once the torrent-ready record has been
@@ -2959,6 +2965,7 @@ const handleMessage = async (session: Session, m: any) => {
         // starts the torrent past the engine's queue (494 ms of a first watch's 588 ms from the add to the first
         // connection on the swarm rig, 2026-11-17)
         postState()
+        findWebrtcPeers()
         void runStorageBudget()
       }
     } else if (m.type === 'create-source') {

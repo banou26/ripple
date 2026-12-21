@@ -193,7 +193,13 @@ it('starts the engine behind the relay as before, with nothing asked of the page
   await vi.waitFor(() => expect(lastState().transport).toBe('relay'))
 })
 
-it('makes its WebRTC stack over one more UDP socket of the relay, at the address a TCP socket through it reports', async () => {
+it('fetches and opens nothing for WebRTC peers while no torrent is to run', async () => {
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect({ fetched: fetched.mock.calls.length, udp: engine.udp.length, tcp: engine.tcp.length }).toEqual({ fetched: 0, udp: 0, tcp: 0 })
+})
+
+it('makes its WebRTC stack with the first torrent, over one more UDP socket of the relay, at the address a TCP socket through it reports', async () => {
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` })
   await vi.waitFor(() => expect(engine.factories).toHaveLength(1))
   expect(engine.udp).toHaveLength(1)
   expect(engine.udp[0]!.type).toBe('udp4')
@@ -289,10 +295,10 @@ it('reads the address off the next tracker\'s host when the first is out of reac
 
 // THE CONTROL of worker-vpn-off.test.ts: behind the relay, a download nobody serves is still kicked
 it('still reads a download with nobody for 2 minutes as stalled', async () => {
-  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` })
-  await vi.waitFor(() => expect(rig.of('added')).toHaveLength(1))
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'b'.repeat(40)}` })
+  await vi.waitFor(() => expect(rig.of('added')).toHaveLength(2))
   await vi.advanceTimersByTimeAsync(140_000)
-  expect(lastState().torrents[0]!.recovery?.reason).toBe('stalled')
+  expect(lastState().torrents.at(-1)!.recovery?.reason).toBe('stalled')
 })
 
 // THE CONTROL of worker-vpn-off.test.ts: behind the relay the engine reaches its trackers, and its rows are shown as it says them

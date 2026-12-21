@@ -80,7 +80,7 @@ const lastState = () => rig.of('state').at(-1) as unknown as {
   detail: { trackers: Record<string, unknown>[] } | null
 }
 
-it('starts the engine on a host that reaches nothing, and hands the page the port its connections are asked on', async () => {
+it('starts the engine on a host that reaches nothing, and hands the page the port its connections are asked on with the first torrent', async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
 
@@ -92,6 +92,10 @@ it('starts the engine on a host that reaches nothing, and hands the page the por
   expect({ enableDht, reserveListenPort }).toEqual({ enableDht: false, reserveListenPort: false })
   expect(storage).toBeDefined()
 
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(rig.of('peer-links'), 'peers were looked for with no torrent').toEqual([])
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` })
+  await vi.waitFor(() => expect(rig.of('added')).toHaveLength(1))
   const links = rig.of('peer-links')
   expect(links).toHaveLength(1)
   expect(links[0]!.port).toBeInstanceOf(MessagePort)
@@ -120,8 +124,6 @@ it('says which transport it runs on, and lets the swarm act on each pump', async
 })
 
 it('says since when a download has had nobody, takes it back with a peer, and never calls that a stall', async () => {
-  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` })
-  await vi.waitFor(() => expect(rig.of('added')).toHaveLength(1))
   await vi.advanceTimersByTimeAsync(1_000)
   const since = lastState().torrents[0]!.noPeersSince
   expect(since).toBeTypeOf('number')
