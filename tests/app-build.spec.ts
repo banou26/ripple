@@ -101,3 +101,13 @@ test('the engine worker bundle does not name public tracker URLs', () => {
     expect(worker.includes('wss://tracker.'), `${name} names a public tracker`).toBe(false)
   }
 })
+
+test('the page carries no network stack, and the engine worker nothing that draws', () => {
+  const read = (dir: string, name: RegExp) => readFileSync(join(dir, readdirSync(dir).find((file) => name.test(file))!), 'utf8')
+  const page = read('build', /^index-.*\.js$/)
+  const worker = read('build/assets', /^worker-.*\.js$/)
+  const streams = '_readableState', react = 'react.transitional.element'
+  expect([page.includes(streams), worker.includes(react)]).toEqual([false, false])
+  // the control: each name is in the half that uses it
+  expect([page.includes(react), worker.includes(streams)]).toEqual([true, true])
+})

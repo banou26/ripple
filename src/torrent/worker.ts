@@ -17,7 +17,7 @@ import { READ_SIZE, deadlineStepMsFor, shouldReanchor, windowBytes, windowPieces
 import { createResilientStorage, createSyncAccessHandle } from './opfs-storage'
 import { createChunkedStorage } from './chunked-storage'
 import { ACTIVE_STATES, CHECKING_STATES, pauseLanded, createRecoveryTracker } from './recovery'
-import { hasMissingWantedPiece } from './unavailable'
+import { hasMissingWantedPiece } from './missing-pieces'
 import { NO_INBOUND, countInbound } from './inbound'
 import type { Totals, Uptime } from './uptime'
 

@@ -28,8 +28,9 @@ const plugin = () => ({
   name: 'vite-plugin-node-stdlib-browser',
   config: () => ({
     resolve: {
-      // Drop net/dgram so they fall through to vite.config's alias → @webvpn/net and @webvpn/dgram, not WebTorrent's null stub
-      alias: (() => { const { net, dgram, ...rest } = stdLibBrowser; return rest })()
+      // Without net and dgram, which fall through to vite.config's alias → @webvpn/net and @webvpn/dgram, not WebTorrent's null
+      // stub, nor util: its one importer, readable-stream, leaves it out in a browser, and it is 30 kB with what it needs
+      alias: (() => { const { net, dgram, util, ...rest } = stdLibBrowser; return rest })()
     },
     optimizeDeps: {
       include: ['buffer', 'process'],
