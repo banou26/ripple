@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { get, set, update } from 'idb-keyval'
-import { account, cloud } from '@fkn/lib'
+import { account } from '@fkn/lib'
+import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import type { ListFilter, ListGroup, SortDir, SortKey, ViewMode } from './list-view'
 import type { RateLimits } from './rate-limits'
@@ -734,7 +735,7 @@ export type SettingsSyncDeps = {
 const isLocked = (err: unknown): boolean => (err as { code?: string } | null)?.code === 'FKN_E2E_LOCKED'
 
 const isAbsent = (err: unknown, message: string): boolean =>
-  cloud.fs?.isNotFound?.(err) === true
+  cloudFs.isNotFound(err)
   || (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND'
   || /not found/i.test(message)
   || /\(404\)/.test(message)
@@ -1095,7 +1096,7 @@ const defaultReadCloud = async (options?: { account?: string, skipLegacyVpn?: bo
   const readOne = async (path: string): Promise<ReadOneResult> => {
     let text: string | null = null
     try {
-      text = await bounded<string | null>(cloud.fs.promises.readFile(path, 'utf8').then(String), null)
+      text = await bounded<string | null>(cloudFs.promises.readFile(path, 'utf8').then(String), null)
     } catch (err) {
       if (isLocked(err)) return { kind: 'locked' }
       const msg = (err as { message?: string } | null)?.message ?? String(err)
@@ -1152,12 +1153,12 @@ const defaultController = createSettingsSyncController({
   readLocal: readLocalSettings,
   applyLocal: applyLocalSettings,
   accountInfo: () => bounded(account.info().then((info) => info?.name ?? null), null, ACCOUNT_TIMEOUT).catch(() => null),
-  fsAvailable: () => bounded<boolean | null>(cloud.fs.available().then(Boolean), null, BROKER_TIMEOUT).catch(() => null),
+  fsAvailable: () => bounded<boolean | null>(cloudFs.available().then(Boolean), null, BROKER_TIMEOUT).catch(() => null),
   readCloud: defaultReadCloud,
   writeCloud: async (payload) => {
     try {
       await bounded(
-        cloud.fs.promises.writeFile(SETTINGS_SYNC_PATH, JSON.stringify(payload), { contentType: 'application/json' }).then(() => true),
+        cloudFs.promises.writeFile(SETTINGS_SYNC_PATH, JSON.stringify(payload), { contentType: 'application/json' }).then(() => true),
         false,
       ).then((ok) => { if (!ok) throw new Error('write timed out') })
       return 'ok'

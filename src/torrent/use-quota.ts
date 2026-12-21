@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 
-import { cloud } from '@fkn/lib'
+import { quota as relayQuota } from '@fkn/lib/cloud'
 
 import { useEngineTransport } from './use-reachability'
 import { vpnOn } from './vpn-setting'
 
-export type QuotaStatus = Awaited<ReturnType<typeof cloud.quota>>
+export type QuotaStatus = Awaited<ReturnType<typeof relayQuota>>
 
 /**
  * What is left of the FKN quota, which is what the relay meters. Null with the VPN off: nothing passes through
@@ -20,7 +20,7 @@ export const useQuota = (active: boolean): QuotaStatus | null => {
     if (!active || !metered) return
     let cancelled = false
     const poll = () =>
-      cloud.quota()
+      relayQuota()
         .then((q) => { if (!cancelled) setQuota(q) })
         .catch(() => {})
     poll()

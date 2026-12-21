@@ -22,22 +22,18 @@ vi.mock('idb-keyval', () => ({
   },
 }))
 
-vi.mock('@fkn/lib', () => ({
-  account: {},
-  cloud: {
-    fs: {
-      promises: {
-        readFile: async (path: string) => {
-          if (path === 'ripple/removed.json' && removalsUnreadable) throw new Error('broker said no')
-          if (path === 'ripple/torrents.json' && backupUnreadable) throw new Error('broker said no')
-          if (path === 'ripple/groups.json' && groupsUnreadable) throw new Error('broker said no')
-          const hit = cloudText.get(path)
-          if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
-          return hit
-        },
-        writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
-      },
+vi.mock('@fkn/lib', () => ({ account: {} }))
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  promises: {
+    readFile: async (path: string) => {
+      if (path === 'ripple/removed.json' && removalsUnreadable) throw new Error('broker said no')
+      if (path === 'ripple/torrents.json' && backupUnreadable) throw new Error('broker said no')
+      if (path === 'ripple/groups.json' && groupsUnreadable) throw new Error('broker said no')
+      const hit = cloudText.get(path)
+      if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
+      return hit
     },
+    writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
   },
 }))
 

@@ -28,36 +28,34 @@ vi.mock('@fkn/lib', () => ({
     info: async () => ({ name: accountName }),
     onChange: async (cb: () => void) => { accountChanged = cb; return () => {} },
   },
-  cloud: {
-    fs: {
-      available: async () => true,
-      unlock: async () => false,
-      promises: {
-        readFile: async (path: string) => {
-          const hit = cloudText.get(path)
-          if (path === 'ripple/torrents.json' && listReadFails) throw new Error('storage: read failed (500)')
-          if (path === 'ripple/groups.json') {
-            if (groupsReadFails) throw new Error('storage: read failed (500)')
-            const hold = holdGroupsRead
-            holdGroupsRead = undefined
-            await hold
-            groupsReads++
-          }
-          if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
-          return hit
-        },
-        writeFile: async (path: string, data: string) => {
-          if (path === 'ripple/torrents.json' && holdListWrite) {
-            const hold = holdListWrite
-            holdListWrite = undefined
-            listWriteHeld = true
-            await hold
-          }
-          if (path === 'ripple/groups.json' && groupsWriteFails) throw new Error('storage: write failed (500)')
-          written.push(path)
-          cloudText.set(path, data)
-        },
-      },
+}))
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  available: async () => true,
+  unlock: async () => false,
+  promises: {
+    readFile: async (path: string) => {
+      const hit = cloudText.get(path)
+      if (path === 'ripple/torrents.json' && listReadFails) throw new Error('storage: read failed (500)')
+      if (path === 'ripple/groups.json') {
+        if (groupsReadFails) throw new Error('storage: read failed (500)')
+        const hold = holdGroupsRead
+        holdGroupsRead = undefined
+        await hold
+        groupsReads++
+      }
+      if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
+      return hit
+    },
+    writeFile: async (path: string, data: string) => {
+      if (path === 'ripple/torrents.json' && holdListWrite) {
+        const hold = holdListWrite
+        holdListWrite = undefined
+        listWriteHeld = true
+        await hold
+      }
+      if (path === 'ripple/groups.json' && groupsWriteFails) throw new Error('storage: write failed (500)')
+      written.push(path)
+      cloudText.set(path, data)
     },
   },
 }))

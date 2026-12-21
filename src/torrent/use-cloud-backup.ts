@@ -4,7 +4,8 @@ import type { Removal } from './library'
 import { useEffect, useState } from 'react'
 import { get } from 'idb-keyval'
 
-import { account, cloud } from '@fkn/lib'
+import { account } from '@fkn/lib'
+import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { getTorrentClient } from './client'
 import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_KEY } from './constants'
@@ -173,7 +174,7 @@ const accountName = (): Promise<string | null> =>
 const readRemovals = async (): Promise<Removal[] | null> => {
   let text: string | null
   try {
-    text = await bounded<string | null>(cloud.fs.promises.readFile(REMOVALS_PATH, 'utf8').then(String), null)
+    text = await bounded<string | null>(cloudFs.promises.readFile(REMOVALS_PATH, 'utf8').then(String), null)
   } catch (err) {
     return isAbsent(err, (err as { message?: string })?.message ?? String(err)) ? [] : null
   }
@@ -243,7 +244,7 @@ export const backupOf = (local: Persisted[], cloud: Persisted[] | null, removals
  */
 const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readOk: boolean }> => {
   try {
-    const text = await bounded<string | null>(cloud.fs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
+    const text = await bounded<string | null>(cloudFs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
     if (text === null) return { existing: null, readOk: false }
     const parsed = JSON.parse(text) as unknown
     return Array.isArray(parsed)
@@ -283,14 +284,14 @@ const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], rea
   const known = new Map(published?.map((r) => [r.infoHash, r.removedAt]))
   const fresh = published === null ? [] : removals.filter((r) => known.get(r.infoHash) !== r.removedAt)
   if (fresh.length) {
-    await cloud.fs.promises.writeFile(REMOVALS_PATH, JSON.stringify(removals), { contentType: 'application/json' })
+    await cloudFs.promises.writeFile(REMOVALS_PATH, JSON.stringify(removals), { contentType: 'application/json' })
     // tied to the removal's first publish, since no later write sees it as new
     const kept = new Set(list.map((e) => e.infoHash))
     const gone = fresh.map((r) => r.infoHash).filter((h) => !kept.has(h))
     void forgetSyncedThumbnails(gone).catch(() => {})
     void forgetSyncedTorrentFiles(gone).catch(() => {})
   }
-  await cloud.fs.promises.writeFile(BACKUP_PATH, JSON.stringify(list), { contentType: 'application/json' })
+  await cloudFs.promises.writeFile(BACKUP_PATH, JSON.stringify(list), { contentType: 'application/json' })
   return { list, readOk }
 }
 
@@ -298,7 +299,7 @@ export const publishLibrary = async (local: Persisted[]) => (await syncLibrary(l
 
 const readAccountJson = async (path: string, emptyFallback: string): Promise<string | null> => {
   try {
-    return await bounded<string | null>(cloud.fs.promises.readFile(path, 'utf8').then(String), null)
+    return await bounded<string | null>(cloudFs.promises.readFile(path, 'utf8').then(String), null)
   } catch (err) {
     return isAbsent(err, (err as { message?: string })?.message ?? String(err)) ? emptyFallback : null
   }
@@ -321,7 +322,7 @@ const syncSynced = async <T>(
   const result = await take(tag, text === null ? fallbackValue : parsedJson(text, fallbackValue), fresh)
   const merged = JSON.stringify(result)
   if (text !== null && merged !== text) {
-    await cloud.fs.promises.writeFile(path, merged, { contentType: 'application/json' })
+    await cloudFs.promises.writeFile(path, merged, { contentType: 'application/json' })
   }
   return { result, readOk: text !== null }
 }
@@ -459,7 +460,7 @@ export const useCloudBackup = (): SyncState => {
         // One retry only, so a persistent lock cannot loop the modal unlock card in front of the user every minute
         if (isLocked(err)) {
           let unlocked = false
-          try { unlocked = await cloud.fs.unlock() } catch {}
+          try { unlocked = await cloudFs.unlock() } catch {}
           if (cancelled) return
           if (unlocked) {
             try { await writeNow(); if (!cancelled) setStatus('synced'); return } catch {}
@@ -500,7 +501,7 @@ export const useCloudBackup = (): SyncState => {
       window.clearTimeout(timer)
       window.clearTimeout(restoreTimer)
       let available: boolean | null = null
-      try { available = await bounded<boolean | null>(cloud.fs.available().then(Boolean), null) } catch {}
+      try { available = await bounded<boolean | null>(cloudFs.available().then(Boolean), null) } catch {}
       if (stale()) return
 
       // asked BEFORE the availability is judged, because a `false` means opposite things depending
@@ -527,7 +528,7 @@ export const useCloudBackup = (): SyncState => {
       let timedOut = false
       let failure = ''
       try {
-        const read = await bounded<string | null>(cloud.fs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
+        const read = await bounded<string | null>(cloudFs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
         // `bounded` reports its own timeout by resolving to the fallback rather than throwing, so
         // this is the ONLY place the two can still be told apart. Folding it into the catch below
         // as a synthetic error is what made a starved broker indistinguishable from storage
@@ -547,7 +548,7 @@ export const useCloudBackup = (): SyncState => {
         // running underneath, so a scope unlocked by other means still recovers
         if (!promptedUnlock) {
           promptedUnlock = true
-          try { await bounded(cloud.fs.unlock(), false) } catch {}
+          try { await bounded(cloudFs.unlock(), false) } catch {}
           if (stale()) return
         }
         setStatus('error', 'locked')

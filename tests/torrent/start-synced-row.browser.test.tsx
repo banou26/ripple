@@ -21,26 +21,22 @@ const NOT_SYNCED = 'b'.repeat(40)
 const cloudFiles = new Map<string, Uint8Array>()
 const reads: string[] = []
 
-vi.mock('@fkn/lib', () => ({
-  account: { info: async () => null, onChange: async () => () => {} },
-  cloud: {
-    fs: {
-      available: async () => false,
-      isNotFound: (err: unknown) => (err as { code?: string })?.code === 'FKN_STORAGE_NOT_FOUND',
-      promises: {
-        readFile: async (path: string) => {
-          reads.push(path)
-          // slow, as the broker is, so a start sent before the file is kept would be seen
-          await new Promise((resolve) => setTimeout(resolve, 200))
-          const hit = cloudFiles.get(path)
-          if (!hit) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
-          return hit
-        },
-        writeFile: async () => {},
-        readdir: async () => [],
-        unlink: async () => {},
-      },
+vi.mock('@fkn/lib', () => ({ account: { info: async () => null, onChange: async () => () => {} } }))
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  available: async () => false,
+  isNotFound: (err: unknown) => (err as { code?: string })?.code === 'FKN_STORAGE_NOT_FOUND',
+  promises: {
+    readFile: async (path: string) => {
+      reads.push(path)
+      // slow, as the broker is, so a start sent before the file is kept would be seen
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      const hit = cloudFiles.get(path)
+      if (!hit) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
+      return hit
     },
+    writeFile: async () => {},
+    readdir: async () => [],
+    unlink: async () => {},
   },
 }))
 

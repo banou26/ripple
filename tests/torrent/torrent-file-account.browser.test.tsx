@@ -25,20 +25,18 @@ vi.mock('@fkn/lib', () => ({
     info: async () => ({ name: accountName }),
     onChange: async (cb: () => void) => { accountChanged = cb; return () => {} },
   },
-  cloud: {
-    fs: {
-      available: async () => true,
-      unlock: async () => false,
-      promises: {
-        readFile: async (path: string) => {
-          if (path === 'ripple/torrents.json' && backupFails > 0) { backupFails--; throw new Error('broker said no') }
-          const hit = cloudText.get(path)
-          if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
-          return hit
-        },
-        writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
-      },
+}))
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  available: async () => true,
+  unlock: async () => false,
+  promises: {
+    readFile: async (path: string) => {
+      if (path === 'ripple/torrents.json' && backupFails > 0) { backupFails--; throw new Error('broker said no') }
+      const hit = cloudText.get(path)
+      if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
+      return hit
     },
+    writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
   },
 }))
 

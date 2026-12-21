@@ -1,6 +1,6 @@
 import { get, set, update } from 'idb-keyval'
 
-import { cloud } from '@fkn/lib'
+import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import type { SaveResult } from './torrent-export'
 
@@ -94,9 +94,9 @@ export const syncTorrentFiles = async (infoHashes: string[]): Promise<void> => {
 
   let listed: string[]
   try {
-    listed = await cloud.fs.promises.readdir(DIR)
+    listed = await cloudFs.promises.readdir(DIR)
   } catch (err) {
-    if (!cloud.fs.isNotFound(err)) return
+    if (!cloudFs.isNotFound(err)) return
     listed = []
   }
   const held = new Set(listed)
@@ -104,7 +104,7 @@ export const syncTorrentFiles = async (infoHashes: string[]): Promise<void> => {
     if (held.has(`${name}.torrent`)) { pushed.add(name); continue }
     if (!following()) break
     try {
-      await cloud.fs.promises.writeFile(torrentFilePath(name), bytes, { contentType: 'application/x-bittorrent' })
+      await cloudFs.promises.writeFile(torrentFilePath(name), bytes, { contentType: 'application/x-bittorrent' })
       pushed.add(name)
     } catch {}
   }
@@ -126,7 +126,7 @@ export const keepSyncedTorrentFile = async (infoHash: string): Promise<void> => 
     const inTime = <T>(work: Promise<T>) => Promise.race([work, late])
     const name = await inTime(nameOf(infoHash))
     if (!following()) return
-    const bytes = bytesOf(await inTime(cloud.fs.promises.readFile(torrentFilePath(name))))
+    const bytes = bytesOf(await inTime(cloudFs.promises.readFile(torrentFilePath(name))))
     if (!bytes.byteLength) return
     await update<Uint8Array>(torrentKey(infoHash), (prev) => (prev?.byteLength ? prev : bytes))
     // the account has it, so this device never uploads it
@@ -150,7 +150,7 @@ export const forgetSyncedTorrentFiles = async (infoHashes: string[]): Promise<vo
   const pushed = await pushedSet()
   for (const infoHash of infoHashes) {
     const name = await nameOf(infoHash)
-    await cloud.fs.promises.unlink(torrentFilePath(name)).catch(() => {})
+    await cloudFs.promises.unlink(torrentFilePath(name)).catch(() => {})
     pushed.delete(name)
   }
   await savePushed(pushed)

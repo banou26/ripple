@@ -30,38 +30,34 @@ vi.mock('idb-keyval', () => ({
   update: async (k: string, fn: (prev: unknown) => unknown) => { store.set(k, fn(store.get(k))) },
 }))
 
-vi.mock('@fkn/lib', () => ({
-  cloud: {
-    fs: {
-      isNotFound: (err: unknown) => (err as { code?: string })?.code === 'FKN_STORAGE_NOT_FOUND',
-      promises: {
-        readFile: async (path: string) => {
-          reads.push(String(path))
-          if (readFails(String(path))) throw new Error('broker said no')
-          if (readHangs(String(path))) return new Promise(() => {})
-          onRead()
-          const hit = cloudFiles.get(String(path))
-          if (!hit) throw notFound()
-          return hit
-        },
-        writeFile: async (path: string, data: Uint8Array) => {
-          writes.push(String(path))
-          if (writeFails) throw new Error('broker said no')
-          cloudFiles.set(String(path), data)
-          onWrite()
-        },
-        unlink: async (path: string) => {
-          unlinks.push(String(path))
-          if (unlinkFails) throw new Error('broker said no')
-          if (!cloudFiles.delete(String(path))) throw notFound()
-        },
-        readdir: async (dir: string) => {
-          listings.push(String(dir))
-          if (listFails) throw new Error('broker said no')
-          const prefix = String(dir) + '/'
-          return [...cloudFiles.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length))
-        },
-      },
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  isNotFound: (err: unknown) => (err as { code?: string })?.code === 'FKN_STORAGE_NOT_FOUND',
+  promises: {
+    readFile: async (path: string) => {
+      reads.push(String(path))
+      if (readFails(String(path))) throw new Error('broker said no')
+      if (readHangs(String(path))) return new Promise(() => {})
+      onRead()
+      const hit = cloudFiles.get(String(path))
+      if (!hit) throw notFound()
+      return hit
+    },
+    writeFile: async (path: string, data: Uint8Array) => {
+      writes.push(String(path))
+      if (writeFails) throw new Error('broker said no')
+      cloudFiles.set(String(path), data)
+      onWrite()
+    },
+    unlink: async (path: string) => {
+      unlinks.push(String(path))
+      if (unlinkFails) throw new Error('broker said no')
+      if (!cloudFiles.delete(String(path))) throw notFound()
+    },
+    readdir: async (dir: string) => {
+      listings.push(String(dir))
+      if (listFails) throw new Error('broker said no')
+      const prefix = String(dir) + '/'
+      return [...cloudFiles.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length))
     },
   },
 }))

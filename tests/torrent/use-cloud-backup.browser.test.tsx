@@ -26,19 +26,17 @@ vi.mock('@fkn/lib', () => ({
     info: async () => ({ name: 'someone' }),
     onChange: async () => () => {},
   },
-  cloud: {
-    fs: {
-      available: async () => true,
-      unlock: async () => false,
-      promises: {
-        readFile: async (path: string) => {
-          const hit = cloudText.get(path)
-          if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
-          return hit
-        },
-        writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
-      },
+}))
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  available: async () => true,
+  unlock: async () => false,
+  promises: {
+    readFile: async (path: string) => {
+      const hit = cloudText.get(path)
+      if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
+      return hit
     },
+    writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
   },
 }))
 

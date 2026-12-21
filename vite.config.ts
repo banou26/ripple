@@ -119,6 +119,16 @@ const serveServiceWorkerInDev = () => ({
   },
 })
 
+// unpkg answers 500 for a 0-byte file (0.0.76's empty chunk, 2026-11-19), and a device verifies every file through it
+const noEmptyChunks = () => ({
+  name: 'ripple-no-empty-chunks',
+  apply: 'build' as const,
+  // renderChunk is never called for a chunk with no code, so the last look before writing is the one that sees it
+  generateBundle (_: unknown, bundle: Record<string, { type: string, code?: string }>) {
+    for (const file of Object.values(bundle)) if (file.type === 'chunk' && !file.code?.trim()) file.code = '/* empty */\n'
+  },
+})
+
 /**
  * jassub's built assets, handed to the dev server as bytes.
  *
@@ -131,16 +141,6 @@ const serveServiceWorkerInDev = () => ({
  * itself cannot go through the transform pipeline. libav needs no equivalent because a single classic
  * script survives being transformed.
  */
-// unpkg answers 500 for a 0-byte file (0.0.76's empty chunk, 2026-11-19), and a device verifies every file through it
-const noEmptyChunks = () => ({
-  name: 'ripple-no-empty-chunks',
-  apply: 'build' as const,
-  // renderChunk is never called for a chunk with no code, so the last look before writing is the one that sees it
-  generateBundle (_: unknown, bundle: Record<string, { type: string, code?: string }>) {
-    for (const file of Object.values(bundle)) if (file.type === 'chunk' && !file.code?.trim()) file.code = '/* empty */\n'
-  },
-})
-
 const serveJassubAssetsInDev = () => ({
   name: 'ripple-serve-jassub-in-dev',
   apply: 'serve' as const,
@@ -167,6 +167,12 @@ const serveJassubAssetsInDev = () => ({
 type BinaryResponseLike = { setHeader: (name: string, value: string) => void, end: (body: Buffer) => void }
 
 type ServerResponseLike = { setHeader: (name: string, value: string) => void, end: (body: string) => void }
+
+/**
+ * Importing `@fkn/lib` does nothing by itself, but its manifest does not say so, and without that the page kept its
+ * TCP, UDP and HTTP and the Node streams under them (25 kB gzipped, 2026-12-22), which only the engine worker uses.
+ */
+const UNUSED_FKN_LIB = [{ test: /[\\/]@fkn[\\/]lib[\\/]/, sideEffects: false }]
 
 export default defineConfig((env) => ({
   fmt: { semi: false, singleQuote: true },
@@ -256,6 +262,7 @@ export default defineConfig((env) => ({
     // the entry at the root, where a package's main has to be (scripts/check-npm-package.mjs), and hashed like every chunk;
     // keep Cadence's worker out of /assets/worker-*.js so scripts/build-sw.mjs keeps one engine worker and stays under 8 MB
     rolldownOptions: {
+      treeshake: { moduleSideEffects: UNUSED_FKN_LIB },
       output: {
         entryFileNames: 'index-[hash].js',
         assetFileNames: (info) =>
@@ -328,6 +335,8 @@ export default defineConfig((env) => ({
       '@fkn/lib/net', '@fkn/lib/dgram', '@fkn/lib/dns', '@fkn/lib/websocket',
       // the plugins' connections
       '@fkn/lib/packages',
+      // the account's files and the relay's quota
+      '@fkn/lib/cloud/fs', '@fkn/lib/cloud',
       // and its WebRTC half, the only importer of these two
       'libtorrent-wasm/webtorrent', 'libtorrent-wasm/webrtc',
       // opt-in Cadence video layer

@@ -1,6 +1,6 @@
 import { get, set } from 'idb-keyval'
 
-import { cloud } from '@fkn/lib'
+import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { thumbnailKey } from './library'
 import { loadCachedThumbnails, thumbnailFor } from './thumbnail-store'
@@ -56,10 +56,10 @@ const hex = (buffer: ArrayBuffer) =>
 
 const readNameKey = async (): Promise<Uint8Array<ArrayBuffer> | null> => {
   try {
-    const bytes = bytesOf(await cloud.fs.promises.readFile(NAME_KEY_PATH))
+    const bytes = bytesOf(await cloudFs.promises.readFile(NAME_KEY_PATH))
     return bytes.byteLength === KEY_BYTES ? bytes : null
   } catch (err) {
-    if (cloud.fs.isNotFound(err)) return null
+    if (cloudFs.isNotFound(err)) return null
     throw err
   }
 }
@@ -73,7 +73,7 @@ const loadNameKey = async (): Promise<CryptoKey> => {
   let bytes = await readNameKey()
   if (!bytes) {
     const made = crypto.getRandomValues(new Uint8Array(KEY_BYTES))
-    await cloud.fs.promises.writeFile(NAME_KEY_PATH, made, { contentType: 'application/octet-stream' })
+    await cloudFs.promises.writeFile(NAME_KEY_PATH, made, { contentType: 'application/octet-stream' })
     bytes = await readNameKey() ?? made
   }
   return crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
@@ -113,14 +113,14 @@ const push = async (infoHash: string, name: string): Promise<boolean> => {
   const blob = await localBlob(infoHash)
   if (!blob || !blob.size) return false
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  await cloud.fs.promises.writeFile(thumbPath(name), bytes, { contentType: 'image/webp' })
+  await cloudFs.promises.writeFile(thumbPath(name), bytes, { contentType: 'image/webp' })
   await rememberPushed(name)
   return true
 }
 
 /** Fetches a picture this device cannot make. Returns whether one arrived. */
 const pull = async (infoHash: string, name: string): Promise<boolean> => {
-  const bytes = bytesOf(await cloud.fs.promises.readFile(thumbPath(name)))
+  const bytes = bytesOf(await cloudFs.promises.readFile(thumbPath(name)))
   if (!bytes.byteLength) return false
   // stored under the key the local store already reads, so the ordinary loader finds it
   await set(thumbnailKey(infoHash), new Blob([bytes], { type: 'image/webp' }))
@@ -132,18 +132,18 @@ const pull = async (infoHash: string, name: string): Promise<boolean> => {
  * in the library are deleted. Once a pass has been through all of them, this session stops listing.
  */
 const clearLegacy = async (library: Set<string>) => {
-  const files = await cloud.fs.promises.readdir(LEGACY_DIR)
+  const files = await cloudFs.promises.readdir(LEGACY_DIR)
   for (const file of files.slice(0, PER_PASS)) {
     const path = `${LEGACY_DIR}/${file}`
     const infoHash = file.replace(/\.webp$/, '')
     try {
       if (library.has(infoHash)) {
-        const bytes = bytesOf(await cloud.fs.promises.readFile(path))
+        const bytes = bytesOf(await cloudFs.promises.readFile(path))
         const name = await nameOf(await keyFor(), infoHash)
-        await cloud.fs.promises.writeFile(thumbPath(name), bytes, { contentType: 'image/webp' })
+        await cloudFs.promises.writeFile(thumbPath(name), bytes, { contentType: 'image/webp' })
         await rememberPushed(name)
       }
-      await cloud.fs.promises.unlink(path)
+      await cloudFs.promises.unlink(path)
     } catch {}
   }
   if (files.length <= PER_PASS) legacyCleared = true
@@ -183,7 +183,7 @@ export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
    * asking for each spent every pass on those, oldest first, so a device that runs two passes per
    * start never reached the newest entries.
    */
-  const held = new Set(lacking.length ? await cloud.fs.promises.readdir(THUMB_DIR).catch(() => []) : [])
+  const held = new Set(lacking.length ? await cloudFs.promises.readdir(THUMB_DIR).catch(() => []) : [])
   const toPull = lacking.filter(([, name]) => held.has(`${name}.webp`))
 
   const pulled: string[] = []
@@ -205,7 +205,7 @@ export const forgetSyncedThumbnails = async (infoHashes: string[]): Promise<void
   const pushed = await pushedSet()
   for (const infoHash of infoHashes) {
     const name = await nameOf(key, infoHash)
-    await cloud.fs.promises.unlink(thumbPath(name)).catch(() => {})
+    await cloudFs.promises.unlink(thumbPath(name)).catch(() => {})
     pushed.delete(name)
   }
   await savePushed(pushed)

@@ -19,7 +19,7 @@ const client = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@fkn/lib', () => ({ cloud: { quota: async () => { page.asked++; return { premium: false, throttled: false, remainingBytes: 4_000_000_000 } } } }))
+vi.mock('@fkn/lib/cloud', () => ({ quota: async () => { page.asked++; return { premium: false, throttled: false, remainingBytes: 4_000_000_000 } } }))
 vi.mock('../../src/torrent/client', () => ({ getTorrentClient: () => client }))
 vi.mock('../../src/torrent/vpn-config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/torrent/vpn-config')>()),

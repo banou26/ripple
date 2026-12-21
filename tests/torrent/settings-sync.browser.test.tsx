@@ -26,21 +26,19 @@ vi.mock('@fkn/lib', () => ({
       return () => { cloudState.accountListeners.delete(cb) }
     },
   },
-  cloud: {
-    fs: {
-      available: async () => cloudState.available,
-      unlock: async () => { cloudState.unlockCalls += 1; return false },
-      isNotFound: (err: unknown) => (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND',
-      promises: {
-        readFile: async (path: string) => {
-          cloudState.reads.push(path)
-          const hit = cloudState.files.get(path)
-          if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
-          return hit
-        },
-        writeFile: async (path: string, data: string) => { cloudState.files.set(path, data) },
-      },
+}))
+vi.mock('@fkn/lib/cloud/fs', () => ({
+  available: async () => cloudState.available,
+  unlock: async () => { cloudState.unlockCalls += 1; return false },
+  isNotFound: (err: unknown) => (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND',
+  promises: {
+    readFile: async (path: string) => {
+      cloudState.reads.push(path)
+      const hit = cloudState.files.get(path)
+      if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
+      return hit
     },
+    writeFile: async (path: string, data: string) => { cloudState.files.set(path, data) },
   },
 }))
 
