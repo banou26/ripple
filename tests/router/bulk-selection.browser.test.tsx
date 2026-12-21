@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { IntlRoot } from '../../src/i18n'
 import { useBulkSelection } from '../../src/router/bulk-selection'
 import { TorrentTable } from '../../src/router/torrent-table'
-import { sortTorrents, visibleTorrents } from '../../src/torrent/list-view'
+import { compareTorrents, visibleTorrents } from '../../src/torrent/list-view'
 
 vi.mock('../../src/torrent/use-thumbnails', () => ({
   useThumbnail: () => null,
@@ -178,7 +178,7 @@ const library = async (view: 'cards' | 'table', drawn: Torrent[]) => {
  */
 describe('shift+clicking the boxes', () => {
   const ARRIVED = [...['Cherry', 'Apple', 'Elder', 'Banana', 'Date'].map((name) => t({ name })), t({ name: 'Fig', state: 'missing' })]
-  const DRAWN = sortTorrents(ARRIVED, 'name', 'asc')
+  const DRAWN = ARRIVED.toSorted(compareTorrents('name', 'asc'))
 
   for (const view of ['cards', 'table'] as const) {
     it(`ticks and unticks a run in the order the ${view} draw`, async () => {
@@ -220,12 +220,12 @@ describe('shift+clicking the boxes', () => {
  * it cannot be picked; Olive is a ghost, whose card is a component of its own.
  */
 describe('a click on a row with Ctrl, Cmd or Shift held', () => {
-  const DRAWN = sortTorrents([
+  const DRAWN = [
     t({ name: 'Jujube', magnet: 'magnet:?xt=urn:btih:' + 'c'.repeat(40), files: [{ name: 'Jujube.mkv', size: 1_000, index: 0 }] }),
     ...['Kiwi', 'Lime', 'Mango', 'Nectarine'].map((name) => t({ name })),
     t({ name: 'Olive', state: 'missing' }),
     t({ name: 'Peach', state: 'starting' }),
-  ], 'name', 'asc')
+  ].sort(compareTorrents('name', 'asc'))
   const NONE = [false, false, false, false, false, false]
   const isMac = /Mac/i.test(navigator.platform)
   const mod = isMac ? 'Meta' : 'Control'

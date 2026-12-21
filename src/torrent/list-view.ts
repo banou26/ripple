@@ -93,31 +93,8 @@ export const groupOf = (t: Pick<Torrent, 'state'>): ListGroup =>
   : t.state === 'seeding' || t.state === 'completed' ? 'done'
   : 'active'
 
-/**
- * The rows split by group in LIST_GROUPS order, each keeping the order it arrived in. Empty groups are left out. `group`
- * is where each row goes, the page's being one held still while the pointer is in the list.
- */
-export const groupTorrents = <T extends Pick<Torrent, 'state'>>(
-  rows: readonly T[],
-  group: (t: T) => ListGroup = groupOf,
-): { group: ListGroup, rows: T[] }[] =>
-  LIST_GROUPS
-    .map((name) => ({ group: name, rows: rows.filter((t) => group(t) === name) }))
-    .filter(({ rows }) => rows.length > 0)
-
 /** A run of cards and the heading it stands under, or null for no heading. */
 export type CardGroup<T> = { group: ListGroup | null, rows: T[] }
-
-/**
- * The cards in the order they are drawn: under their group headings where the filter mixes states, and as one run with
- * no heading where it shows one state, whose heading would only repeat the filter.
- */
-export const cardGroups = <T extends Pick<Torrent, 'state'>>(
-  rows: readonly T[],
-  filter: ListFilter,
-  group: (t: T) => ListGroup = groupOf,
-): CardGroup<T>[] =>
-  filter === 'all' || filter === 'library' || filter === 'temporary' ? groupTorrents(rows, group) : [{ group: null, rows: [...rows] }]
 
 /** Categories folded by the person in cards view, keyed by {@link ListGroup}. */
 export type CollapsedGroups = ReadonlySet<ListGroup>
@@ -130,10 +107,6 @@ export const toggleCollapsed = (collapsed: CollapsedGroups, group: ListGroup): C
   if (!next.delete(group)) next.add(group)
   return next
 }
-
-/** Rows currently drawn in cards view, skipping categories folded by `collapsed`. */
-export const visibleGroupRows = <T>(groups: readonly CardGroup<T>[], collapsed: CollapsedGroups): T[] =>
-  groups.flatMap((g) => (g.group && collapsed.has(g.group) ? [] : g.rows))
 
 const shows = (filter: ListFilter, t: Torrent): boolean =>
   filter === 'all' || (filter === 'library' ? !isTemporary(t) : filter === 'temporary' ? isTemporary(t) : t.state === filter)
@@ -246,9 +219,6 @@ export const compareTorrents = (key: SortKey, dir: SortDir, customRank?: Readonl
     : va - (vb as number)
   return c !== 0 ? (dir === 'asc' ? c : -c) : tiebreak(a, b)
 }
-
-export const sortTorrents = (all: readonly Torrent[], key: SortKey, dir: SortDir, customRank?: ReadonlyMap<string, number>): Torrent[] =>
-  [...all].sort(compareTorrents(key, dir, customRank))
 
 // ------------------------------------------------------------------------------------ the throttle
 

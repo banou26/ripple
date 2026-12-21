@@ -4,7 +4,8 @@ import type { SortDir } from '../../src/torrent/list-view'
 import { expect, it } from 'vitest'
 import { renderHook } from 'vitest-browser-react'
 
-import { useOrderedTorrents } from '../../src/router/use-ordered-torrents'
+import { useOrderedEntries } from '../../src/router/use-ordered-entries'
+import { EMPTY_LIST_ORDER } from '../../src/torrent/list-order'
 
 const t = (id: string, down: number, state: Torrent['state'] = 'downloading'): Torrent => ({
   id, infoHash: id.padStart(40, '0'), name: id, size: 1_000, downloaded: 0, progress: 0.5, state, down, up: 0, peers: 0,
@@ -14,10 +15,10 @@ const t = (id: string, down: number, state: Torrent['state'] = 'downloading'): T
 const mount = async (torrents: Torrent[]) => {
   const clock = { now: 1_000_000 }
   const hook = await renderHook(
-    (props?: { torrents: Torrent[], dir: SortDir }) => useOrderedTorrents(props!.torrents, 'all', 'down', props!.dir, () => clock.now),
+    (props?: { torrents: Torrent[], dir: SortDir }) => useOrderedEntries(props!.torrents, [], 'all', '', 'down', props!.dir, EMPTY_LIST_ORDER, () => clock.now),
     { initialProps: { torrents, dir: 'desc' } },
   )
-  const drawn = () => hook.result.current.rows.map((x) => `${x.id} ${hook.result.current.groupOf(x)}`)
+  const drawn = () => hook.result.current.entries.map((x) => `${x.kind === 'torrent' ? x.torrent.id : x.group.id} ${hook.result.current.groupOf(x)}`)
   hook.result.current.interaction.onPointerEnter()
   return { clock, drawn, rerender: hook.rerender }
 }
@@ -25,7 +26,7 @@ const mount = async (torrents: Torrent[]) => {
 // the page mounts before its engine reports a torrent, and a pass more would run the whole page's body twice
 it('mounts an empty list in one pass', async () => {
   let passes = 0
-  await renderHook(() => { passes++; return useOrderedTorrents([], 'all', 'down', 'desc') })
+  await renderHook(() => { passes++; return useOrderedEntries([], [], 'all', '', 'down', 'desc', EMPTY_LIST_ORDER) })
   expect(passes).toBe(1)
 })
 

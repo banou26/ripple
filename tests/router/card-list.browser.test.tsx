@@ -14,8 +14,10 @@ import ko from '../../src/locales/ko.json'
 import ptBR from '../../src/locales/pt-BR.json'
 import tr from '../../src/locales/tr.json'
 import { useBulkSelection } from '../../src/router/bulk-selection'
-import { useOrderedTorrents } from '../../src/router/use-ordered-torrents'
-import { NO_COLLAPSED, cardGroups, readCollapsed, toggleCollapsed, visibleGroupRows, writeCollapsed } from '../../src/torrent/list-view'
+import { useOrderedEntries } from '../../src/router/use-ordered-entries'
+import { cardEntryGroups, visibleEntryTorrents } from '../../src/torrent/group-rows'
+import { EMPTY_LIST_ORDER } from '../../src/torrent/list-order'
+import { NO_COLLAPSED, NO_EXPANDED, readCollapsed, toggleCollapsed, writeCollapsed } from '../../src/torrent/list-view'
 import { showEnglish, showIn } from '../i18n/show-in'
 
 vi.mock('../../src/torrent/use-thumbnails', () => ({
@@ -53,9 +55,9 @@ const mount = async (filter: ListFilter = 'all', first: Torrent[] = LIBRARY, ini
   const clock = { now: 1_000_000 }
   const Library = ({ torrents }: { torrents: Torrent[] }) => {
     const [collapsed, setCollapsed] = useState<CollapsedGroups>(initialCollapsed)
-    const { rows, groupOf, interaction } = useOrderedTorrents(torrents, filter, 'added', 'desc', () => clock.now)
-    const groups = cardGroups(rows, filter, groupOf)
-    const bulk = useBulkSelection(visibleGroupRows(groups, collapsed))
+    const { entries, groupOf, interaction } = useOrderedEntries(torrents, [], filter, '', 'added', 'desc', EMPTY_LIST_ORDER, () => clock.now)
+    const groups = cardEntryGroups(entries, filter, groupOf)
+    const bulk = useBulkSelection(visibleEntryTorrents(groups, collapsed, NO_EXPANDED))
     return (
       <div css={style}>
         <main {...interaction}>
@@ -63,7 +65,9 @@ const mount = async (filter: ListFilter = 'all', first: Torrent[] = LIBRARY, ini
             groups={groups}
             collapsed={collapsed}
             onToggleGroup={(group) => setCollapsed((was) => toggleCollapsed(was, group))}
-            row={(x) => <TorrentRow key={x.id} t={x} {...handlers} checked={bulk.picked.has(x.infoHash!)} onPick={bulk.toggle}/>}
+            row={(entry) => entry.kind === 'torrent' && (
+              <TorrentRow key={entry.key} t={entry.torrent} {...handlers} checked={bulk.picked.has(entry.torrent.infoHash!)} onPick={bulk.toggle}/>
+            )}
           />
         </main>
         <output data-testid="picked" hidden>{bulk.rows.map((x) => x.name).join(',')}</output>

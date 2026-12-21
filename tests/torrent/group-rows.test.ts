@@ -1,13 +1,15 @@
+import type { LibraryEntry } from '../../src/torrent/group-rows'
 import type { TorrentGroup } from '../../src/torrent/groups'
-import type { Torrent } from '../../src/torrent/types'
+import type { CardGroup, ListFilter, ListGroup } from '../../src/torrent/list-view'
+import type { Torrent, TorrentState } from '../../src/torrent/types'
 
 import { describe, expect, it } from 'vitest'
 
 import {
-  buildLibraryEntries, cardEntryGroups, groupCreationTime, summarizeGroup, visibleEntryTorrents,
+  buildLibraryEntries, cardEntryGroups, entryKeyOfTorrent, groupCreationTime, summarizeGroup, visibleEntryTorrents,
 } from '../../src/torrent/group-rows'
 import { EMPTY_LIST_ORDER } from '../../src/torrent/list-order'
-import { NO_COLLAPSED } from '../../src/torrent/list-view'
+import { FILTERS, NO_COLLAPSED, NO_EXPANDED } from '../../src/torrent/list-view'
 
 const hash = (c: string) => c.repeat(40)
 
@@ -140,5 +142,49 @@ describe('inline group rows and symlink model', () => {
       order: EMPTY_LIST_ORDER,
     })
     expect(filteredEmpty).toEqual([])
+  })
+})
+
+describe('the cards under their headings', () => {
+  const entriesOf = (...states: TorrentState[]): LibraryEntry[] =>
+    states.map((state, i) => mkTorrent(String(i), { name: `${state} ${i}`, state })).map((torrent) => ({ kind: 'torrent', key: entryKeyOfTorrent(torrent), torrent }))
+  const drawn = (groups: CardGroup<LibraryEntry>[]) =>
+    groups.map(({ group, rows }) => [group, rows.map((entry) => entry.kind === 'torrent' ? entry.torrent.name : entry.group.name)])
+
+  it('stacks the headings in order, keeps the order inside each, and leaves out empty ones', () => {
+    expect(drawn(cardEntryGroups(entriesOf('missing', 'seeding', 'downloading', 'completed', 'queued'), 'all'))).toEqual([
+      ['active', ['downloading 2', 'queued 4']], ['done', ['seeding 1', 'completed 3']], ['missing', ['missing 0']],
+    ])
+  })
+
+  it('loses no row and repeats none', () => {
+    const entries = entriesOf('downloading', 'seeding', 'paused', 'queued', 'completed', 'error', 'missing', 'retrying', 'checking', 'starting')
+    const groups = cardEntryGroups(entries, 'all')
+    expect(groups.map(({ group }) => group)).toEqual(['active', 'paused', 'done', 'missing'])
+    expect(groups.flatMap(({ rows }) => rows.map(({ key }) => key)).sort()).toEqual(entries.map(({ key }) => key).sort())
+  })
+
+  /** The page hands its own, held while the pointer is in the list, so a row paused there keeps its heading. */
+  it('puts each row under the heading it is handed', () => {
+    const entries = entriesOf('downloading', 'paused')
+    expect(drawn(cardEntryGroups(entries, 'all', () => 'active'))).toEqual([['active', ['downloading 0', 'paused 1']]])
+  })
+
+  /** A heading under a one-state filter only repeats the filter, and Downloading would count rows the filter leaves out. */
+  it('draws headings only under a filter that mixes states', () => {
+    const entries = entriesOf('seeding', 'downloading')
+    for (const filter of FILTERS) {
+      const mixed = filter === 'all' || filter === 'library' || filter === 'temporary'
+      expect(drawn(cardEntryGroups(entries, filter)), filter)
+        .toEqual(mixed ? [['active', ['downloading 1']], ['done', ['seeding 0']]] : [[null, ['seeding 0', 'downloading 1']]])
+    }
+  })
+
+  it('leaves out the rows of a folded heading, and none where no heading is drawn', () => {
+    const entries = entriesOf('downloading', 'paused', 'seeding', 'missing')
+    const shown = (filter: ListFilter, folded: ListGroup[]) =>
+      visibleEntryTorrents(cardEntryGroups(entries, filter), new Set(folded), NO_EXPANDED).map(({ state }) => state)
+    expect(shown('all', ['done', 'missing'])).toEqual(['downloading', 'paused'])
+    expect(shown('seeding', ['done'])).toEqual(['downloading', 'paused', 'seeding', 'missing'])
   })
 })

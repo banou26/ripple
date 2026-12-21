@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_SORT, FILTERS, GROUP_LABEL, INCOMPLETE_HINT, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_GROUPS, NATURAL_DIR,
-  NO_COLLAPSED, NO_EXPANDED, SORT_LABEL, TEMPORARY_HINT, cardGroups, compareTorrents, filterCounts, groupOf,
-  groupTorrents, isTemporary, isVolatile, offeredFilters, readCollapsed, readExpandedGroups, readFilter, readSort,
-  readView, reclaimable, shouldReorder, sortTorrents, toggleCollapsed, toggleExpandedGroup, visibleGroupRows,
-  visibleTorrents, writeCollapsed, writeExpandedGroups, writeSort,
+  NO_COLLAPSED, NO_EXPANDED, SORT_LABEL, TEMPORARY_HINT, compareTorrents, filterCounts, groupOf,
+  isTemporary, isVolatile, offeredFilters, readCollapsed, readExpandedGroups, readFilter, readSort,
+  readView, reclaimable, shouldReorder, toggleCollapsed, toggleExpandedGroup, visibleTorrents,
+  writeCollapsed, writeExpandedGroups, writeSort,
 } from '../../src/torrent/list-view'
 import { isIncomplete } from '../../src/torrent/types'
 
@@ -19,6 +19,8 @@ import { isIncomplete } from '../../src/torrent/types'
  * sorting as zero, which claims a torrent nobody measured is the smallest; and an order that
  * reshuffles under the cursor while somebody is aiming at a button.
  */
+
+const sortTorrents = (all: readonly Torrent[], ...order: Parameters<typeof compareTorrents>): Torrent[] => [...all].sort(compareTorrents(...order))
 
 let n = 0
 const t = (over: Partial<Torrent> = {}): Torrent => ({
@@ -148,62 +150,13 @@ describe('the groups the cards stack under', () => {
     for (const [state, label] of Object.entries(under) as [TorrentState, string][]) expect(heading(state), state).toBe(label)
   })
 
-  it('stacks the groups in order, keeps the order inside each, and leaves out empty ones', () => {
-    const rows = [
-      t({ name: 'gone', state: 'missing' }),
-      t({ name: 'seed 1', state: 'seeding', progress: 1 }),
-      t({ name: 'down 1', state: 'downloading' }),
-      t({ name: 'seed 2', state: 'completed', progress: 1 }),
-      t({ name: 'down 2', state: 'queued' }),
-    ]
-    const groups = groupTorrents(rows)
-    expect(groups.map((g) => g.group)).toEqual(['active', 'done', 'missing'])
-    expect(groups.map((g) => names(g.rows))).toEqual([['down 1', 'down 2'], ['seed 1', 'seed 2'], ['gone']])
-    expect(LIST_GROUPS).toEqual(['active', 'paused', 'done', 'missing'])
-  })
-
-  it('loses no row and repeats none', () => {
-    const states: TorrentState[] = ['downloading', 'seeding', 'paused', 'queued', 'completed', 'error', 'missing', 'retrying', 'checking', 'starting']
-    const rows = states.map((state) => t({ name: state, state }))
-    expect(groupTorrents(rows).flatMap((g) => names(g.rows)).sort()).toEqual([...states].sort())
-  })
-
-  /** The page hands its own, held while the pointer is in the list, so a row paused there keeps its heading. */
-  it('puts each row where the group it is handed says', () => {
-    const paused = t({ name: 'paused', state: 'paused' })
-    const rows = [t({ name: 'down', state: 'downloading' }), paused]
-    const held = (x: Torrent) => x === paused ? 'active' as const : groupOf(x)
-    expect(groupTorrents(rows, held).map((g) => [g.group, names(g.rows)])).toEqual([['active', ['down', 'paused']]])
-  })
-
-  /** A heading under a one-state filter only repeats the filter, and Downloading would count rows the filter leaves out. */
-  it('draws headings only under a filter that mixes states', () => {
-    const rows = [t({ name: 'seed', state: 'seeding' }), t({ name: 'down', state: 'downloading' })]
-    for (const filter of ['all', 'library', 'temporary'] as const) {
-      expect(cardGroups(rows, filter).map((g) => [g.group, names(g.rows)]), filter).toEqual([['active', ['down']], ['done', ['seed']]])
-    }
-    for (const filter of FILTERS.filter((f) => f !== 'all' && f !== 'library' && f !== 'temporary')) {
-      expect(cardGroups(rows, filter).map((g) => [g.group, names(g.rows)]), filter).toEqual([[null, ['seed', 'down']]])
-    }
-  })
-
-  it('toggles collapsed categories cleanly and omits only folded groups from visible rows', () => {
+  it('folds and unfolds a category without touching the set it was given', () => {
     const afterDone = toggleCollapsed(NO_COLLAPSED, 'done')
     expect([...afterDone]).toEqual(['done'])
     expect(NO_COLLAPSED.size).toBe(0)
     const afterMissing = toggleCollapsed(afterDone, 'missing')
     expect([...afterMissing]).toEqual(['done', 'missing'])
     expect([...toggleCollapsed(afterMissing, 'done')]).toEqual(['missing'])
-
-    const rows = [
-      t({ name: 'down', state: 'downloading' }),
-      t({ name: 'held', state: 'paused' }),
-      t({ name: 'seed', state: 'seeding' }),
-      t({ name: 'gone', state: 'missing' }),
-    ]
-    const grouped = cardGroups(rows, 'all')
-    expect(names(visibleGroupRows(grouped, afterMissing))).toEqual(['down', 'held'])
-    expect(names(visibleGroupRows(cardGroups(rows, 'seeding'), afterDone))).toEqual(['down', 'held', 'seed', 'gone'])
   })
 })
 
