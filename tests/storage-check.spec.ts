@@ -61,9 +61,10 @@ test('a torrent checking files already in browser storage keeps the engine repor
   await page.goto('/')
   await page.locator('input[type=file][accept*=".torrent"]').waitFor({ state: 'attached', timeout: 30_000 })
   /*
-   * CI's browser refuses a 1 GiB write (QuotaExceededError, 2026-11-18) while navigator.storage.estimate() still reports
-   * room for it, so the size is what a write actually took, less a fifth left for the engine and the library. The
-   * torrent, and so its directory, follows from the size.
+   * CI's browser refuses a 1 GiB write while navigator.storage.estimate() still reports room for it: QuotaExceededError
+   * (2026-11-18), or an AbortError when the pipe closes before that answer lands (2026-12-21). So the size is what a
+   * write actually took, less a fifth left for the engine and the library. The torrent, and so its directory, follows
+   * from the size.
    */
   const size = await page.evaluate(async ({ name, path, fill, block, chunkSize }) => {
     const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })).getDirectoryHandle(name, { create: true })
@@ -78,8 +79,10 @@ test('a torrent checking files already in browser storage keeps the engine repor
           await writable.write(chunk)
         }
       } catch (error) {
-        await writable.abort()
-        if ((error as DOMException).name !== 'QuotaExceededError') throw error
+        await writable.abort().catch(() => {})
+        const dom = error as DOMException
+        const refused = dom.name === 'QuotaExceededError' || (dom.name === 'AbortError' && at > 0 && /data pipe/i.test(dom.message))
+        if (!refused) throw error
         return at
       }
       await writable.close()
