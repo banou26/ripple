@@ -16,7 +16,7 @@ import { personFolder } from '../utils/person-folder'
 import { installWorkerGlobals } from '../utils/worker-rig'
 
 /**
- * Films in the person's folders that they rename or sort into sub folders.
+ * Films in the person's folders that they rename or sort into sub folders, and that another program changes.
  *
  * On the real worker and the real engine, with a second engine as the peer that asks for them. The cases run in order on
  * one worker (one import per file, see worker-rig), each from where the last left it.
@@ -67,18 +67,22 @@ const film = async (name: string, sizes: Record<string, number>, entry: Partial<
   })
   return { infoHash, torrent, files: files.map(({ bytes }) => bytes) }
 }
+const changed = (bytes: Uint8Array) => bytes.map((byte, at) => (at === 40_000 ? byte ^ 1 : byte))
 
 // the engine checks them one after another, in this order
 const playing = await film('Solaris.mkv', { 'Solaris.mkv': 200_000 })
+const swapped = await film('Persona.mkv', { 'Persona.mkv': 75_000 })
 const known = await film('Mirror.mkv', { 'Mirror.mkv': 65_000 })
+const altered = await film('Jaws.mkv', { 'Jaws.mkv': 85_000 })
 const renamed = await film('Dune.mkv', { 'Dune.mkv': 100_000 })
 const sorted = await film('Show', { 'e1.mkv': 60_000, 'e2.mkv': 61_000 })
 const twin = await film('Heat.mkv', { 'Heat.mkv': 90_000 })
 const elsewhere = await film('Alien.mkv', { 'Alien.mkv': 90_000 }, { started: false })
 const older = await film('Ran.mkv', { 'Ran.mkv': 70_000 }, { saveTo: 'browser' })
+const lookalike = await film('Gone.mkv', { 'Gone.mkv': 80_000 })
 // whole pieces, as a piece shared with a file that is gone cannot pass
 const partly = await film('Season', { 'e1.mkv': 4 * PIECE, 'e2.mkv': 3 * PIECE }, { wantedFiles: [0] })
-const native = [playing, known, renamed, sorted, twin, older, partly]
+const native = [playing, swapped, known, altered, renamed, sorted, twin, older, lookalike, partly]
 
 const movies = personFolder({
   'Dune (2021).mkv': renamed.files[0]!,
@@ -87,7 +91,9 @@ const movies = personFolder({
   'A/Alien.mkv': elsewhere.files[0]!,
   'B/Heat.mkv': twin.files[0]!,
   'Not Gone.mkv': new Uint8Array(80_000).fill(7),
+  'Jaws.mkv': changed(altered.files[0]!),
   'Solaris.mkv': playing.files[0]!,
+  'Persona.mkv': swapped.files[0]!,
   'Season/e1.mkv': partly.files[0]!,
 })
 const before = personFolder({ 'Ran.mkv': older.files[0]! })
@@ -153,7 +159,9 @@ it('says nothing of a film it does not find while the browser has yet to allow a
   await until(() => expect(rig.of('ready')).toHaveLength(1))
   rig.send({ type: 'set-folders', folders: [movies.handle], waiting: true })
   // the last where it was found before
-  await Promise.all([playing, known].map(shared))
+  await Promise.all([playing, swapped, known].map(shared))
+  // checked, and not the film, which may be in the folder still to come
+  await until(() => expect(row(altered)?.status).toMatchObject({ state: 3, numPiecesHave: 5 }))
   await pumps(3)
   for (const each of native) expect(entryOf(each)?.started, each.infoHash).toBe(true)
   expect(movies.opened).not.toContain('Dune (2021).mkv')
@@ -173,6 +181,17 @@ it('tells two films of one size apart by their names', async () => {
   expect(placesOf(twin)).toEqual({ 0: 'B/Heat.mkv' })
 }, 30_000)
 
+it('never shares another file of the same size, and says Files missing', async () => {
+  await filesMissing(lookalike)
+  expect(movies.opened).toContain('Not Gone.mkv')
+  const seen = rig.of('state').flatMap(({ torrents }) => (torrents as TorrentSnapshot[]).filter((t) => t.magnet.includes(lookalike.infoHash)))
+  expect(Math.max(...seen.map((t) => t.status?.numPiecesHave ?? 0))).toBe(0)
+}, 30_000)
+
+it('says Files missing of a film another program changed, once its check has seen it', async () => {
+  await filesMissing(altered)
+}, 30_000)
+
 it('shares the files the person wants of a pack without one they left out', async () => {
   await shared(partly)
   expect(entryOf(partly)).toMatchObject({ started: true, wantedFiles: [0] })
@@ -188,6 +207,18 @@ it('goes on sharing a film renamed while it runs, once a peer asked for it and i
   expect(peer.got.every((byte) => byte === 0)).toBe(true)
   // the engine hung up on it to check the film, and a peer comes back
   await vi.waitFor(() => { peer.meet(row(playing)!.handle); expect(peer.right()).toBe(1) }, { timeout: 15_000, interval: 500 })
+}, 30_000)
+
+it('has a film whose file was gone for a moment checked again, as another may have its name now', async () => {
+  let gone = true
+  movies.refuses = (path) => {
+    if (path !== 'Persona.mkv' || !gone) return undefined
+    gone = false
+    movies.files.set(path, changed(swapped.files[0]!))
+    return 'NotFoundError'
+  }
+  expect(await read(swapped)).toBe('refused')
+  await filesMissing(swapped)
 }, 30_000)
 
 it('goes on with everything else during a long search, and finds a film in a folder allowed meanwhile', async () => {

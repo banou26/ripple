@@ -2028,11 +2028,16 @@ const doesWithout = (savePath: string, fileIndex: number, offset: number, len: n
 }
 
 /**
- * Files missing for a folder torrent with a file that is nowhere. Its Download fetches into browser storage,
+ * Files missing for a folder torrent with a file that is nowhere or was changed. Its Download fetches into browser storage,
  * as a folder takes no writes, and the move into the folder follows when it finishes.
  */
 const releaseMissing = (live: Session, h: number, ih: string) =>
   releaseStorage(live, h, ih, forPage.formatMessage({ id: 'Files missing', defaultMessage: 'Files missing' }))
+
+/** Whether the check of a folder torrent ended with a byte of a wanted file missing, which nothing can fetch there. */
+const failedCheck = (h: number): boolean =>
+  !waiting && isNativeSavePath(savePathByHandle.get(h)) && session?.status(h)?.state === 3
+  && neededHere(h).some(({ index, size }) => !hasBytes(h, index, 0, size))
 
 let looking = false
 /**
@@ -2674,9 +2679,15 @@ const init = async () => {
       // hold was asked for.
       if (!activeViewers(h).length) applyViewing(h)
     }
+    const live = session
     if (folderUnchecked.size && !waiting && !looking) {
       looking = true
-      void lookForFiles(session).finally(() => { looking = false })
+      void lookForFiles(live).finally(() => { looking = false })
+    }
+    for (const h of handles) {
+      const ih = infoHashByHandle.get(h)
+      // asked again in its turn, as a look before it may have had the torrent added again
+      if (ih && failedCheck(h)) void inLane(async () => { if (failedCheck(h)) await releaseMissing(live, h, ih) })
     }
     for (const [h] of viewers) {
       const files = session.files(h)
