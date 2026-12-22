@@ -139,7 +139,8 @@ export const takeGroupAppearance = async (tag: string | null, incoming: unknown,
     const before = fresh ? [] : mergeAppearance(heldFor(stored, tag))
     items = mergeAppearance(before, incoming)
     const afterMap = new Map(items.map((item) => [item.id, item.icon]))
-    for (const prev of before) {
+    // of the copy here, whichever account's it is: another's has no list left to name its pictures
+    for (const prev of mergeAppearance(stored?.items)) {
       if (prev.icon.kind !== 'image') continue
       const next = afterMap.get(prev.id)
       if (!next || next.kind !== 'image' || next.hash !== prev.icon.hash) {

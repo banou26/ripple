@@ -50,6 +50,8 @@ vi.mock('idb-keyval', () => {
   // added on an earlier load
   store.set('ripple:trackers:' + SOURCE, [KEPT])
   store.set('ripple:trackers:' + OTHER, [KEPT])
+  store.set('ripple:source:' + OTHER, 'the handle it is read through')
+  store.set('ripple:thumb:' + OTHER, 'its picture')
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },
@@ -83,7 +85,7 @@ it('gives a created torrent the trackers added to it on an earlier load, keeps n
   expect(store.has('ripple:trackers:' + SOURCE), 'a removed torrent left its trackers behind').toBe(false)
 
   rig.send({ type: 'clear-list' })
-  await vi.waitFor(() => expect(store.has('ripple:torrent:' + OTHER)).toBe(false))
-  expect(store.has('ripple:trackers:' + OTHER), 'a cleared list left a torrent\'s trackers behind').toBe(false)
+  await vi.waitFor(() => expect(rig.of('list').at(-1)?.list).toEqual([]))
+  expect([...store.keys()].filter((key) => key.includes(OTHER)), 'a cleared list left records of a torrent').toEqual([])
   expect([...rig.of('worker-error'), ...rig.of('error'), ...rig.of('add-failed')]).toEqual([])
 })

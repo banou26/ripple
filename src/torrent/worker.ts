@@ -3551,11 +3551,7 @@ const handleMessage = async (session: Session, m: any) => {
       await update<Persisted[]>(LIST_KEY, (prev) => { dropped = prev ?? []; return [] })
       // the previous account's removals, which would otherwise hide the next account's torrents
       await del(REMOVED_KEY).catch(() => {})
-      for (const e of dropped) {
-        await del(resumeKey(e.infoHash)).catch(() => {})
-        await del(torrentKey(e.infoHash)).catch(() => {})
-        await del(addedTrackersKey(e.infoHash)).catch(() => {})
-      }
+      for (const e of dropped) await forgetStored(e.infoHash)
       post({ type: 'list', list: [], synced: true })
     } else if (m.type === 'pause') {
       setStopReason(m.handle, 'user')
