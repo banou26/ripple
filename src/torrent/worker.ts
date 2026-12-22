@@ -279,10 +279,11 @@ const recovery = createRecoveryTracker(transport === 'relay')
 
 // the engine's -1 (empty input) and -2 (unparseable magnet or torrent file) come back widened to the top of the unsigned range; real handles count up from 1
 const addFailed = (handle: number) => handle >= 0xFFFFFF00
+const NOT_ADDED = -2 >>> 0
 
 /** Every magnet handed to the engine, typed, stored or synced. One naming two torrents gets the engine's own -2, not the last of them. */
 const addMagnet = (live: Session, magnet: string, savePath: string): number =>
-  magnetInfoHash(magnet) ? live.addMagnet(magnet, savePath) : -2 >>> 0
+  magnetInfoHash(magnet) ? live.addMagnet(magnet, savePath) : NOT_ADDED
 
 const post = (msg: any, transfer?: Transferable[]) => (self as any).postMessage(msg, transfer ?? [])
 
@@ -327,17 +328,46 @@ const sessionUptimeOf = (h: number) => {
   return now && atAdd ? sessionTotals(atAdd, readingOf(now)) : NO_TOTALS
 }
 
-// update() keeps each read-modify-write in one IDB transaction, so interleaved async handlers can't drop entries
 const loadList = async (): Promise<Persisted[]> => (await get(LIST_KEY)) ?? []
+
+/*
+ * Chrome keeps a value over 64 KB, which the list of a few dozen torrents is, in a file of its own, and can lose that
+ * file in a power cut. Every read of it then fails for good, and an `update` of it never ends. So the list has a copy.
+ */
+const LIST_COPY_KEY = `${LIST_KEY}:copy`
+const LIST_COPY_MS = 10 * 60_000
+let copyDue = 0
+
+/** The list at the start, or its copy in its place when the browser cannot read it. */
+const firstList = async (): Promise<Persisted[]> => {
+  try { return await loadList() } catch (err) {
+    const copy = await get<Persisted[]>(LIST_COPY_KEY)
+    if (!copy) throw err
+    await set(LIST_KEY, copy)
+    return copy
+  }
+}
+
+// update() keeps each read-modify-write in one IDB transaction, so interleaved async handlers can't drop entries
+const changeList = async (change: (list: Persisted[]) => Persisted[]): Promise<Persisted[]> => {
+  let list: Persisted[] = []
+  await update<Persisted[]>(LIST_KEY, (prev) => (list = change(prev ?? [])))
+  if (Date.now() >= copyDue) {
+    copyDue = Date.now() + LIST_COPY_MS
+    void set(LIST_COPY_KEY, list).catch(() => {})
+  }
+  return list
+}
 
 // the rule itself is in library.ts, where it can be tested: every field of it decides something the
 // user can lose. `over` lands after it, for a save path the merge would keep.
 const upsertList = async (entry: Persisted, over?: Partial<Persisted>) => {
-  let list: Persisted[] = []
-  await update<Persisted[]>(LIST_KEY, (prev) => {
-    list = prev ?? []
+  // after its last removal, which a clock that was ahead can have dated later than now: see Removal
+  const removal = (await get<Removal[]>(REMOVED_KEY).catch(() => undefined))?.find((r) => r.infoHash === entry.infoHash)
+  const added = { ...entry, addedAt: Math.max(entry.addedAt, (removal?.removedAt ?? 0) + 1) }
+  const list = await changeList((list) => {
     const i = list.findIndex((e) => e.infoHash === entry.infoHash)
-    const merged = { ...mergeEntry(i >= 0 ? list[i] : null, entry), ...over }
+    const merged = { ...mergeEntry(i >= 0 ? list[i] : null, added), ...over }
     if (i >= 0) list[i] = merged; else list.push(merged)
     return list
   })
@@ -347,12 +377,7 @@ const upsertList = async (entry: Persisted, over?: Partial<Persisted>) => {
 // `quiet` skips the broadcast: a lastUsedAt touch changes nothing any tab renders, and every `list`
 // message arms a debounced cloud backup write
 const patchEntries = async (patches: ReadonlyMap<string, Partial<Persisted>>, quiet = false) => {
-  let list: Persisted[] = []
-  await update<Persisted[]>(LIST_KEY, (prev) => {
-    list = prev ?? []
-    list.forEach((e, i) => { const patch = patches.get(e.infoHash); if (patch) list[i] = { ...e, ...patch } })
-    return list
-  })
+  const list = await changeList((list) => list.map((e) => ({ ...e, ...patches.get(e.infoHash) })))
   if (!quiet) post({ type: 'list', list })
 }
 const patchList = (ih: string, patch: Partial<Persisted>, quiet = false) => patchEntries(new Map([[ih, patch]]), quiet)
@@ -370,7 +395,7 @@ const keepQueueOrder = async (live: Session) => {
   const last = handles.length
   // a finished torrent's place is -1, and it goes last with those not on this device
   const placeOf = (e: Persisted) => { const at = places.get(e.infoHash) ?? -1; return at < 0 ? last : at }
-  await update<Persisted[]>(LIST_KEY, (prev) => (prev ?? []).sort((a, b) => placeOf(a) - placeOf(b)))
+  await changeList((list) => list.sort((a, b) => placeOf(a) - placeOf(b)))
 }
 
 const touchUsed = (h: number) => {
@@ -396,10 +421,16 @@ const forgetStored = async (ih: string) => {
   await forgetPlaces(ih)
 }
 const removeFromList = async (ih: string) => {
-  let list: Persisted[] = []
-  await update<Persisted[]>(LIST_KEY, (prev) => (list = (prev ?? []).filter((e) => e.infoHash !== ih)))
-  // for the cloud backup to carry, or its next write puts the entry straight back: see Removal
-  await update<Removal[]>(REMOVED_KEY, (prev) => mergeRemovals(prev, [{ infoHash: ih, removedAt: Date.now() }]))
+  // out of the copy too
+  copyDue = 0
+  let addedAt = 0
+  const list = await changeList((list) => {
+    addedAt = list.find((e) => e.infoHash === ih)?.addedAt ?? 0
+    return list.filter((e) => e.infoHash !== ih)
+  })
+  // for the cloud backup to carry, or its next write puts the entry straight back: see Removal. Not dated before the add,
+  // which a clock that was ahead can have dated later than now
+  await update<Removal[]>(REMOVED_KEY, (prev) => mergeRemovals(prev, [{ infoHash: ih, removedAt: Math.max(Date.now(), addedAt) }]))
   await forgetStored(ih)
   post({ type: 'list', list })
 }
@@ -2508,7 +2539,7 @@ const init = async () => {
    *
    * An empty library is sent as well: the question about a link waits to hear that its torrent is not here.
    */
-  void loadList()
+  void firstList()
     .then((list) => { post({ type: 'list', list }) })
     .catch(() => { /* the post-restore list below is the second chance */ })
 
@@ -2542,12 +2573,12 @@ const init = async () => {
 
 
   try {
-    const list = await loadList()
+    const list = await firstList()
     // only the entries the restore adds count: a Files missing row has no directory at all
     const cleared = !(await opfsHasData(list.filter((e) => e.started !== false).map((e) => e.savePath || SHARED_ROOT)))
     let changed = false
-    for (const e of list) {
-      if (e.started === false) continue
+    const restore = async (session: Session, e: Persisted) => {
+      if (e.started === false) return
       /*
        * A created torrent is NOT added here, whatever its entry says.
        *
@@ -2562,13 +2593,14 @@ const init = async () => {
        * So the page owns starting these: it holds the stored handle, it can ask for the grant, and it
        * sends `start-source` once it has one.
        */
-      if (e.saveTo === 'source') continue
+      if (e.saveTo === 'source') return
       const savePath = e.savePath || SHARED_ROOT
-      const resume = (await get(resumeKey(e.infoHash)))
-      const bytes = (await get(torrentKey(e.infoHash)))
-      if (cleared && resume && resume.byteLength) {
+      // one the browser cannot read back is one it no longer has
+      const resume = await get<Uint8Array>(resumeKey(e.infoHash)).catch(() => undefined)
+      const bytes = await get<Uint8Array>(torrentKey(e.infoHash)).catch(() => undefined)
+      if (cleared && resume?.byteLength) {
         await del(resumeKey(e.infoHash)).catch(() => {})
-        e.started = false; changed = true; continue
+        e.started = false; changed = true; return
       }
       if (e.private !== true && ((bytes?.byteLength && isPrivateTorrent(bytes)) || (resume?.byteLength && resumeHasPrivateInfo(resume)))) {
         e.private = true
@@ -2582,21 +2614,16 @@ const init = async () => {
       const places = isNativeSavePath(savePath) && await get<Places>(placesKey(e.infoHash)).catch(() => undefined)
       if (places) placesByPath.set(savePath, places)
       dropReader(session, e.infoHash)
-      const h = safeResume
-        ? session.addTorrentWithResume(safeResume, savePath)
-        : bytes && bytes.byteLength
-          ? session.addTorrentFile(bytes, savePath)
-          : isPriv
-            ? -2 >>> 0
-            : addMagnet(session, e.magnet, savePath)
+      let h = safeResume ? session.addTorrentWithResume(safeResume, savePath) : NOT_ADDED
+      const resumed = !addFailed(h)
+      if (!resumed && bytes?.byteLength) h = session.addTorrentFile(bytes, savePath)
+      // never a private one by its bare magnet, which asks the public DHT
+      if (addFailed(h) && !isPriv) h = addMagnet(session, e.magnet, savePath)
       if (addFailed(h)) {
-        // A private torrent whose resume blob and .torrent file are both absent or non-private cannot
-        // fall back to its bare magnet (public DHT); leave it as a ghost.
-        if (isPriv && !safeResume && !bytes?.byteLength) {
-          e.started = false
-          changed = true
-        }
-        continue
+        // a ghost, which can be removed or given its .torrent file
+        e.started = false
+        changed = true
+        return
       }
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
       if (isNativeSavePath(savePath)) {
@@ -2635,11 +2662,13 @@ const init = async () => {
       // started, only releases it: it comes back running, with no saved state or one saved while it ran, and asked a
       // web source for up to 16 MiB before that pump (swarm rig, 2026-11-14). A saved state only under
       // /cache, and none in a folder, as releasing the hold would clear its upload mode.
-      if (e.ephemeral && !isNativeSavePath(savePath) && (!resume?.byteLength || isCacheSavePath(savePath))) {
+      if (e.ephemeral && !isNativeSavePath(savePath) && (!resumed || isCacheSavePath(savePath))) {
         holdingUpload.add(h)
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
       }
     }
+    // one that fails leaves the others alone
+    for (const e of list) await restore(session, e).catch((err) => { console.error('[worker] restore failed', err) })
     if (changed) await set(LIST_KEY, list)
   } catch (err) { console.error('[worker] restore failed', err) }
 
@@ -3749,15 +3778,14 @@ const handleMessage = async (session: Session, m: any) => {
     } else if (m.type === 'import-list') {
       let removals: Removal[] = []
       await update<Removal[]>(REMOVED_KEY, (prev) => (removals = mergeRemovals(prev, m.removed)))
-      let list: Persisted[] = []
       let dropped: Persisted[] = []
       let changed = false
       const newlyPrivate: string[] = []
-      await update<Persisted[]>(LIST_KEY, (prev) => {
+      let list = await changeList((prev) => {
         newlyPrivate.length = 0
-        const applied = applyRemovals(prev ?? [], Array.isArray(m.list) ? m.list : [], removals)
-        list = applied.list
-        dropped = (prev ?? []).filter((e) => !list.includes(e))
+        const applied = applyRemovals(prev, Array.isArray(m.list) ? m.list : [], removals)
+        const { list } = applied
+        dropped = prev.filter((e) => !list.includes(e))
         changed = dropped.length > 0
         const byHash = new Map(list.map((e) => [e.infoHash, e]))
         for (const e of applied.incoming) {
@@ -3856,7 +3884,8 @@ const handleMessage = async (session: Session, m: any) => {
       // moment and for the reason a person could understand.
       for (const h of [...handles]) { failReads(h, TORRENT_REMOVED); session.removeTorrent(h, true); untrack(h) }
       let dropped: Persisted[] = []
-      await update<Persisted[]>(LIST_KEY, (prev) => { dropped = prev ?? []; return [] })
+      copyDue = 0
+      await changeList((list) => { dropped = list; return [] })
       // the previous account's removals, which would otherwise hide the next account's torrents
       await del(REMOVED_KEY).catch(() => {})
       for (const e of dropped) await forgetStored(e.infoHash)
