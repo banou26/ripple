@@ -74,9 +74,12 @@ describe('the lock agrees with the manifest', () => {
     expect(missing).toEqual([])
   })
 
-  // a caret on 0.0.x is one exact version, so a range other than media-player's installs a second copy under it
-  it('asks for the @banou/ponyfill media-player does, so one copy serves both', () => {
-    expect(entry('node_modules/@banou/media-player').dependencies?.['@banou/ponyfill']).toBe(declared.dependencies?.['@banou/ponyfill'])
+  // a caret on 0.0.x is one exact version, so media-player's own range would install a second copy: the override gives it
+  // this one, which then has to be no older than the one it asks for
+  it('one @banou/ponyfill serves media-player too, and is as new as it asks for', () => {
+    const [ours, players] = [declared.dependencies, entry('node_modules/@banou/media-player').dependencies]
+      .map((dependencies) => parse(dependencies?.['@banou/ponyfill']?.slice(1) ?? ''))
+    expect(atLeast(ours!, players!)).toBe(true)
     expect(installed(/(^|\/)node_modules\/@banou\/ponyfill$/).map(([path]) => path)).toEqual(['node_modules/@banou/ponyfill'])
   })
 
