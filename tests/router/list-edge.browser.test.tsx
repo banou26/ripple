@@ -58,7 +58,7 @@ const mount = async (view: 'cards' | 'table', { above = 0, dock = 0 } = {}) => {
         />
         <main>
           {view === 'table'
-            ? <TorrentTable torrents={torrents} sortKey="added" sortDir="desc" onSort={noop} selectedId={null} onSelect={noop} onOptions={noop} picked={new Set()} onPick={noop}/>
+            ? <TorrentTable torrents={torrents} sortKey="added" sortDir="desc" onSort={noop} selectedKey={null} onSelect={noop} onOptions={noop} picked={new Set()} onPick={noop}/>
             : torrents.map((t) => (
               <TorrentRow
                 key={t.id} t={t} onToggle={noop} onSave={noop} onSaveZip={noop}

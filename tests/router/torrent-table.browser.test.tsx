@@ -47,7 +47,7 @@ const mount = (over: Partial<Parameters<typeof TorrentTable>[0]> = {}) => {
     sortKey: 'added' as const,
     sortDir: 'desc' as const,
     onSort: vi.fn(),
-    selectedId: null,
+    selectedKey: null,
     onSelect: vi.fn(),
     onOptions: vi.fn(),
     picked: new Set<string>() as ReadonlySet<string>,
@@ -178,7 +178,7 @@ describe('the torrent table', () => {
 
   it('shows which row the dock is about', async () => {
     const rows = [t(), t()]
-    const { screen } = mount({ torrents: rows, selectedId: rows[1]!.id })
+    const { screen } = mount({ torrents: rows, selectedKey: rows[1]!.id })
     const selected = (await screen).container.querySelectorAll('tbody tr[data-selected]')
     expect(selected).toHaveLength(1)
   })
@@ -200,7 +200,7 @@ describe('the torrent table', () => {
 
   it('keeps the ticked rows and the dock\'s row apart', async () => {
     const rows = [t({ infoHash: 'b'.repeat(40) }), t({ infoHash: 'c'.repeat(40) })]
-    const { screen } = mount({ torrents: rows, picked: new Set([rows[0]!.infoHash!]), selectedId: rows[1]!.id })
+    const { screen } = mount({ torrents: rows, picked: new Set([rows[0]!.infoHash!]), selectedKey: rows[1]!.infoHash! })
     const [first, second] = [...(await screen).container.querySelectorAll('tbody tr')]
     expect(first!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true)
     expect(first!.hasAttribute('data-selected')).toBe(false)

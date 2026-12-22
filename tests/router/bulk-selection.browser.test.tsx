@@ -152,7 +152,7 @@ const library = async (view: 'cards' | 'table', drawn: Torrent[]) => {
       ? (
         <TorrentTable
           torrents={drawn} sortKey="name" sortDir="asc" onSort={vi.fn()}
-          selectedId={null} onSelect={onSelect} onOptions={onOptions} picked={bulk.picked} onPick={bulk.toggle}
+          selectedKey={null} onSelect={onSelect} onOptions={onOptions} picked={bulk.picked} onPick={bulk.toggle}
         />
       )
       : (

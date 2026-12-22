@@ -48,7 +48,9 @@ const ACTIVE_PRIORITY: readonly TorrentState[] = ['downloading', 'checking', 'qu
 export const groupCreationTime = (group: TorrentGroup): number =>
   Math.min(group.namedAt, ...group.members.map((m) => m.at))
 
-export const entryKeyOfTorrent = (t: Torrent): `t:${string}` => `t:${t.infoHash ?? t.id}`
+/** Names a row for as long as its torrent is listed. Its id does not: every engine gives the torrent one of its own. */
+export const rowKey = (t: Torrent): string => t.infoHash ?? t.id
+export const entryKeyOfTorrent = (t: Torrent): `t:${string}` => `t:${rowKey(t)}`
 export const entryKeyOfGroup = (group: TorrentGroup): `g:${string}` => `g:${group.id}`
 
 const rankOfState = (state: TorrentState): number => (state === 'missing' ? 2 : state === 'starting' ? 1 : 0)
@@ -313,7 +315,7 @@ export const visibleEntryTorrents = (
   const seen = new Set<string>()
   const out: Torrent[] = []
   const push = (t: Torrent) => {
-    const key = t.infoHash ?? t.id
+    const key = rowKey(t)
     if (seen.has(key)) return
     seen.add(key)
     out.push(t)

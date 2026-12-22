@@ -59,7 +59,7 @@ const library = async (view: 'cards' | 'table', open?: Torrent) => {
           ? (
             <TorrentTable
               torrents={ROWS} sortKey="name" sortDir="asc" onSort={noop}
-              selectedId={open?.id ?? null} onSelect={noop} onOptions={noop} picked={bulk.picked} onPick={bulk.toggle}
+              selectedKey={open?.infoHash ?? null} onSelect={noop} onOptions={noop} picked={bulk.picked} onPick={bulk.toggle}
             />
           )
           : ROWS.map((x) => <TorrentRow key={x.id} t={x} {...handlers} selected={x.id === open?.id} checked={bulk.picked.has(x.infoHash!)} onPick={bulk.toggle}/>)}

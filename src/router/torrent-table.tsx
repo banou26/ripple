@@ -16,6 +16,7 @@ import { ChevronRight, CircleDashed, Clock, Ellipsis, Folder, TriangleAlert } fr
 import { defineMessage, useIntl } from 'react-intl'
 
 import { DEFAULT_ICON } from '../torrent/group-appearance'
+import { rowKey } from '../torrent/group-rows'
 import { INCOMPLETE_HINT, NATURAL_DIR, SORT_LABEL, TEMPORARY_HINT, reclaimable } from '../torrent/list-view'
 import { noPeersLine } from '../torrent/no-peers'
 import { unavailableLine } from '../torrent/unavailable'
@@ -353,7 +354,8 @@ export type TorrentTableProps = {
   sortKey: SortKey
   sortDir: SortDir
   onSort: (key: SortKey, dir: SortDir) => void
-  selectedId: string | null
+  /** The row the dock shows, by {@link rowKey}. */
+  selectedKey: string | null
   onSelect: (t: Torrent) => void
   onOptions: (t: Torrent, at: MenuPosition | null, parentGroupId?: string) => void
   /** The ticked rows, by info hash, which are not the one row the dock shows. */
@@ -377,7 +379,7 @@ export const TorrentTable = ({
   sortKey,
   sortDir,
   onSort,
-  selectedId,
+  selectedKey,
   onSelect,
   onOptions,
   picked,
@@ -407,7 +409,7 @@ export const TorrentTable = ({
         key={key}
         className={parentGroupId ? 'group-child' : undefined}
         data-state={t.state}
-        data-selected={t.id === selectedId || undefined}
+        data-selected={rowKey(t) === selectedKey || undefined}
         data-picked={(pickable(t) && picked.has(t.infoHash)) || undefined}
         {...dragPropsFor(dragKey, dragPayload, !parentGroupId && !!t.infoHash)}
         {...rowClicks((shift) => onPick(t, shift), () => onSelect(t))}
@@ -607,7 +609,7 @@ export const TorrentTable = ({
             ? summary.members.map((m) => renderTorrentRow(
               m,
               `group:${group.id}:${m.id}`,
-              `child:${group.id}:${m.infoHash ?? m.id}`,
+              `child:${group.id}:${rowKey(m)}`,
               m.infoHash ? { kind: 'member', groupId: group.id, infoHash: m.infoHash } : null,
               group.id,
             ))

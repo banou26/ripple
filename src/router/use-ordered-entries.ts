@@ -6,7 +6,7 @@ import type { Torrent } from '../torrent/types'
 
 import { useCallback, useRef, useState } from 'react'
 
-import { buildLibraryEntries, entryGroupOf } from '../torrent/group-rows'
+import { buildLibraryEntries, entryGroupOf, rowKey } from '../torrent/group-rows'
 import { isVolatile, shouldReorder } from '../torrent/list-view'
 
 type GroupHold = { groups: ReadonlyMap<OrderKey, ListGroup>, movedAt: number | null }
@@ -76,7 +76,7 @@ export const useOrderedEntries = (
       const prevM = heldMembers.current.get(e.group.id)
       if (!prevM || prevM.length !== e.summary.members.length) return true
       const prevSet = new Set(prevM)
-      return e.summary.members.some((m) => !prevSet.has(m.infoHash ?? m.id))
+      return e.summary.members.some((m) => !prevSet.has(rowKey(m)))
     })
 
   const touching = interacting.current
@@ -91,7 +91,7 @@ export const useOrderedEntries = (
     heldOrder.current = fresh.map((e) => e.key)
     const nextMembers = new Map<string, string[]>()
     for (const e of fresh) {
-      if (e.kind === 'group') nextMembers.set(e.group.id, e.summary.members.map((m) => m.infoHash ?? m.id))
+      if (e.kind === 'group') nextMembers.set(e.group.id, e.summary.members.map(rowKey))
     }
     heldMembers.current = nextMembers
     heldAt.current = currentNow
@@ -109,7 +109,7 @@ export const useOrderedEntries = (
     }
     const orderIds = heldMembers.current.get(entry.group.id)
     if (!orderIds) { entries.push(entry); continue }
-    const byId = new Map(entry.summary.members.map((m) => [m.infoHash ?? m.id, m]))
+    const byId = new Map(entry.summary.members.map((m) => [rowKey(m), m]))
     const orderedMembers = orderIds.flatMap((id) => {
       const m = byId.get(id)
       return m ? [m] : []

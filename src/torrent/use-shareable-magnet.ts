@@ -2,6 +2,7 @@ import type { Torrent } from './types'
 
 import { useEffect, useState } from 'react'
 
+import { rowKey } from './group-rows'
 import { magnetToCopy } from './torrent-export'
 
 /**
@@ -14,18 +15,18 @@ import { magnetToCopy } from './torrent-export'
  * once this answers, one read later, and the click writes a string it already holds.
  */
 export const useShareableMagnet = (t: Torrent | undefined): { magnet: string | undefined | null } | null => {
-  const [read, setRead] = useState<{ id: string, from: string | undefined, isPrivate: boolean, magnet: string | undefined | null } | null>(null)
-  const id = t?.id
+  const [read, setRead] = useState<{ key: string, from: string | undefined, isPrivate: boolean, magnet: string | undefined | null } | null>(null)
+  const key = t && rowKey(t)
   const infoHash = t?.infoHash
   const from = t?.magnet
   const isPrivate = t?.private === true
   useEffect(() => {
-    if (id === undefined) return
+    if (key === undefined) return
     let live = true
-    void magnetToCopy({ infoHash, magnet: from, private: isPrivate }).then(({ magnet }) => { if (live) setRead({ id, from, isPrivate, magnet }) })
+    void magnetToCopy({ infoHash, magnet: from, private: isPrivate }).then(({ magnet }) => { if (live) setRead({ key, from, isPrivate, magnet }) })
     return () => { live = false }
-  }, [id, infoHash, from, isPrivate])
-  return t && read?.id === t.id && read.from === t.magnet && read.isPrivate === isPrivate ? read : null
+  }, [key, infoHash, from, isPrivate])
+  return t && read?.key === rowKey(t) && read.from === t.magnet && read.isPrivate === isPrivate ? read : null
 }
 
 export type ShareableMagnets = { magnets: string[], left: number }

@@ -107,7 +107,7 @@ import { createGroup, deleteGroup, putInGroup, renameGroup, takeOutOfGroup, torr
 import type { TorrentGroup } from '../torrent/groups'
 import { DEFAULT_ICON, type GroupIcon, clearGroupAppearance, saveGroupImage, setGroupIcon, useGroupAppearance } from '../torrent/group-appearance'
 import { removeFromListOrder, saveGroupMemberOrder, saveTopOrder, useListOrder } from '../torrent/list-order'
-import { cardEntryGroups, summarizeGroup, visibleEntryTorrents, type GroupEntry, type GroupSummary } from '../torrent/group-rows'
+import { cardEntryGroups, rowKey, summarizeGroup, visibleEntryTorrents, type GroupEntry, type GroupSummary } from '../torrent/group-rows'
 import {
   GROUP_LABEL, INCOMPLETE_HINT, LIST_GROUPS, NO_COLLAPSED, TEMPORARY_HINT,
   filterCounts, readCollapsed, readFilter, readSort, readView, reclaimable, toggleCollapsed,
@@ -2240,8 +2240,8 @@ export const TorrentRow = memo(({
          * for a menu also opened the detail panel, or swapped what an already open one was showing,
          * neither of which was asked for.
          *
-         * Nothing needs the selection anyway. The menu carries its own subject (`menu.id`, not
-         * `selectedId`), it opens at the pointer on the row it belongs to, and it names that torrent
+         * Nothing needs the selection anyway. The menu carries its own subject (`menu.key`, not
+         * `selectedKey`), it opens at the pointer on the row it belongs to, and it names that torrent
          * in its own label, so there is no ambiguity left for a selection to resolve.
          */
         openOptions({ x: e.clientX, y: e.clientY })
@@ -3135,8 +3135,8 @@ const Home = () => {
    * Which torrent's options are open, and in which surface. Held here rather than per row because
    * only one may be open at a time, and because both surfaces have to sit above every row.
    */
-  const [menu, setMenu] = useState<{ id: string, at: MenuPosition, groupId?: string } | null>(null)
-  const [optionsTarget, setOptionsTarget] = useState<{ id: string, groupId?: string } | null>(null)
+  const [menu, setMenu] = useState<{ key: string, at: MenuPosition, groupId?: string } | null>(null)
+  const [optionsTarget, setOptionsTarget] = useState<{ key: string, groupId?: string } | null>(null)
   const [groupMenu, setGroupMenu] = useState<{ id: string, at: MenuPosition } | null>(null)
   const [groupOptionsId, setGroupOptionsId] = useState<string | null>(null)
   /**
@@ -3154,14 +3154,14 @@ const Home = () => {
 
   // The torrent the dock shows. A click on its row leaves it selected, since a second click there is somebody reading, not
   // closing: the dock's own button and Escape close it.
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const onSelect = useCallback((t: Torrent) => setSelectedId(t.id), [])
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const onSelect = useCallback((t: Torrent) => setSelectedKey(rowKey(t)), [])
 
   const onOptions = useCallback((t: Torrent, at: MenuPosition | null, parentGroupId?: string) => {
     setGroupMenu(null)
     setGroupOptionsId(null)
-    if (at) { setOptionsTarget(null); setMenu({ id: t.id, at, groupId: parentGroupId }) }
-    else { setMenu(null); setOptionsTarget({ id: t.id, groupId: parentGroupId }) }
+    if (at) { setOptionsTarget(null); setMenu({ key: rowKey(t), at, groupId: parentGroupId }) }
+    else { setMenu(null); setOptionsTarget({ key: rowKey(t), groupId: parentGroupId }) }
   }, [])
 
   const onGroupOptions = useCallback((g: TorrentGroup, at: MenuPosition | null) => {
@@ -3241,7 +3241,7 @@ const Home = () => {
     setKept: (kept) => { void onSetKept(t, kept) },
     setFirstLast: (on) => client.setPlan(Number(t.id), { wanted: t.wantedFiles, firstLast: on }),
     pickFolder,
-    limitRate: (direction) => setRateEdit({ scope: { torrent: t.id }, direction }),
+    limitRate: (direction) => setRateEdit({ scope: { torrent: rowKey(t) }, direction }),
     // the row's Watch is a <Link>; from a menu it has to navigate itself
     watch: () => { const href = watchHref(t); if (href) void navigate(href) },
     save: () => { const only = onlyChosenFile(t); if (only) onSave(t, only.index); else onSaveZip(t) },
@@ -3256,11 +3256,12 @@ const Home = () => {
   }
 
   /**
-   * Looked up by id on every render rather than captured when the surface opened, so a switch
+   * Looked up by key on every render rather than captured when the surface opened, so a switch
    * shows what the ENGINE now reports. A captured torrent would leave every toggle frozen at the
    * value it had when the menu opened, including after the change it just made.
    */
-  const selectedTorrent = selectedId ? torrents.find((t) => t.id === selectedId) : undefined
+  const rowOf = (key: string | null | undefined) => torrents.find((t) => rowKey(t) === key)
+  const selectedTorrent = rowOf(selectedKey)
   // the dock keys by file index; the page keys by torrent-and-index, since one map covers every row
   const dockSaving: Record<number, number> = {}
   selectedTorrent?.files?.forEach((_, i) => {
@@ -3268,8 +3269,8 @@ const Home = () => {
     if (at != null) dockSaving[i] = at
   })
 
-  const menuTorrent = menu ? torrents.find((t) => t.id === menu.id) : undefined
-  const optionsTorrent = optionsTarget ? torrents.find((t) => t.id === optionsTarget.id) : undefined
+  const menuTorrent = rowOf(menu?.key)
+  const optionsTorrent = rowOf(optionsTarget?.key)
   // one of the two is open at a time, and both offer Copy magnet, so neither opens before this is read
   const shared = useShareableMagnet(menuTorrent ?? optionsTorrent)
 
@@ -3339,33 +3340,18 @@ const Home = () => {
 
   /*
    * `?torrent=<info hash>` opens that torrent when the page loads, which is how the embedded player
-   * links back here for the release somebody is watching inside another site.
-   *
-   * An INFO HASH, resolved to a row id here rather than carried as one: a row id is a libtorrent
-   * handle, a counter inside one session, so a link holding one would open a different torrent in the
-   * next engine. See HomeOptions.
-   *
-   * IT FOLLOWS THE ROW ACROSS ITS ID CHANGING, which a one-shot version got wrong. A torrent the
-   * engine has not reached yet is a `starting` row under `starting:<hash>`, and the same torrent a
-   * second later is a live row under its handle. Selecting the first one silently loses the selection
-   * when it becomes the second, and `StartingRow` draws no selected state anyway, so the page just
-   * sat there looking untouched. Which of the two a link landed on was pure timing.
-   *
-   * `applied` is what keeps that from fighting the person: it holds the id this put there last, and
-   * the moment the selection is anything else, because they closed the panel or opened another row,
-   * this stops touching it.
+   * links back here for the release somebody is watching inside another site. Once, as soon as it is
+   * listed: from then on the panel is the person's to close, or to fill with another.
    */
   const applied = useRef<string | null>(null)
   const wanted = params.get('torrent')
   useEffect(() => {
-    if (!wanted) return
+    if (!wanted || applied.current === wanted) return
     const row = torrents.find((t) => sameInfoHash(t.infoHash, wanted))
-    if (!row || applied.current === row.id) return
-    // they have moved the selection since, so it is theirs now
-    if (applied.current !== null && selectedId !== applied.current) return
-    applied.current = row.id
-    setSelectedId(row.id)
-  }, [wanted, torrents, selectedId])
+    if (!row) return
+    applied.current = wanted
+    setSelectedKey(rowKey(row))
+  }, [wanted, torrents])
 
   // the same torrent from the player that opened this tab, or the add dialog for the link's magnet
   useTakeFromPlayer(wanted, () => {
@@ -3397,9 +3383,7 @@ const Home = () => {
     }
   }, [])
 
-  const rateEditTorrent = rateEdit && typeof rateEdit.scope === 'object'
-    ? torrents.find((t) => t.id === (rateEdit.scope as { torrent: string }).torrent)
-    : undefined
+  const rateEditTorrent = rateEdit && typeof rateEdit.scope === 'object' ? rowOf(rateEdit.scope.torrent) : undefined
 
   const applyRateEdit = (bytesPerSecond: number) => {
     if (!rateEdit) return
@@ -4061,8 +4045,8 @@ const Home = () => {
   const shownUniqueCount = useMemo(() => {
     const seen = new Set<string>()
     for (const e of entries) {
-      if (e.kind === 'torrent') seen.add(e.torrent.infoHash ?? e.torrent.id)
-      else for (const m of e.summary.members) seen.add(m.infoHash ?? m.id)
+      if (e.kind === 'torrent') seen.add(rowKey(e.torrent))
+      else for (const m of e.summary.members) seen.add(rowKey(m))
     }
     return seen.size
   }, [entries])
@@ -4485,7 +4469,7 @@ const Home = () => {
                 onGroupOptions={onGroupOptions}
                 transport={transport}
                 sortKey={listSort.key} sortDir={listSort.dir} onSort={chooseSort}
-                selectedId={selectedId}
+                selectedKey={selectedKey}
                 onSelect={onSelect}
                 onOptions={onOptions}
                 picked={bulk.picked}
@@ -4512,7 +4496,7 @@ const Home = () => {
                       onSaveZip={onSaveZip}
                       onStart={onStart}
                       onOptions={onOptions}
-                      selected={t.id === selectedId}
+                      selected={rowKey(t) === selectedKey}
                       onSelect={onSelect}
                       checked={!!t.infoHash && bulk.picked.has(t.infoHash)}
                       onPick={bulk.toggle}
@@ -4543,7 +4527,7 @@ const Home = () => {
                       isDragging={draggingKey === entry.key}
                       dragActions={dragActions}
                     >
-                      {expanded && summary.members.map((m) => renderRow(m, `group:${g.id}:${m.id}`, `child:${g.id}:${m.infoHash ?? m.id}`, g.id))}
+                      {expanded && summary.members.map((m) => renderRow(m, `group:${g.id}:${m.id}`, `child:${g.id}:${rowKey(m)}`, g.id))}
                     </GroupRow>
                   )
                 }}
@@ -4594,7 +4578,7 @@ const Home = () => {
           saving={dockSaving}
           onSave={(i) => onSave(selectedTorrent, i)}
           onDelete={(f, bytes) => onDeleteFile(selectedTorrent, f, bytes)}
-          onClose={() => setSelectedId(null)}
+          onClose={() => setSelectedKey(null)}
         />
       )}
 
