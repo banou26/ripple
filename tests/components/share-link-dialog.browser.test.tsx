@@ -237,6 +237,15 @@ describe('the share link dialog, once it has a torrent', () => {
     await expect.poll(() => query().get('files')).toBe('2')
   })
 
+  it('unticks the file pressed and no other', async () => {
+    const { query } = await mount(PADDED)
+    await userEvent.click(dialog().querySelector('details.files summary') as HTMLElement)
+    const boxes = () => [...dialog().querySelectorAll<HTMLInputElement>('.file input[type="checkbox"]')]
+    await userEvent.click(boxes()[0]!)
+    expect(boxes().map((box) => box.checked)).toEqual([false, true])
+    expect(query().get('files')).toBe('2')
+  })
+
   it('names the watched file by engine index, not by its position after the pads are dropped', async () => {
     const { query } = await mount(PADDED)
     await userEvent.click(dialog().querySelector('button[aria-pressed="false"]') as HTMLElement)

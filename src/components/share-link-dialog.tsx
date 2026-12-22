@@ -596,7 +596,7 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
 
   const toggle = (index: number) =>
     setPicked((prev) => {
-      const set = new Set(prev ?? [...Array(fileCount).keys()])
+      const set = new Set(prev ?? files?.map((f) => f.index))
       if (set.has(index)) set.delete(index)
       else set.add(index)
       return [...set].sort((a, b) => a - b)
