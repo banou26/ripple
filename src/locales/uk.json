@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Завеликий, щоб завантажити його тут заздалегідь, тому він відтворюється потоком під час перегляду. У Ripple (посилання вгорі), якщо дозволити більше місця, його можна завантажити повністю, але без наступної серії, відстеження та спільного перегляду.",
   "Too many files for one torrent. Pick a smaller folder.": "Забагато файлів для одного торрента. Виберіть меншу теку.",
   "Torrent details": "Подробиці торрента",
+  "Torrent removed": "Торрент вилучено",
   "Torrent: {state}": "Торрент: {state}",
   "Total download rate limit": "Загальне обмеження швидкості завантаження",
   "Total size": "Загальний розмір",

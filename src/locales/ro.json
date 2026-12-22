@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Prea mare pentru a fi descărcat în avans aici, așa că se redă în flux în timp ce vizionați. În Ripple (linkul din antet), cu mai mult spațiu permis, poate fi descărcat complet, fără episodul următor, urmărire sau vizionare împreună.",
   "Too many files for one torrent. Pick a smaller folder.": "Prea multe fișiere pentru un singur torrent. Alegeți un dosar mai mic.",
   "Torrent details": "Detaliile torrentului",
+  "Torrent removed": "Torrent eliminat",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Limită totală de descărcare",
   "Total size": "Dimensiune totală",

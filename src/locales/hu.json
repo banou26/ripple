@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Túl nagy ahhoz, hogy itt előre letöltődjön, ezért nézés közben streamelődik. A Ripple-ben (fejléc link) több engedélyezett hellyel teljesen letölthető, de következő rész, követés és közös nézés nélkül.",
   "Too many files for one torrent. Pick a smaller folder.": "Túl sok fájl egy torrenthez. Válassz kisebb mappát.",
   "Torrent details": "Torrent részletei",
+  "Torrent removed": "Torrent eltávolítva",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Teljes letöltési korlát",
   "Total size": "Teljes méret",

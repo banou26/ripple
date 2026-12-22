@@ -236,6 +236,13 @@ describe('the watch route', () => {
     expect(readable.container.querySelector('[data-testid="open-download-page"]')).not.toBeNull()
   })
 
+  it('says that the film was removed in the library, rather than loading for good', async () => {
+    state.current = torrent({ snapshot: null, removed: true })
+    const screen = await mount()
+    await expect.element(screen.getByText('Torrent removed')).toBeInTheDocument()
+    expect(screen.container.textContent).not.toContain('Loading metadata…')
+  })
+
   it('lets the filename give way to the numbers rather than running under them', async () => {
     // The bug this replaced: the player drew the title full width in its own layer and the readout
     // in another, so on a phone the filename ellipsized against the WHOLE width and then ran

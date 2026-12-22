@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Te groot om hier vooraf te downloaden, dus het streamt terwijl je kijkt. In Ripple (link in de kop) kan het met meer toegestane ruimte volledig downloaden, zonder volgende aflevering, bijhouden of samen kijken.",
   "Too many files for one torrent. Pick a smaller folder.": "Te veel bestanden voor één torrent. Kies een kleinere map.",
   "Torrent details": "Torrentdetails",
+  "Torrent removed": "Torrent verwijderd",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Totale downloadlimiet",
   "Total size": "Totale grootte",

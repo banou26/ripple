@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "यहां पहले से डाउनलोड करने के लिए बहुत बड़ा है, इसलिए यह देखते समय स्ट्रीम होता है। Ripple (हेडर का लिंक) में ज़्यादा जगह की अनुमति के साथ यह पूरा डाउनलोड हो सकता है, लेकिन अगले एपिसोड, ट्रैकिंग या साथ देखने के बिना।",
   "Too many files for one torrent. Pick a smaller folder.": "एक टॉरेंट के लिए बहुत ज़्यादा फ़ाइलें। कोई छोटा फ़ोल्डर चुनें।",
   "Torrent details": "टॉरेंट की जानकारी",
+  "Torrent removed": "टॉरेंट हटाया गया",
   "Torrent: {state}": "टॉरेंट: {state}",
   "Total download rate limit": "कुल डाउनलोड सीमा",
   "Total size": "कुल साइज़",

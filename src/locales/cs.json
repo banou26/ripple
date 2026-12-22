@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Je to příliš velké na předběžné stažení, proto se to tu streamuje během sledování. V Ripple (odkaz v záhlaví) se to s větším povoleným místem dá stáhnout celé, ale bez dalšího dílu, sledování pokroku a společného sledování.",
   "Too many files for one torrent. Pick a smaller folder.": "Příliš mnoho souborů pro jeden torrent. Vyberte menší složku.",
   "Torrent details": "Podrobnosti o torrentu",
+  "Torrent removed": "Torrent odebrán",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Celkový limit stahování",
   "Total size": "Celková velikost",

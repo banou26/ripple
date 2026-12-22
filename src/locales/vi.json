@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Quá lớn để tải xuống trước ở đây, nên được phát trực tuyến khi bạn xem. Trong Ripple (liên kết ở đầu trang), khi cho phép thêm dung lượng, có thể tải xuống toàn bộ, nhưng không có tập tiếp theo, theo dõi hay xem chung.",
   "Too many files for one torrent. Pick a smaller folder.": "Quá nhiều tệp cho một torrent. Hãy chọn thư mục nhỏ hơn.",
   "Torrent details": "Chi tiết torrent",
+  "Torrent removed": "Torrent đã bị gỡ",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Tổng giới hạn tải xuống",
   "Total size": "Tổng kích thước",

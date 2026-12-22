@@ -383,6 +383,37 @@ describe('the player hook\'s words', () => {
     await screen.unmount()
   })
 
+  it('says once its torrent was removed in the library, and takes it back when it is added again', async () => {
+    const Said = () => <p>{usePlayerTorrent(MAGNET, 0).removed ? 'removed' : 'here'}</p>
+    const snapshot = { handle: 7, magnet: MAGNET, files: null } as TorrentSnapshot
+    const screen = await render(<Said />)
+    const says = async (words: string) => {
+      // whatever the last state changes is drawn by then
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(screen.container.textContent).toBe(words)
+    }
+    // the engine is told of the torrent, and lists it once it has read the magnet
+    for (let state = 0; state < 3; state++) listeners.state([])
+    await says('here')
+    listeners.state([snapshot])
+    // a move into the folder: gone for one state, then back
+    listeners.state([])
+    listeners.state([snapshot])
+    listeners.state([])
+    await says('here')
+
+    listeners.state([])
+    await says('removed')
+    listeners.state([snapshot])
+    await says('here')
+
+    // an engine that has only just started lists nothing yet
+    listeners.reset()
+    for (let state = 0; state < 3; state++) listeners.state([])
+    await says('here')
+    await screen.unmount()
+  })
+
   it('says what stopped the engine in the page\'s language', async () => {
     expect(await said()).toEqual(['Ripple needs a normal (non-private) window to play this', 'The download engine stopped. Reload the page to try again.'])
     await showIn('de', de, 'de-DE')

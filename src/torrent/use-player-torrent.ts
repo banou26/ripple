@@ -17,6 +17,8 @@ export type PlayerTorrent = {
   storageFull: boolean
   /** The link names no torrent the engine can add, so none will ever be listed for it. */
   unreadable: boolean
+  /** The engine listed the torrent and no longer does: somebody removed it, here in another tab or on another device. */
+  removed: boolean
   /** The file being played: the one the link named, or else the video file once the layout is known. */
   fileIndex: number
   read: (offset: number, size: number) => Promise<ArrayBuffer>
@@ -56,6 +58,7 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   const [snapshot, setSnapshot] = useState<TorrentSnapshot | null>(null)
   const [engineError, setEngineError] = useState<string | null>(null)
   const [storageFull, setStorageFull] = useState<StorageFull>(false)
+  const [removed, setRemoved] = useState(false)
   // counts the reads playback asked for, so only the last one is asked again
   const askedRef = useRef(0)
   // playback only; the thumbnailer seeks all over the file and would evict the windows the player needs
@@ -97,8 +100,12 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     // Shown with none, the player has no file to play and builds its whole pipeline again, mid film.
     let layout: TorrentSnapshot['files'] = null
     let opened = false
+    // states without the torrent since it was last listed. One says nothing: a move between folders lets go of it for a moment
+    let missing = -Infinity
     const offReset = client.onEngineReset(() => {
       claimed = null
+      missing = -Infinity
+      setRemoved(false)
       handleRef.current = null
       readableRef.current = null
       engineRef.current++
@@ -130,6 +137,8 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
         claimed = index
         client.watch(viewer, snap.handle, index)
       }
+      missing = snap ? 0 : missing + 1
+      setRemoved(missing > 1)
       setSnapshot(snap)
     })
     return () => {
@@ -221,5 +230,5 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     if (handle != null) client.watch(viewerRef.current, handle, fileIndex, Math.max(0, Math.floor(offset)))
   }
 
-  return { snapshot: currentSnapshot, engineError, storageFull: stopsTorrent(storageFull, currentSnapshot?.ephemeral), unreadable: !magnet || !readableMagnet(magnet), fileIndex, read, readQuiet, prioritizeFrom }
+  return { snapshot: currentSnapshot, engineError, storageFull: stopsTorrent(storageFull, currentSnapshot?.ephemeral), unreadable: !magnet || !readableMagnet(magnet), removed, fileIndex, read, readQuiet, prioritizeFrom }
 }

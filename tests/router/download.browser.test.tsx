@@ -391,6 +391,13 @@ describe('the download route', () => {
     await expect.element(screen.getByRole('button', { name: 'Loading torrent…' })).toBeDisabled()
   })
 
+  it('says that the torrent was removed in the library, rather than loading for good', async () => {
+    state.current = torrent({ snapshot: null, handle: null, removed: true })
+    const screen = await mount()
+    await expect.element(screen.getByRole('button', { name: 'Nothing to download' })).toBeDisabled()
+    expect(screen.container.querySelector('.failure')?.textContent).toBe('Torrent removed')
+  })
+
   it('reports an engine failure rather than counting peers that will never arrive', async () => {
     state.current = torrent({ engineError: 'The download engine stopped. Reload the page to try again.' })
     const screen = await mount()

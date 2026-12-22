@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Πολύ μεγάλο για να ληφθεί εκ των προτέρων εδώ, γι’ αυτό γίνεται ροή κατά την προβολή. Στο Ripple (σύνδεσμος στην κεφαλίδα), με περισσότερο επιτρεπόμενο χώρο, μπορεί να ληφθεί ολόκληρο, χωρίς επόμενο επεισόδιο, καταγραφή ή κοινή προβολή.",
   "Too many files for one torrent. Pick a smaller folder.": "Πάρα πολλά αρχεία για ένα torrent. Επιλέξτε μικρότερο φάκελο.",
   "Torrent details": "Λεπτομέρειες torrent",
+  "Torrent removed": "Το torrent αφαιρέθηκε",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Συνολικό όριο λήψης",
   "Total size": "Συνολικό μέγεθος",

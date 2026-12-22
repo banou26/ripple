@@ -599,7 +599,7 @@ const allChosenHeld = (snap: TorrentSnapshot | null, chosen: readonly { index: n
 
 const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   const intl = useIntl()
-  const { client, snapshot, handle, viewer, claim, release, engineError, storageFull, unreadable } = useDownloadTorrent(magnet)
+  const { client, snapshot, handle, viewer, claim, release, engineError, storageFull, unreadable, removed } = useDownloadTorrent(magnet)
   /**
    * Whether anything is carrying peer traffic, which is the one explanation this page never had.
    *
@@ -1041,6 +1041,8 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
 
   const status = (unreadable ? intl.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) : null)
     ?? engineError
+    // a save it cut off says so itself
+    ?? (removed && !failure ? intl.formatMessage({ id: 'Torrent removed', defaultMessage: 'Torrent removed' }) : null)
     ?? (storageFull
       ? intl.formatMessage({ id: 'Out of storage space. Remove a download in Ripple to free room.', defaultMessage: 'Out of storage space. Remove a download in Ripple to free room.' })
       : null)
@@ -1087,7 +1089,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
     return () => window.clearTimeout(timer)
   }, [busy, ready, ownPage, controlled, start, downloading, link])
 
-  const label = unreadable
+  const label = unreadable || removed
     ? intl.formatMessage({ id: 'Nothing to download', defaultMessage: 'Nothing to download' })
     : !files
       ? intl.formatMessage({ id: 'Loading torrent…', defaultMessage: 'Loading torrent…' })

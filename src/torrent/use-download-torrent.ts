@@ -37,6 +37,8 @@ export type DownloadTorrent = {
   storageFull: boolean
   /** The link names no torrent the engine can add, so none will ever be listed for it. */
   unreadable: boolean
+  /** The engine listed the torrent and no longer does: somebody removed it, here in another tab or on another device. */
+  removed: boolean
 }
 
 /**
@@ -65,6 +67,7 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
   const [snapshot, setSnapshot] = useState<TorrentSnapshot | null>(null)
   const [engineError, setEngineError] = useState<string | null>(null)
   const [storageFull, setStorageFull] = useState<StorageFull>(false)
+  const [removed, setRemoved] = useState(false)
 
   useEffect(() => {
     if (!magnet) return
@@ -91,8 +94,12 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
     const infoHash = magnetInfoHash(magnet)
     const viewer = viewerRef.current
     let holding = false
+    // states without the torrent since it was last listed. One says nothing: a move between folders lets go of it for a moment
+    let missing = -Infinity
     const offReset = client.onEngineReset(() => {
       holding = false
+      missing = -Infinity
+      setRemoved(false)
       handleRef.current = null
       // its number names another torrent in the next engine, which would save that one's bytes under this name
       setSnapshot(null)
@@ -119,6 +126,8 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
         holding = true
         client.watch(viewer, snap.handle, 0, 0, undefined, true)
       }
+      missing = snap ? 0 : missing + 1
+      setRemoved(missing > 1)
       setSnapshot(snap)
     })
     return () => {
@@ -173,5 +182,6 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
     engineError,
     storageFull: stopsTorrent(storageFull, snapshot?.ephemeral),
     unreadable: !magnet || !readableMagnet(magnet),
+    removed,
   }
 }

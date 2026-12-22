@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "太大，无法在此处提前下载，因此会边看边串流播放。在 Ripple（顶部链接）中允许更多空间后可完整下载，但没有下一集、记录和一起观看。",
   "Too many files for one torrent. Pick a smaller folder.": "文件太多，无法放入一个 torrent。请选择较小的文件夹。",
   "Torrent details": "torrent 详细信息",
+  "Torrent removed": "Torrent 已移除",
   "Torrent: {state}": "状态：{state}",
   "Total download rate limit": "总下载速度限制",
   "Total size": "总大小",

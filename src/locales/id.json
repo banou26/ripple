@@ -475,6 +475,7 @@
   "Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.": "Terlalu besar untuk diunduh lebih dulu di sini, jadi di-streaming sambil Anda menonton. Di Ripple (tautan di header), dengan ruang lebih yang diizinkan, ini dapat diunduh penuh, tanpa episode berikutnya, pelacakan, atau nonton bersama.",
   "Too many files for one torrent. Pick a smaller folder.": "Terlalu banyak file untuk satu torrent. Pilih folder yang lebih kecil.",
   "Torrent details": "Detail torrent",
+  "Torrent removed": "Torrent dihapus",
   "Torrent: {state}": "Torrent: {state}",
   "Total download rate limit": "Batas unduh total",
   "Total size": "Ukuran total",

@@ -484,7 +484,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     const selection = parseFileSelection(null, _fileIndex)
     return selection.kind === 'single' ? selection.index : undefined
   }, [_fileIndex])
-  const { snapshot, engineError, storageFull, unreadable, fileIndex, read, readQuiet, prioritizeFrom } = usePlayerTorrent(magnet, named)
+  const { snapshot, engineError, storageFull, unreadable, removed, fileIndex, read, readQuiet, prioritizeFrom } = usePlayerTorrent(magnet, named)
   const navigate = useNavigate()
   const prepare = usePrepare()
   useEmbedder((ask) => {
@@ -616,6 +616,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   // nothing else, that the file is too big for it.
   const status = (unreadable ? intl.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) : null)
     ?? engineError
+    ?? (removed ? intl.formatMessage({ id: 'Torrent removed', defaultMessage: 'Torrent removed' }) : null)
     ?? (tooBig
       ? intl.formatMessage({
         id: 'Too big for this browser\'s storage here. <link>Open it in Ripple</link> to play it.',
