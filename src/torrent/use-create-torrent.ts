@@ -10,6 +10,7 @@ import type { Persisted } from './library'
 
 import { waitsForItsSource } from './use-torrents'
 import type { PickedFile } from './walk-source'
+import type { Torrent } from './types'
 import type { TorrentClient } from './client'
 import type { TorrentFormat, TorrentPlan } from './make-torrent'
 
@@ -586,9 +587,11 @@ export type WaitingSource = { entry: Persisted, name: string }
  * and getting it back needs a user gesture. The worker deliberately does not add these on restore,
  * because adding one whose reads throw reaches libtorrent as a fatal disk error and shows up as a
  * red retrying row about a torrent where nothing is wrong except that nobody has clicked yet.
+ *
+ * Every open library asks for them, whichever tab runs the engine: that tab may show another page.
  */
 export const useCreatedSources = (
-  client: TorrentClient, list: Persisted[], owns: boolean,
+  client: TorrentClient, list: Persisted[], rows: Torrent[],
 ): { waiting: WaitingSource[], allow: (infoHash: string) => Promise<boolean> } => {
   const [waiting, setWaiting] = useState<WaitingSource[]>([])
   const started = useRef(new Set<string>())
@@ -638,22 +641,26 @@ export const useCreatedSources = (
     started.current.add(entry.infoHash)
   }, [client])
 
+  /*
+   * THE SAME PREDICATE THE LIST USES, so the two can never disagree about one entry.
+   *
+   * The list leaves a created source out of every row on the grounds that this hook will carry
+   * it, and this hook drops any entry it has no stored handle for. Those two rules met in the
+   * middle for an entry with neither, and it rendered nowhere at all: `waitsForItsSource` is
+   * where that is now decided, once, for both. Asking it here as well means an entry the list
+   * has already given a ghost row cannot also turn up in the waiting panel. One with a row is in the
+   * engine, handed over by this tab or another.
+   */
+  const absent = list.filter((entry) => waitsForItsSource(entry) && !rows.some((row) => row.infoHash === entry.infoHash))
+  // as text, since the rows are built anew at every report of the engine
+  const absentHashes = absent.map((entry) => entry.infoHash).join()
+
   useEffect(() => {
-    if (!owns) return
     let cancelled = false
     void (async () => {
-      /*
-       * THE SAME PREDICATE THE LIST USES, so the two can never disagree about one entry.
-       *
-       * The list leaves a created source out of every row on the grounds that this hook will carry
-       * it, and this hook drops any entry it has no stored handle for. Those two rules met in the
-       * middle for an entry with neither, and it rendered nowhere at all: `waitsForItsSource` is
-       * where that is now decided, once, for both. Asking it here as well means an entry the list
-       * has already given a ghost row cannot also turn up in the waiting panel.
-       */
-      const created = list.filter((entry) => waitsForItsSource(entry) && !started.current.has(entry.infoHash))
       const stillWaiting: WaitingSource[] = []
-      for (const entry of created) {
+      for (const entry of absent) {
+        if (started.current.has(entry.infoHash)) continue
         const root = await get<FileSystemDirectoryHandle | FileSystemFileHandle>(sourceKey(entry.infoHash)).catch(() => undefined)
         if (!root) continue
         if (await queryRead(root) === 'granted') {
@@ -665,7 +672,8 @@ export const useCreatedSources = (
       if (!cancelled) setWaiting(stillWaiting)
     })()
     return () => { cancelled = true }
-  }, [list, owns, startFrom, engine])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [absentHashes, startFrom, engine])
 
   /**
    * Ask for one torrent's source back, from a click.

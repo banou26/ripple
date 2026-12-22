@@ -3150,7 +3150,7 @@ const Home = () => {
   const create = useCreateTorrent(client)
   const [createOpen, setCreateOpen] = useState(false)
   const closeCreate = useCallback(() => setCreateOpen(false), [])
-  const { waiting: waitingSources, allow: allowSource } = useCreatedSources(client, list, client.owns())
+  const { waiting: waitingSources, allow: allowSource } = useCreatedSources(client, list, torrents)
 
   // The torrent the dock shows. A click on its row leaves it selected, since a second click there is somebody reading, not
   // closing: the dock's own button and Escape close it.
