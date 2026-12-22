@@ -10,7 +10,7 @@ vi.mock('idb-keyval', () => ({
   },
 }))
 
-import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, mergeListOrder, pruneListOrder, removeFromListOrder, reorderKeys, saveTopOrder } from '../../src/torrent/list-order'
+import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, mergeListOrder, pruneListOrder, removeFromListOrder, reorderKeys, saveTopOrder, takeListOrder } from '../../src/torrent/list-order'
 
 describe('custom list order', () => {
   it('merges top-level order and each group member order independently by latest updatedAt', () => {
@@ -72,7 +72,6 @@ describe('custom list order', () => {
       { ...clean, top: [...clean.top] },
       new Set(['h1', 'h2']),
       new Set(['g1']),
-      999,
     )
     expect(unchanged.changed).toBe(false)
     expect(unchanged.order).toEqual(clean)
@@ -89,14 +88,23 @@ describe('custom list order', () => {
       { ...dirty, top: [...dirty.top] },
       new Set(['h1', 'h2']),
       new Set(['g1']),
-      500,
     )
     expect(pruned.changed).toBe(true)
     expect(pruned.order).toEqual({
-      updatedAt: 500,
+      updatedAt: 100,
       top: ['t:h1', 'g:g1'],
-      groups: { g1: { updatedAt: 500, members: ['h1', 'h2'] } },
+      groups: { g1: { updatedAt: 50, members: ['h1', 'h2'] } },
     })
+  })
+
+  it('a removal here leaves the newer order just made on another device standing', async () => {
+    const order = (updatedAt: number, hashes: string[]) =>
+      ({ updatedAt, top: hashes.map((h) => `t:${h}`), groups: { g1: { updatedAt, members: hashes } } })
+    store.clear()
+    store.set(LIST_ORDER_KEY, { account: null, order: order(10, ['h1', 'h2', 'h3']) })
+    await removeFromListOrder({ hashes: ['h2'] })
+    const live = { hashes: new Set(['h1', 'h3']), groupIds: new Set(['g1']) }
+    expect(await takeListOrder(null, order(20, ['h3', 'h2', 'h1']), false, live)).toEqual(order(20, ['h3', 'h1']))
   })
 
   it('removes specified torrents and groups from stored IDB order', async () => {

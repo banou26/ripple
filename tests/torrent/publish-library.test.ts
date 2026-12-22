@@ -197,10 +197,10 @@ describe('publishing the library', () => {
     await publishBackupPass([entry(HASH)], null)
 
     const written = JSON.parse(cloudText.get(LIST_ORDER_PATH)!)
-    expect(written.top).toEqual(['g:g1', `t:${HASH}`])
-    expect(written.groups).toEqual({
-      g1: { updatedAt: expect.any(Number), members: [HASH] },
+    expect(written).toEqual({
+      updatedAt: 100,
+      top: ['g:g1', `t:${HASH}`],
+      groups: { g1: { updatedAt: 80, members: [HASH] } },
     })
-    expect(written.updatedAt).toBeGreaterThan(100)
   })
 })

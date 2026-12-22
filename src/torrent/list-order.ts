@@ -13,52 +13,31 @@ export type ListOrder = {
 }
 export type StoredListOrder = { account: string | null, order: ListOrder }
 
+/** Keeps each list's `updatedAt`: taking entries out arranges nothing, and a new stamp would beat an order just made on another device. */
 const filterListOrder = (
   order: ListOrder,
   keepHash: (hash: string) => boolean,
   keepGroup: (groupId: string) => boolean,
-  now = Date.now(),
 ): { order: ListOrder, changed: boolean } => {
-  const nextTop = order.top.filter((key) =>
-    key.startsWith('t:') ? keepHash(key.slice(2)) : keepGroup(key.slice(2)))
-  const topChanged = nextTop.length !== order.top.length
-
-  let groupsDropped = false
-  let membersChanged = false
-  const nextGroups: Record<string, GroupMemberOrder> = {}
+  const top = order.top.filter((key) => (key.startsWith('t:') ? keepHash : keepGroup)(key.slice(2)))
+  let changed = top.length !== order.top.length
+  const groups: Record<string, GroupMemberOrder> = {}
   for (const [id, group] of Object.entries(order.groups)) {
-    if (!keepGroup(id)) {
-      groupsDropped = true
-      continue
-    }
-    const nextMembers = group.members.filter(keepHash)
-    if (nextMembers.length !== group.members.length) {
-      membersChanged = true
-      nextGroups[id] = { updatedAt: Math.max(now, group.updatedAt + 1), members: nextMembers }
-    } else {
-      nextGroups[id] = group
-    }
+    if (!keepGroup(id)) { changed = true; continue }
+    const members = group.members.filter(keepHash)
+    changed ||= members.length !== group.members.length
+    groups[id] = { ...group, members }
   }
-
-  if (!topChanged && !groupsDropped && !membersChanged) return { order, changed: false }
-  return {
-    order: {
-      updatedAt: topChanged || groupsDropped ? Math.max(now, order.updatedAt + 1) : order.updatedAt,
-      top: nextTop,
-      groups: nextGroups,
-    },
-    changed: true,
-  }
+  return { order: changed ? { ...order, top, groups } : order, changed }
 }
 
-/** Prunes stale torrent hashes and deleted group IDs from `order`, bumping timestamps only on changed lists. */
+/** Prunes stale torrent hashes and deleted group IDs from `order`. */
 export const pruneListOrder = (
   order: ListOrder,
   liveHashes: ReadonlySet<string>,
   liveGroupIds: ReadonlySet<string>,
-  now = Date.now(),
 ): { order: ListOrder, changed: boolean } =>
-  filterListOrder(order, (hash) => liveHashes.has(hash), (id) => liveGroupIds.has(id), now)
+  filterListOrder(order, (hash) => liveHashes.has(hash), (id) => liveGroupIds.has(id))
 
 export const EMPTY_LIST_ORDER: ListOrder = { updatedAt: 0, top: [], groups: {} }
 export const LIST_ORDER_KEY = 'ripple:list-order'
@@ -255,12 +234,11 @@ export const removeFromListOrder = async (
   const deadGroups = new Set(groupIds?.filter(Boolean) ?? [])
   if (deadHashes.size === 0 && deadGroups.size === 0) return
   const tag = await syncedTag()
-  const now = Date.now()
   let changed = false
   await update<StoredListOrder | undefined>(LIST_ORDER_KEY, (stored) => {
     const base = mergeListOrder(heldFor(stored, tag))
     if (emptyOrder(base)) return stored
-    const filtered = filterListOrder(base, (hash) => !deadHashes.has(hash), (id) => !deadGroups.has(id), now)
+    const filtered = filterListOrder(base, (hash) => !deadHashes.has(hash), (id) => !deadGroups.has(id))
     if (!filtered.changed) return stored
     changed = true
     return { account: tag ?? stored?.account ?? null, order: filtered.order }
