@@ -138,6 +138,8 @@ const Work = () => {
     } catch {
       movingRef.current.delete(infoHash)
       moveAtRef.current.set(infoHash, Date.now() + SYNC_RETRY)
+      // browser storage had no room for it, and each new try would write it all there again: it stays in the folder
+      if (to === 'browser') client.setLocation(infoHash, 'folder')
       // nothing was deleted: the copy runs first and the engine is only told once it lands
       tell(intl.formatMessage({ id: 'Moving {name} failed', defaultMessage: 'Moving {name} failed' }, { name: t.name }))
     }

@@ -21,13 +21,15 @@ const MAGNET = 'magnet:?xt=urn:btih:' + HASH
 
 /** Where the engine has the torrent: moved to the folder, or in browser storage. */
 let savePath: string
+/** The place chosen for it. */
+let saveTo: Persisted['saveTo']
 let ticked: number[]
 /** Whether the engine answers a read. */
 let reads: boolean
 let picked: FileSystemDirectoryHandle
 
 const entry = (): Persisted => ({
-  infoHash: HASH, magnet: MAGNET, savePath, saveTo: savePath.startsWith('/native/') ? 'folder' : undefined,
+  infoHash: HASH, magnet: MAGNET, savePath, saveTo,
   addedAt: 1, started: true, paused: false, ephemeral: false, wantedFiles: ticked,
 })
 // a torrent restored from its saved state is reported whole, whatever is on disk, until the engine has looked there
@@ -56,6 +58,7 @@ const client = new Proxy({}, {
       if (held.size < offset + length) throw new Error('Film.mkv ended early')
       return new Uint8Array(await held.slice(offset, offset + length).arrayBuffer())
     }
+    if (key === 'setLocation') return (_infoHash: string, to: Persisted['saveTo']) => { saveTo = to }
     return key === 'owns' ? () => true : () => Promise.resolve()
   },
 })
@@ -81,6 +84,7 @@ const put = async (name: string) => {
 }
 
 beforeEach(async () => {
+  saveTo = undefined
   ticked = [0]
   reads = true
   await pick('picked')
@@ -120,7 +124,7 @@ const visit = async () => {
 }
 
 describe('a film moved to the folder', () => {
-  beforeEach(() => { savePath = '/native/' + HASH })
+  beforeEach(() => { savePath = '/native/' + HASH; saveTo = 'folder' })
 
   it('counts as there while it is', async () => {
     await put('Film.mkv')
@@ -130,6 +134,29 @@ describe('a film moved to the folder', () => {
   it('leaves no empty file of its old name once the person renamed it, and says nothing', async () => {
     await put('My film.mkv')
     expect(await visit()).toEqual({ said: [], folder: ['My film.mkv: 100000'], saved: false })
+  })
+
+  it('stays there when browser storage has no room to take it back, and leaves nothing in it', async () => {
+    await put('Film.mkv')
+    await put('Extras.mkv')
+    const write = FileSystemFileHandle.prototype.createWritable
+    let writes = 0
+    vi.spyOn(FileSystemFileHandle.prototype, 'createWritable').mockImplementation(function (this: FileSystemFileHandle) {
+      return ++writes === 1 ? write.call(this) : Promise.reject(new DOMException('no room', 'QuotaExceededError'))
+    })
+    const said: string[] = []
+    const quiet = onFolderNews((text) => { said.push(text) })
+    ticked = [0, 1]
+    saveTo = 'browser'
+    const screen = await render(<IntlRoot><MemoryRouter><FolderWork/></MemoryRouter></IntlRoot>)
+    await expect.poll(() => said).toEqual(['Moving Film failed'])
+    await screen.unmount()
+    quiet()
+    expect(saveTo).toBe('folder')
+    const kept: string[] = []
+    const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
+    for await (const name of (dl as unknown as { keys: () => AsyncIterable<string> }).keys()) kept.push(name)
+    expect(kept).toEqual([])
   })
 })
 

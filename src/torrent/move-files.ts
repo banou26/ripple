@@ -4,6 +4,7 @@ import type { Torrent } from './types'
 
 import { contentFiles } from './types'
 import { fileInFolder } from './folder-file'
+import { SHARED_ROOT } from './library'
 import { savePathIn } from './save-location'
 import { syncTorrentToDirectory } from './sync'
 import { keepSyncedTorrentFile } from './torrent-file-sync'
@@ -36,9 +37,9 @@ export type MoveProgress = { file: number, files: number, name: string }
  * Stream every file out of the user's folder into browser storage.
  *
  * `File.stream().pipeTo()` rather than a read-then-write loop, so a 20 GB file is never held in
- * memory. A file already there at the right length is skipped, which makes a retry after a failure
- * resume rather than start over: the writable publishes at close, so a copy that died halfway left
- * its target at the old length and will not be mistaken for a finished one.
+ * memory. A file already there at the right length is skipped, so a copy whose page was closed goes
+ * on at the next visit rather than starts over: the writable publishes at close, so the file it was
+ * at kept its old length and will not be mistaken for a finished one.
  */
 export const copyFolderIntoBrowserStorage = async (
   { torrent, folder, opfsRoot, onProgress }: {
@@ -91,7 +92,12 @@ export const moveTorrentFiles = async (
     await syncTorrentToDirectory(client, torrent, folder)
   } else {
     const root = opfsRoot ?? await navigator.storage.getDirectory()
-    await copyFolderIntoBrowserStorage({ torrent, folder, opfsRoot: root, onProgress })
+    await copyFolderIntoBrowserStorage({ torrent, folder, opfsRoot: root, onProgress }).catch(async (error: unknown) => {
+      // most often for lack of room, which the files that did fit would go on taking
+      const dl = await root.getDirectoryHandle(SHARED_ROOT.slice(1)).catch(() => null)
+      if (torrent.infoHash) await dl?.removeEntry(torrent.infoHash, { recursive: true }).catch(() => {})
+      throw error
+    })
   }
   /*
    * By hash, and never by `torrent.id`. That id is a handle read off the row when the move STARTED,
