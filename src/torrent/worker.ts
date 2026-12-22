@@ -2765,11 +2765,12 @@ const init = async () => {
 
 /**
  * Whether a row this device is not running fetches into browser storage rather than at its save path: a folder and picked
- * files take no writes, and a synced row carries the other device's path. A torrent made here reads its own files.
+ * files take no writes, and a synced row carries the other device's path. A torrent made here reads its own files, unless
+ * it is not started: the browser could keep no way back to them.
  */
-const fetchesToBrowser = (e: Persisted) => isGrantedSavePath(e.savePath) && e.saveTo !== 'source'
+const fetchesToBrowser = (e: Persisted) => isGrantedSavePath(e.savePath) && (e.saveTo !== 'source' || e.started === false)
 // one meant for the folder keeps that choice, and moves there once it finishes
-const keptSaveTo = (e: Persisted) => (isNativeSavePath(e.savePath) ? e.saveTo ?? 'folder' : e.saveTo)
+const keptSaveTo = (e: Persisted) => (isNativeSavePath(e.savePath) ? e.saveTo ?? 'folder' : e.saveTo === 'source' ? undefined : e.saveTo)
 
 /**
  * Download on rows this device is not running, in the order asked: one read of the list, one state and one write of it
@@ -3046,13 +3047,13 @@ const handleMessage = async (session: Session, m: any) => {
       }
       const entry = (await loadList()).find((e) => e.infoHash === ih)
       const addedTrackers = await get<string[]>(addedTrackersKey(ih)).catch(() => undefined)
-      const h = addSource(session, {
       // its own link was opened before its files were allowed again, and what that link added has none of them
       if (running !== undefined && handles.includes(running)) {
         failReads(running, TORRENT_REMOVED)
         session.removeTorrent(running, false)
         untrack(running)
       }
+      const h = addSource(session, {
         infoHash: ih,
         magnet: entry?.magnet ?? m.magnet ?? '',
         bytes,
@@ -3177,7 +3178,8 @@ const handleMessage = async (session: Session, m: any) => {
       // the session's pause, not the add's: a Pause sent during the poll above had no entry to write itself into
       await upsertList(
         { infoHash: ih, magnet, savePath, addedAt, lastUsedAt: addedAt, ephemeral: m.ephemeral === true, started: true, paused: isUserPaused(h), wantedFiles: wanted, firstLast: firstLast || undefined, ...saveTo, ...(m.created === true ? { created: true } : {}), ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}) },
-        known && fetchesToBrowser(known) ? { savePath, saveTo: keptSaveTo(known), ...saveTo } : undefined,
+        // one not started has no files here, so it is where this add puts it
+        known && (known.started === false || fetchesToBrowser(known)) ? { savePath, saveTo: keptSaveTo(known), ...saveTo } : undefined,
       )
       /*
        * Released HERE and not by the page, because the gap is between the two.
