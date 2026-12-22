@@ -128,9 +128,10 @@ it.each([
   const listed = () => rig.posted.findIndex((m, i) => i >= from && m.type === 'list' && (m.list as Persisted[]).some((e) => e.infoHash === hash))
   await vi.waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 10_000 })
   disk.ms = 0
+  // before the add is answered, or the page draws the entry as one still starting
+  await vi.waitFor(() => expect(rig.posted.slice(listed()).find((m) => m.type === 'state' || m.type === 'added')).toMatchObject({ type: 'state' }))
   // the page joins the engine's row to its entry by the hash in the magnet
   const rows = rig.posted.slice(from).filter((m) => m.type === 'state').map((m) => (m.torrents as { magnet: string, files: unknown }[])[others]).filter(Boolean)
   expect(rows.map((row) => magnetInfoHash(row!.magnet))).toEqual(rows.map(() => hash))
-  expect(rig.posted[listed() + 1]).toMatchObject({ type: 'state' })
   expect(rows.at(-1)?.files).toMatchObject({ files: expect.any(Array) })
 }, 20_000)
