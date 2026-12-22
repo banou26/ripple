@@ -5,6 +5,8 @@ import type { UseCreateTorrent } from '../../src/torrent/use-create-torrent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import { CreateTorrentDialog } from '../../src/components/create-torrent-dialog'
+import { IntlRoot } from '../../src/i18n'
 import { DEFAULT_TRACKERS, useCreateTorrent } from '../../src/torrent/use-create-torrent'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { showEnglish, showIn } from '../i18n/show-in'
@@ -446,6 +448,34 @@ class EditedDirectory {
   async * values () { for (const file of this.files) yield file }
   async isSameEntry () { return false }
 }
+
+/** What the disk holds now, which a file picked before it was saved again reads too. */
+let onDisk: File
+class SavedFile extends EditedFile { async getFile () { return onDisk } }
+
+it.each([['shorter', 10_000], ['as long as before', 20_000]])('goes back to picking once a picked file changed, and shares it as it is now: %s', async (_, size) => {
+  const save = (bytes: number, lastModified: number) => { onDisk = new File([new Uint8Array(bytes)], 'a.mkv', { lastModified }) }
+  const { client, sources } = fakeClient()
+  const Dialog = () => <CreateTorrentDialog create={useCreateTorrent(client)} onClose={() => {}} onShare={() => {}} onToast={() => {}}/>
+  const screen = await render(<Dialog/>, { wrapper: IntlRoot })
+  const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)
+  const press = async (text: string) => {
+    await expect.poll(() => button(text), { message: `"${text}" is there to press` }).toBeTruthy()
+    button(text)!.click()
+  }
+  save(20_000, 1)
+  ;(window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker = async () => new EditedDirectory('Saved', [new SavedFile('a.mkv')])
+  await press('Choose a folder')
+  await expect.poll(() => button('Create and start sharing')).toBeTruthy()
+  save(size, 2)
+  await press('Create and start sharing')
+  await expect.poll(() => document.querySelector('.warn')?.textContent).toBe('a.mkv changed while it was being read. Try again.')
+  await press('Try again')
+  await press('Choose a folder')
+  await press('Create and start sharing')
+  await expect.poll(() => sources).toMatchObject([{ name: 'Saved', size }])
+  await screen.unmount()
+})
 
 describe('what a pick is refused for, in the page\'s language', () => {
   afterEach(showEnglish)

@@ -258,18 +258,14 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
    * that would not be created: the grid read 19 pieces and no padding while the button was about to
    * build a hybrid with 300 pieces and four megabytes of pad files, because `options` still carried
    * the old format. What is on screen and what the button makes now come from the same pick.
-   *
-   * `startedAt` goes with them. It is the clock the hashing estimate divides by, and it was only
-   * ever assigned while still zero, so a second torrent created in the same dialog measured its rate
-   * from the FIRST pass and reported an ETA tens of times too long.
    */
   useEffect(() => {
     setName(suggestedName)
     setFormat('v1')
     setPieceChoice('')
-    setStartedAt(0)
   }, [suggestedName])
-  useEffect(() => { if (state.stage === 'hashing' && !startedAt) setStartedAt(Date.now()) }, [state.stage, startedAt])
+  // the estimate divides by it, so each pass is timed from its own start, a second try of the same pick included
+  useEffect(() => { if (state.stage === 'hashing') setStartedAt(Date.now()) }, [state.stage])
 
   const options: CreateOptions = useMemo(() => ({
     name,

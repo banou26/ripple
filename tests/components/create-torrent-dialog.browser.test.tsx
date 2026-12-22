@@ -130,13 +130,18 @@ describe('the create dialog in English, as it read before its text was translate
     })
   })
 
-  it('says how long the hashing has left once a second has passed', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
-    const state = STATES['hashing, under way']!
-    const screen = await render(<CreateTorrentDialog create={create(state)} onClose={() => {}} onShare={() => {}} onToast={() => {}}/>, { wrapper: IntlRoot })
-    now.mockReturnValue(3_000)
-    await screen.rerender(<CreateTorrentDialog create={create({ ...state })} onClose={() => {}} onShare={() => {}} onToast={() => {}}/>)
-    await expect.poll(() => dialog().querySelector('.faint')?.textContent).toBe('1 MB of 3 MB · about 4s left · Episode 1.mkv')
+  it('says how long the hashing has left once a second has passed, at a second try too', async () => {
+    const now = vi.spyOn(Date, 'now')
+    const show = (name: string) => <CreateTorrentDialog create={create(STATES[name]!)} onClose={() => {}} onShare={() => {}} onToast={() => {}}/>
+    const screen = await render(show('ready'), { wrapper: IntlRoot })
+    for (const start of [1_000, 600_000]) {
+      now.mockReturnValue(start)
+      await screen.rerender(show('hashing, under way'))
+      now.mockReturnValue(start + 2_000)
+      await screen.rerender(show('hashing, under way'))
+      await expect.poll(() => dialog().querySelector('.faint')?.textContent).toBe('1 MB of 3 MB · about 4s left · Episode 1.mkv')
+      await screen.rerender(show('refused with a plan'))
+    }
     now.mockRestore()
   })
 })

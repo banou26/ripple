@@ -157,6 +157,9 @@ const canBeReopened = (root: FileSystemDirectoryHandle | FileSystemFileHandle): 
 const changedWhileRead = (path: string) =>
   intl.formatMessage({ id: '{path} changed while it was being read. Try again.', defaultMessage: '{path} changed while it was being read. Try again.' }, { path })
 
+/** A picked file was saved again since. The same pick fails at every try, so the window goes back to picking. */
+class PickChanged extends Error {}
+
 /** `say`, ten times a second at most: each report has the library page drawn, which takes longer than what it reports. */
 const tenTimesASecond = <T,>(say: (value: T) => void) => {
   let saidAt = 0
@@ -223,7 +226,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
     // as though something had gone wrong, rather than back where it started
     const name = (error as Error)?.name
     if (error instanceof HashCancelled || name === 'WalkCancelled' || name === 'AbortError') { setState(IDLE); return }
-    setState((prev) => ({ ...prev, stage: 'error', error: String((error as Error)?.message ?? error) }))
+    setState((prev) => ({ ...prev, stage: 'error', error: String((error as Error)?.message ?? error), plan: error instanceof PickChanged ? null : prev.plan }))
   }
 
   /**
@@ -364,7 +367,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
           if (error instanceof DOMException) return null
           throw error
         })
-        if (bytes?.length !== length) throw new Error(changedWhileRead(path))
+        if (bytes?.length !== length) throw new PickChanged(changedWhileRead(path))
         return bytes
       }, {
         signal: controller.signal,
@@ -382,7 +385,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
       const changed = await changedSince(pick.files)
       if (changed.length) {
         const { path } = changed[0]!
-        throw new Error(changed.length > 1
+        throw new PickChanged(changed.length > 1
           ? intl.formatMessage({
             id: '{count, plural, one {{path} changed while it was being read, along with {count} more. Try again.} other {{path} changed while it was being read, along with {count} more. Try again.}}',
             defaultMessage: '{count, plural, one {{path} changed while it was being read, along with {count} more. Try again.} other {{path} changed while it was being read, along with {count} more. Try again.}}',
