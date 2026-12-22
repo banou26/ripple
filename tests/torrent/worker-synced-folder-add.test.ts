@@ -7,12 +7,14 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 
 /**
  * Play and an opened link add a torrent rather than start it, and a synced row carries the other device's save path, which
- * takes no writes here. So the add fetches into browser storage, as a temporary torrent, keeping a folder choice, and
- * writes that path to the entry the next load restores from. A torrent this device made keeps its own path while it waits
- * for its files to be allowed again.
+ * takes no writes here. So the add fetches into browser storage, as a temporary torrent, and writes that path
+ * to the entry the next load restores from. The other device's folder does not send it to a folder here, only a place
+ * chosen on this device does. A torrent this device made keeps its own path while it waits for its files to be allowed
+ * again.
  */
 
 const FOLDER = 'a'.repeat(40)
+const CHOSEN = '3'.repeat(40)
 const PICKED = 'b'.repeat(40)
 const MADE = 'c'.repeat(40)
 const FILE = 'd'.repeat(40)
@@ -83,7 +85,7 @@ vi.mock('idb-keyval', () => {
   const made: Persisted = { ...synced(MADE, '/source/'), started: true, saveTo: 'source' }
   const unreachable = (infoHash: string): Persisted => ({ ...synced(infoHash, '/source/'), saveTo: 'source' })
   store.set('ripple:torrents', [
-    synced(FOLDER, '/native/'), synced(PICKED, '/source/'), made, synced(FILE, '/native/'), synced(COPIED, '/native/'),
+    synced(FOLDER, '/native/'), { ...synced(CHOSEN, '/native/'), saveTo: 'folder' } as Persisted, synced(PICKED, '/source/'), made, synced(FILE, '/native/'), synced(COPIED, '/native/'),
     unreachable(UNREACHABLE), unreachable(AGAIN), synced(CLEARED, '/dl/'),
   ])
   return {
@@ -108,7 +110,7 @@ const firstPiece = async (h: number) => {
 // as the player opens a torrent
 const play = (infoHash: string) => rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + infoHash, ephemeral: true })
 
-it('plays a synced folder torrent from browser storage, and keeps it meant for the folder', async () => {
+it('plays a synced folder torrent from browser storage, and leaves it there', async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
   const lists = rig.of('list').length
@@ -116,15 +118,22 @@ it('plays a synced folder torrent from browser storage, and keeps it meant for t
   await vi.waitFor(() => expect(entryOf(FOLDER)?.started).toBe(true))
   expect(await firstPiece(1)).toBe(true)
   expect(engine.adds).toEqual(['/cache/' + FOLDER])
-  expect(entryOf(FOLDER)).toMatchObject({ savePath: '/cache/' + FOLDER, saveTo: 'folder', ephemeral: true })
-  expect(rig.of('list').slice(lists).at(-1)?.list).toContainEqual(expect.objectContaining({ infoHash: FOLDER, savePath: '/cache/' + FOLDER, saveTo: 'folder' }))
+  expect(entryOf(FOLDER)).toMatchObject({ savePath: '/cache/' + FOLDER, ephemeral: true })
+  expect(entryOf(FOLDER)?.saveTo).toBeUndefined()
+  expect(rig.of('list').slice(lists).at(-1)?.list).toContainEqual(expect.objectContaining({ infoHash: FOLDER, savePath: '/cache/' + FOLDER }))
   expect([...rig.of('add-failed'), ...rig.of('worker-error')]).toEqual([])
+}, 20_000)
+
+it('plays one meant for the folder here from browser storage, and keeps it meant for the folder', async () => {
+  play(CHOSEN)
+  await vi.waitFor(() => expect(entryOf(CHOSEN)?.started).toBe(true))
+  expect(entryOf(CHOSEN)).toMatchObject({ savePath: '/cache/' + CHOSEN, saveTo: 'folder', ephemeral: true })
 }, 20_000)
 
 it('plays a torrent made from files picked on another device from browser storage', async () => {
   play(PICKED)
   await vi.waitFor(() => expect(entryOf(PICKED)?.started).toBe(true))
-  expect(await firstPiece(2)).toBe(true)
+  expect(await firstPiece(3)).toBe(true)
   expect(engine.adds.at(-1)).toBe('/cache/' + PICKED)
   expect(entryOf(PICKED)?.savePath).toBe('/cache/' + PICKED)
   expect(entryOf(PICKED)?.saveTo).toBeUndefined()
@@ -132,7 +141,7 @@ it('plays a torrent made from files picked on another device from browser storag
 
 it('keeps a torrent made here on its own files while it waits for them to be allowed again', async () => {
   play(MADE)
-  await vi.waitFor(() => expect(engine.adds).toHaveLength(3))
+  await vi.waitFor(() => expect(engine.adds).toHaveLength(4))
   expect(engine.adds.at(-1)).toBe('/source/' + MADE)
   await vi.waitFor(() => expect(entryOf(MADE)?.lastUsedAt).toBeGreaterThan(1))
   expect(entryOf(MADE)).toMatchObject({ savePath: '/source/' + MADE, saveTo: 'source', started: true })

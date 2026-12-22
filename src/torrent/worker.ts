@@ -2896,8 +2896,10 @@ const init = async () => {
  * it is not started: the browser could keep no way back to them.
  */
 const fetchesToBrowser = (e: Persisted) => isGrantedSavePath(e.savePath) && (e.saveTo !== 'source' || e.started === false)
-// one meant for the folder keeps that choice, and moves there once it finishes
-const keptSaveTo = (e: Persisted) => (isNativeSavePath(e.savePath) ? e.saveTo ?? 'folder' : e.saveTo === 'source' ? undefined : e.saveTo)
+// one meant for the folder keeps that choice, and moves there once it finishes; a page's own only where it was chosen
+// here, as another device's folder says nothing of what to keep on this one
+const keptSaveTo = (e: Persisted, ephemeral = false) =>
+  e.saveTo === 'source' ? undefined : e.saveTo ?? (isNativeSavePath(e.savePath) && !ephemeral ? 'folder' : undefined)
 
 /**
  * Download on rows this device is not running, in the order asked: one read of the list, one state and one write of it
@@ -3066,7 +3068,7 @@ const handleMessage = async (session: Session, m: any) => {
         recovery.hold(h, Date.now())
         const at = Date.now()
         // started/paused written explicitly: this add is what clears an eviction's tombstone
-        if (ih) await upsertList({ infoHash: ih, magnet, savePath, addedAt: at, lastUsedAt: at, ephemeral, started: true, paused: false }, elsewhere ? { savePath, saveTo: keptSaveTo(known) } : undefined)
+        if (ih) await upsertList({ infoHash: ih, magnet, savePath, addedAt: at, lastUsedAt: at, ephemeral, started: true, paused: false }, elsewhere ? { savePath, saveTo: keptSaveTo(known, ephemeral) } : undefined)
         answerAdd(m, { type: 'added', handle: h, magnet })
         // listed now rather than on the next pass: a player claims a torrent from a state, and its claim is what
         // starts the torrent past the engine's queue (494 ms of a first watch's 588 ms from the add to the first
@@ -3323,7 +3325,7 @@ const handleMessage = async (session: Session, m: any) => {
         // what the merge would keep of an entry this device is not running, though the engine was told otherwise
         {
           savePath,
-          ...(known && fetchesToBrowser(known) ? { saveTo: keptSaveTo(known) } : {}),
+          ...(known && fetchesToBrowser(known) ? { saveTo: keptSaveTo(known, m.ephemeral === true) } : {}),
           ...(answered ? { wantedFiles: wanted, firstLast: firstLast || undefined, switches: switchesByHandle.get(h), saveTo: undefined } : {}),
           ...saveTo,
         },
