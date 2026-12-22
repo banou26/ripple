@@ -4,8 +4,8 @@ import type { TorrentClient } from '../torrent/client'
 import type { SaveLocation } from '../torrent/library'
 import type { Torrent } from '../torrent/types'
 
-import { get, set } from 'idb-keyval'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { get, keys, set } from 'idb-keyval'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useIntl } from 'react-intl'
 import { useLocation } from 'react-router-dom'
 
@@ -51,6 +51,16 @@ const copyOnce = async (client: TorrentClient, t: Torrent, infoHash: string, fol
   // the copy landed, whether or not there is room here to remember it
   await set(copiedKey(infoHash), { folder, files } satisfies Copied).catch(() => {})
   return written
+}
+
+/**
+ * The browser's stored keys, a `copiedKey` for each torrent auto-save copied before, while Chrome asks about the folder
+ * again. Nothing is copied until it is allowed, so they are read once.
+ */
+export const useStoredKeys = (asks: boolean): ReadonlySet<IDBValidKey> | null => {
+  const [stored, setStored] = useState<ReadonlySet<IDBValidKey> | null>(null)
+  useEffect(() => { if (asks) void keys().then((all) => setStored(new Set(all)), () => {}) }, [asks])
+  return asks ? stored : null
 }
 
 let saved: ReadonlySet<string> = new Set()

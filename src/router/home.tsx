@@ -35,11 +35,11 @@ import {
 } from '../torrent/add-options'
 import type { AddChoices } from '../torrent/add-options'
 import {
-  currentLocation, intendedLocation, moveReadiness, pendingLabel, readGlobalDefault, SAVE_LOCATION_KEY,
+  currentLocation, intendedLocation, mirrorsToFolder, moveReadiness, pendingLabel, readGlobalDefault, SAVE_LOCATION_KEY,
 } from '../torrent/save-location'
 import type { InboundNow } from '../torrent/inbound'
 import type { SaveLocation } from '../torrent/library'
-import { savePathFor } from '../torrent/library'
+import { copiedKey, savePathFor } from '../torrent/library'
 import { RateLimitDialog } from '../components/rate-limit-dialog'
 import { NO_LIMITS, formatLimit, isLimit, limitNote } from '../torrent/rate-limits'
 import type { RateLimits } from '../torrent/rate-limits'
@@ -56,7 +56,7 @@ import { forgetThumbnail } from '../torrent/thumbnail-store'
 import { forgetSyncedThumbnails } from '../torrent/thumbnail-sync'
 import { useThumbnail, useThumbnailGeneration } from '../torrent/use-thumbnails'
 import { useFinishNotice } from './finish-notice'
-import { movedNews, onFolderNews, useSavedToFolder } from './folder-work'
+import { movedNews, onFolderNews, useSavedToFolder, useStoredKeys } from './folder-work'
 import { getHumanReadableByteString, getRoundedSpeed, writePercent } from '../utils/bytes'
 import { isFramed } from '../utils/framed'
 import { useConfirm } from '../components/confirm-dialog'
@@ -4091,6 +4091,17 @@ const Home = () => {
     defaultLocation,
   })
 
+  const stored = useStoredKeys(!!folder && !permitted)
+  /**
+   * The folder Chrome asks about again, while a torrent needs it: its files are there, or it finished and they go there
+   * or were never copied. Not while the storage warning is up, which has the same button.
+   */
+  const waitingFolder = folder && stored && !lowStorage && torrents.some((t) => {
+    const { current, intended } = locationOf(t)
+    return current === 'folder'
+      || (finished(t) && (intended === 'folder' || (mirrorsToFolder(t, current) && !stored.has(copiedKey(t.infoHash ?? '')))))
+  }) ? folder.name : null
+
   /**
    * Choosing a folder and choosing to MOVE into it are one intent here, unlike in the footer.
    *
@@ -4343,6 +4354,13 @@ const Home = () => {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {waitingFolder && (
+        <div className="storage-warning surface" role="status">
+          <strong>{intl.formatMessage({ id: 'Waiting for access to {folder}', defaultMessage: 'Waiting for access to {folder}' }, { folder: waitingFolder })}</strong>
+          <button type="button" onClick={() => { void allowFolder() }}>{intl.formatMessage({ id: 'Allow {name}', defaultMessage: 'Allow {name}' }, { name: waitingFolder })}</button>
         </div>
       )}
 
