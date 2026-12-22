@@ -1,5 +1,5 @@
-// A torrent made from the person's own files keeps no resume data, so the trackers added to it are kept apart, given
-// back to the engine each time the page starts it again, and dropped with the torrent.
+// The trackers a person adds to a torrent are kept apart from its resume data, which a move deletes and a torrent made
+// from their own files never has, given back each time the page starts such a torrent again, and dropped with the torrent.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -73,12 +73,12 @@ it('gives a created torrent the trackers added to it on an earlier load, keeps n
   await vi.waitFor(() => expect(rig.of('answer')).toEqual([{ type: 'answer', id: 4, value: ['just words'] }]))
   expect(store.get('ripple:trackers:' + SOURCE), 'a tracker added now would not outlive the reload').toEqual([KEPT, 'wss://new.invalid'])
 
-  // THE CONTROL: a download keeps its added trackers in its resume data, not here
+  // a download's are kept the same way
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + PLAIN })
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(2))
   rig.send({ type: 'add-trackers', id: 5, handle: engine.ids.get('magnet:?xt=urn:btih:' + PLAIN), urls: ['wss://new.invalid'] })
   await vi.waitFor(() => expect(rig.of('answer')).toHaveLength(2))
-  expect(store.has('ripple:trackers:' + PLAIN)).toBe(false)
+  expect(store.get('ripple:trackers:' + PLAIN)).toEqual(['wss://new.invalid'])
 
   rig.send({ type: 'remove', handle: source })
   await vi.waitFor(() => expect(store.has('ripple:torrent:' + SOURCE)).toBe(false))
@@ -87,5 +87,6 @@ it('gives a created torrent the trackers added to it on an earlier load, keeps n
   rig.send({ type: 'clear-list' })
   await vi.waitFor(() => expect(rig.of('list').at(-1)?.list).toEqual([]))
   expect([...store.keys()].filter((key) => key.includes(OTHER)), 'a cleared list left records of a torrent').toEqual([])
+  expect(store.has('ripple:trackers:' + PLAIN), 'a cleared list left the trackers of a download').toBe(false)
   expect([...rig.of('worker-error'), ...rig.of('error'), ...rig.of('add-failed')]).toEqual([])
 })

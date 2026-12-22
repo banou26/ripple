@@ -1,5 +1,6 @@
 // A torrent made from the person's own files keeps what they chose for it through a reload, as a download does: the files
-// left out, its speed limits and its order. So does one downloaded again, or added again, after its files were deleted.
+// left out, its speed limits, its switches and the trackers added to it. So does one downloaded again, or added again,
+// after its files were deleted.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -14,11 +15,15 @@ const MAGNET = 'c'.repeat(40)
 const FILE = 'e'.repeat(40)
 const LINKED = 'f'.repeat(40)
 const SEQUENTIAL = 512
+const SUPER_SEEDING = 4096
+// with Disable DHT and Disable PeX
+const SWITCHES = SEQUENTIAL | 1024 | 2048 | SUPER_SEEDING
+const TRACKER = 'udp://added.invalid:6969/announce'
 
-// the handle each torrent was added under, each map the engine was given, by handle, and the limits and flags it holds
+// the handle each torrent was added under, each map the engine was given, by handle, and what else it holds of each
 const engine = vi.hoisted(() => ({
   ids: new Map<string, number>(), plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>(),
-  flags: new Map<number, number>(), paused: [] as number[],
+  flags: new Map<number, number>(), trackers: new Map<number, string[]>(), paused: [] as number[],
 }))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
@@ -52,18 +57,19 @@ vi.mock('libtorrent-wasm', async () => {
       clearStreamWindow: (h: number) => { engine.flags.set(h, (engine.flags.get(h) ?? 0) & ~SEQUENTIAL) },
       saveResumeData: async () => new Uint8Array([1]),
       prioritizePieces: (h: number, map: Uint8Array) => { engine.plans.push(`${h}: ${[...new Set(map)].join(' ')}`) },
+      addTrackers: (h: number, urls: string[]) => { engine.trackers.set(h, urls); return [] },
       setDownloadLimit: (h: number, down: number) => { engine.limits.set(h, { ...engine.limits.get(h), down }) },
       setUploadLimit: (h: number, up: number) => { engine.limits.set(h, { ...engine.limits.get(h), up }) },
       pauseTorrent: (h: number) => { engine.paused.push(h) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
-    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL },
+    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL, disableDht: 1024, disablePex: 2048, superSeeding: SUPER_SEEDING },
   }
 })
 vi.mock('idb-keyval', () => {
   const entry = (infoHash: string, over: Partial<Persisted>): Persisted => ({
     infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt: 1, started: true, paused: false,
-    downloadLimit: 200, uploadLimit: 100, switches: SEQUENTIAL, ...over,
+    downloadLimit: 200, uploadLimit: 100, switches: SWITCHES, ...over,
   })
   store.set('ripple:torrents', [
     entry(PLAIN, { wantedFiles: [1] }),
@@ -74,6 +80,7 @@ vi.mock('idb-keyval', () => {
     entry(LINKED, { saveTo: 'source', savePath: '/source/' + LINKED }),
   ])
   for (const infoHash of [SOURCE, LINKED]) store.set('ripple:torrent:' + infoHash, new Uint8Array([1]))
+  for (const infoHash of [PLAIN, SOURCE, DELETED, MAGNET, FILE]) store.set('ripple:trackers:' + infoHash, [TRACKER])
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },
@@ -108,10 +115,13 @@ it.each([
   ['its Download', DELETED],
   ['its magnet added again', MAGNET, { type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + MAGNET }],
   ['its .torrent added again', FILE, { type: 'add-torrent-file', bytes: new Uint8Array([1]), savePath: '/dl/' + FILE }],
-] as [string, string, object?][])('has its speed limits and its order after %s', async (_way, infoHash, message) => {
+] as [string, string, object?][])('has its speed limits, its switches and its added tracker after %s', async (_way, infoHash, message) => {
   if (message) rig.send(message)
-  await vi.waitFor(() => expect(engine.limits.get(engine.ids.get(infoHash)!)).toEqual({ down: 200, up: 100 }))
-  expect(engine.flags.get(engine.ids.get(infoHash)!)! & SEQUENTIAL).toBe(SEQUENTIAL)
+  await vi.waitFor(() => expect(engine.trackers.get(engine.ids.get(infoHash)!)).toEqual([TRACKER]))
+  expect(engine.limits.get(engine.ids.get(infoHash)!)).toEqual({ down: 200, up: 100 })
+  // a .torrent's check is over once its hash is known, and with it the one moment libtorrent takes super seeding off a
+  // torrent that is not all there
+  expect(engine.flags.get(engine.ids.get(infoHash)!)! & SWITCHES).toBe(infoHash === FILE ? SWITCHES & ~SUPER_SEEDING : SWITCHES)
 })
 
 it('shares a torrent made here once its files are allowed, though its own link was opened before', async () => {

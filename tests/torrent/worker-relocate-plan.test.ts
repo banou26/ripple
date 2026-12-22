@@ -1,4 +1,5 @@
-// A torrent moved to the person's folder and back keeps the files they left out, its speed limits and its order.
+// A torrent moved to the person's folder and back keeps the files they left out, its speed limits, the switches they
+// turned on and the trackers they added.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -8,10 +9,14 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 const MiB = 1024 * 1024
 const MOVED = 'a'.repeat(40)
 const SEQUENTIAL = 512
+// Disable DHT, Disable PeX and Super seeding mode
+const OTHERS = 1024 | 2048 | 4096
+const TRACKER = 'udp://added.invalid:6969/announce'
 
-// each map the engine was given, by handle, and the limits and flags it holds for each torrent
+// each map the engine was given, by handle, and the limits, the flags and the added trackers it holds for each torrent
 const engine = vi.hoisted(() => ({
   added: 0, plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>(), flags: new Map<number, number>(),
+  trackers: new Map<number, string[]>(),
 }))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
@@ -36,11 +41,12 @@ vi.mock('libtorrent-wasm', async () => {
       clearStreamWindow: (h: number) => { engine.flags.set(h, (engine.flags.get(h) ?? 0) & ~SEQUENTIAL) },
       saveResumeData: async () => new Uint8Array([1]),
       prioritizePieces: (h: number, map: Uint8Array) => { engine.plans.push(`${h}: ${[...new Set(map)].join(' ')}`) },
+      addTrackers: (h: number, urls: string[]) => { engine.trackers.set(h, urls); return [] },
       setDownloadLimit: (h: number, down: number) => { engine.limits.set(h, { ...engine.limits.get(h), down }) },
       setUploadLimit: (h: number, up: number) => { engine.limits.set(h, { ...engine.limits.get(h), up }) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
-    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL },
+    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL, disableDht: 1024, disablePex: 2048, superSeeding: 4096 },
   }
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
@@ -66,6 +72,8 @@ it('writes the stored file selection to the engine after a move to the folder an
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
   // THE CONTROL: the restored torrent has its left-out file skipped
   await vi.waitFor(() => expect(engine.plans).toContain('1: 0 4'))
+  rig.send({ type: 'set-flags', handle: 1, flags: OTHERS, mask: OTHERS })
+  rig.send({ type: 'add-trackers', id: 1, handle: 1, urls: [TRACKER] })
 
   rig.send({ type: 'relocate', infoHash: MOVED, to: 'folder' })
   await vi.waitFor(() => expect(engine.added).toBe(2))
@@ -84,11 +92,12 @@ it('holds it to its speed limits after each of those moves', () => {
   expect(engine.limits.get(3), 'the move back forgot the limits').toEqual({ down: 200, up: 100 })
 })
 
-it('downloads it in sequential order after each of them', () => {
-  // THE CONTROL: the restored torrent does
-  expect(engine.flags.get(1)! & SEQUENTIAL).toBe(SEQUENTIAL)
-  expect(engine.flags.get(2)! & SEQUENTIAL, 'the move to the folder forgot the order').toBe(SEQUENTIAL)
-  expect(engine.flags.get(3)! & SEQUENTIAL, 'the move back forgot the order').toBe(SEQUENTIAL)
+it('has the switches turned on and the tracker added to it after each of them', () => {
+  // the folder's own upload mode is no switch of the person's, and stays with the folder
+  expect(engine.flags.get(2), 'the move to the folder forgot the switches').toBe(SEQUENTIAL | OTHERS | 1)
+  expect(engine.flags.get(3), 'the move back forgot the switches').toBe(SEQUENTIAL | OTHERS)
+  expect(engine.trackers.get(2), 'the move to the folder forgot the tracker').toEqual([TRACKER])
+  expect(engine.trackers.get(3), 'the move back forgot the tracker').toEqual([TRACKER])
 })
 
 it('moves a torrent only once nobody watches it', async () => {

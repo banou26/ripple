@@ -123,8 +123,8 @@ export type TorrentDetail = {
  */
 const sourceKey = (ih: string) => 'ripple:source:' + ih
 /**
- * The trackers added to a created torrent, which keeps no resume data to carry them (see persistResume), for
- * start-source to give back. Never in the synced list: a tracker url can carry a private passkey.
+ * The trackers the person added to a torrent, for applyEntry to give back: a move deletes the resume data that carries
+ * them, and a created torrent never has any. Never in the synced list: a tracker url can carry a private passkey.
  */
 const addedTrackersKey = (ih: string) => 'ripple:trackers:' + ih
 // started === false is a torrent synced from another device and NOT added to the session; both flags are device-local and deliberately left out of the cloud backup
@@ -665,7 +665,7 @@ const applyLimits = (h: number) => {
 /** Turn a torrent's switches on or off, and remember the ones its entry keeps. */
 const setSwitches = (h: number, flags: number, mask: number) => {
   session?.setFlags(h, flags, mask)
-  const kept = mask & TORRENT_FLAG.sequentialDownload
+  const kept = mask & (TORRENT_FLAG.sequentialDownload | TORRENT_FLAG.disableDht | TORRENT_FLAG.disablePex | TORRENT_FLAG.superSeeding)
   if (kept) switchesByHandle.set(h, ((switchesByHandle.get(h) ?? 0) & ~kept) | (flags & kept))
 }
 
@@ -679,6 +679,9 @@ const applyEntry = (h: number, e: Partial<Persisted> | undefined) => {
   planByHandle.set(h, { wanted: e?.wantedFiles, firstLast: e?.firstLast })
   wantLimits(h, { down: e?.downloadLimit, up: e?.uploadLimit })
   if (e?.switches) setSwitches(h, e.switches, e.switches)
+  if (e?.infoHash) void get<string[]>(addedTrackersKey(e.infoHash)).then((urls) => {
+    if (urls?.length && handles.includes(h)) session?.addTrackers(h, urls)
+  }).catch(() => {})
 }
 
 // one attempt is short enough that a plan that starved a read gets rewritten quickly; the longest
@@ -3054,7 +3057,6 @@ const handleMessage = async (session: Session, m: any) => {
         return
       }
       const entry = (await loadList()).find((e) => e.infoHash === ih)
-      const addedTrackers = await get<string[]>(addedTrackersKey(ih)).catch(() => undefined)
       // its own link was opened before its files were allowed again, and what that link added has none of them
       if (running !== undefined && handles.includes(running)) {
         failReads(running, TORRENT_REMOVED)
@@ -3071,7 +3073,6 @@ const handleMessage = async (session: Session, m: any) => {
         ephemeral: entry?.ephemeral === true,
       })
       if (h === null) { post({ type: 'add-failed', message: forPage.formatMessage({ id: 'The engine refused that torrent', defaultMessage: 'The engine refused that torrent' }) }); return }
-      if (addedTrackers?.length) session.addTrackers(h, addedTrackers)
       applyEntry(h, entry)
       needsPriorityReset.add(h)
       if (entry?.forced && !entry.paused) { setCtrlFlag(h, 'forced', true); run(h) }
@@ -3177,6 +3178,8 @@ const handleMessage = async (session: Session, m: any) => {
       track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
       // the add's own answers over what the entry had, as the upsert below merges them
       applyEntry(h, { ...known, wantedFiles: wanted ?? known?.wantedFiles, firstLast: firstLast || known?.firstLast })
+      // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends, over by now
+      if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
       await set(torrentKey(ih), bytes)
       const addedAt = Date.now()
       // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a
@@ -3684,7 +3687,7 @@ const handleMessage = async (session: Session, m: any) => {
       trackersPolledAt = 0
       const ih = infoHashByHandle.get(m.handle)
       const taken = (m.urls as string[]).filter((url) => !refused.includes(url))
-      if (ih && taken.length && isSourceSavePath(savePathByHandle.get(m.handle))) {
+      if (ih && taken.length) {
         await update<string[]>(addedTrackersKey(ih), (prev) => [...new Set([...prev ?? [], ...taken])]).catch(() => {})
       }
       // nothing else would: they are no part of what tells a blob from the one before it
