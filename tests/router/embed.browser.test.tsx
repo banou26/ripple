@@ -269,6 +269,7 @@ describe('the watch route', () => {
     await expect.element(narrow.getByText('82', { exact: true })).toBeInTheDocument()
     expect(narrow.container.querySelector('.downloaded')).not.toBeNull()
     expect(getComputedStyle(narrow.container.querySelector('.downloaded')!).display).toBe('none')
+    await narrow.unmount()
 
     state.current = torrent({ engineError: 'The download engine stopped. Reload the page to try again.' })
     const failed = await mount(PHONE)
@@ -550,6 +551,7 @@ describe('the watch route', () => {
     await expect.element(fits.getByText('82', { exact: true })).toBeInTheDocument()
     expect(fits.container.querySelector('.loading-information')).toBeNull()
     expect(fits.container.querySelector('.downloaded')).not.toBeNull()
+    await fits.unmount()
 
     state.current = torrent({ snapshot: { ...torrent().snapshot!, windowed: true } })
     const screen = await mount(PHONE)

@@ -111,7 +111,7 @@ it('keeps a framed temporary film\'s source when only the person\'s own download
   env.full!('kept')
   await expect.poll(() => latest()?.size).toBe(FILE.size)
   expect(typeof latest().read).toBe('function')
-  expect(screen.container.querySelector('.loading-information')?.textContent).toBe('Streams as you watch')
+  await expect.element(screen.getByText('Streams as you watch', { exact: true })).toBeInTheDocument()
 
   // THE CONTROL: once the temporary film itself has no room, the frame drops its source
   env.full!(true)

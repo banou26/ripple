@@ -50,8 +50,8 @@ const listed = {
   current: [{ infoHash: 'abc', magnet: 'magnet:?xt=urn:btih:abc', ephemeral: true, firstLast: false }],
 }
 
-/** The page's handler for an engine reset, which the walk below calls as the engine would. */
-const reset = { current: null as null | (() => void) }
+/** All that listens for an engine reset, the page and its pictures, which the walk below calls as the engine would. */
+const resets = new Set<() => void>()
 
 const torrent = (over: Partial<DownloadTorrent> = {}): DownloadTorrent => ({
   /*
@@ -63,7 +63,7 @@ const torrent = (over: Partial<DownloadTorrent> = {}): DownloadTorrent => ({
    * so these tests see the glyph, which is what they were written against.
    */
   client: {
-    onEngineReset: (cb: () => void) => { reset.current = cb; return () => {} },
+    onEngineReset: (cb: () => void) => { resets.add(cb); return () => { resets.delete(cb) } },
     onState: () => () => {},
     // latched in the real client, so a page that subscribes late is still answered
     onList: (cb: (list: unknown[]) => void) => { cb(listed.current); return () => {} },
@@ -1024,7 +1024,7 @@ const everyState = async () => {
   read('stopped for no reason')
   await press('.file button', 0)
   await expect.poll(() => saved.settle).not.toBeNull()
-  reset.current!()
+  for (const reset of resets) reset()
   await expect.poll(() => card().querySelector('.failure')?.textContent).toBeTruthy()
   read('engine replaced')
   await settled(({ reject }) => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })))
