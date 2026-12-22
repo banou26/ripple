@@ -22,6 +22,8 @@ const engine = vi.hoisted(() => ({
   registered: new Set<number>(),
   // every limit each torrent was given, its blob's first
   limits: new Map<number, number[]>(),
+  // and as they stood when the first pump ran
+  first: undefined as Map<number, number[]> | undefined,
 }))
 
 // the field as libtorrent writes it, -1 being unlimited
@@ -53,7 +55,7 @@ vi.mock('libtorrent-wasm', async () => {
         engine.limits.set(h, [limitIn(blob)])
         return h
       },
-      popAlerts: () => { for (const h of engine.added) engine.registered.add(h); return [] },
+      popAlerts: () => { engine.first ??= structuredClone(engine.limits); for (const h of engine.added) engine.registered.add(h); return [] },
       status: (h: number) => (engine.registered.has(h) ? running : null),
       setDownloadLimit: (h: number, limit: number) => { engine.limits.get(h)!.push(limit) },
       setUploadLimit: () => {},
@@ -90,8 +92,8 @@ vi.mock('idb-keyval', () => {
 it('lifts the trickle a resume blob brings back, to the limit the list holds or to none', async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
-  expect(engine.registered.size, 'a pump has run').toBe(0)
-  expect(engine.limits.get(3), 'the limit the list holds').toEqual([TRICKLE, CAP])
-  expect(engine.limits.get(1), 'a cache torrent, which holds no limit').toEqual([TRICKLE, 0])
-  expect(engine.limits.get(2), 'a torrent with an upload limit alone').toEqual([TRICKLE, 0])
+  const { first } = engine
+  expect(first?.get(3), 'the limit the list holds').toEqual([TRICKLE, CAP])
+  expect(first?.get(1), 'a cache torrent, which holds no limit').toEqual([TRICKLE, 0])
+  expect(first?.get(2), 'a torrent with an upload limit alone').toEqual([TRICKLE, 0])
 })

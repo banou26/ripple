@@ -177,9 +177,8 @@ it('holds a temporary torrent restored under /cache or with no saved state until
   for (const hash of [FROM_FILE, SAVED]) expect(of(hash), hash).toEqual(['upload on', 'pause', 'upload off', 'save plain'])
   // one the person paused runs until a pump pauses it, so it is held too
   expect(of(PAUSED)).toEqual(['upload on', 'pause'])
-  // a library download, one kept, and the sample's or a folder's saved state are not held; the flush came
-  // before the engine reported on any of them, so it saved none
-  expect(of(LIBRARY)).toEqual([])
+  // a library download, one kept, and the sample's or a folder's saved state are not held, so the flush saved it
+  expect(of(LIBRARY)).toEqual(['save plain'])
   for (const hash of [LIBRARY, OWNED, SAMPLE, FOLDER]) expect(of(hash).filter((line) => line.startsWith('upload')), hash).toEqual([])
   expect(engine.upload.has(handleOf(FOLDER))).toBe(true)
 

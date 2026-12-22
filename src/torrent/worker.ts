@@ -2424,10 +2424,11 @@ const init = async () => {
   readyPosted = true
   post({ type: 'list', list: await loadList().catch(() => []) })
 
-  // One state straight away, because the interval below fires at 500ms and every restored torrent
-  // would otherwise spend that half second on screen as a row with no numbers in it. The alerts have
-  // not been pumped yet, so some statuses are still null here; that is exactly the state a row is
-  // built to render, and the next tick fills them in.
+  // One state straight away, with each restored torrent's status and files in it: the loop below brings those half a
+  // second and a second from now, and until then a finished film would read as a download at 0%.
+  for (const h of handles) session.postStatus(h)
+  session.tick()
+  session.popAlerts()
   postState()
 
   setInterval(() => {

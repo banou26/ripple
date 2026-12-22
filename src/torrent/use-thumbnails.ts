@@ -72,6 +72,8 @@ export const useThumbnailGeneration = (
   useEffect(() => {
     const paths = libavPaths()
     let cached = new Set<string>()
+    // what a reload kept is read before anything is made, or the engine's first word has each of those pictures made again
+    let read = Promise.resolve()
     return client.onState((all) => {
       const snapshots = only ? all.filter((snapshot) => magnetInfoHash(snapshot.magnet) === only) : all
       // a reload has pictures on disk long before it has the bytes to remake them
@@ -80,9 +82,9 @@ export const useThumbnailGeneration = (
         .filter((infoHash): infoHash is string => !!infoHash && !cached.has(infoHash))
       if (fresh.length) {
         cached = new Set([...cached, ...fresh])
-        void loadCachedThumbnails(fresh)
+        read = read.then(() => loadCachedThumbnails(fresh)).catch(() => {})
       }
-      considerThumbnails(client, snapshots, paths, eligible)
+      void read.then(() => considerThumbnails(client, snapshots, paths, eligible))
     })
   }, [client, only, eligible])
 }

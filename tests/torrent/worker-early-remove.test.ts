@@ -20,7 +20,7 @@ const B = 'b'.repeat(40)
 const C = 'c'.repeat(40)
 const D = 'd'.repeat(40)
 
-const engine = vi.hoisted(() => ({ pumps: 0, removed: 0, removesAfterAPump: 0 }))
+const engine = vi.hoisted(() => ({ open: false, pumps: 0, removed: 0, removesAfterAPump: 0 }))
 
 const entry = (infoHash: string): Persisted => ({
   infoHash,
@@ -44,6 +44,8 @@ vi.mock('libtorrent-wasm', async (importOriginal) => {
       const session = await real.createSession({ ...options, reserveListenPort: false, enableDht: false })
       const pop = session.popAlerts.bind(session)
       session.popAlerts = () => {
+        // the worker's own pump before its first state is left out, so that every command still comes before one
+        if (!engine.open) return []
         engine.pumps++
         const alerts = pop()
         engine.removed += alerts.filter((alert) => alert.type === TORRENT_REMOVED).length
@@ -77,6 +79,7 @@ it('removes what a remove, a remove of missing files, a move and a clear give up
   await vi.waitFor(() => expect(rig.of('state')).toHaveLength(1), { timeout: 10_000 })
   const torrents = rig.of('state')[0]!.torrents as { handle: number, magnet: string }[]
   const handleOf = (hash: string) => torrents.find((t) => t.magnet.endsWith(hash))!.handle
+  engine.open = true
 
   rig.send({ type: 'remove', handle: handleOf(A), deleteFiles: true })
   rig.send({ type: 'remove-missing', infoHash: B })

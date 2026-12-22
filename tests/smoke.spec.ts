@@ -340,18 +340,16 @@ const torrentFile = (name: string) => ({
   buffer: Buffer.from(`d8:announce${TRACKER.length}:${TRACKER}4:infod6:lengthi11e4:name${name.length}:${name}12:piece lengthi16384e6:pieces20:${'p'.repeat(20)}ee`),
 })
 
-// a .torrent's row knows its files before the engine's first status, on its add and on every reload
-test('a press aimed at a reloaded torrent\'s Pause pauses it, though the engine has not reported on it yet', async ({ page }) => {
+// a .torrent's row knows its files before the engine's first status as it is added
+test('a press aimed at a new .torrent\'s Pause pauses it, though the engine has not reported on it yet', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:demo-seeded', '1'))
   await page.addInitScript(probeEngine)
   await page.goto('/')
   await engineReady(page)
-  await page.locator('label.file-button input[type=file]').first().setInputFiles([torrentFile('Pack')])
   const row = card(page, 'Pack')
-  await expect(row.locator('.badge')).toHaveText('Downloading', { timeout: 30_000 })
-
-  await page.reload()
-  await page.waitForFunction(() => ((window as any).__state ?? []).some((t: any) => t.files && !t.status), undefined, { timeout: 30_000, polling: 'raf' })
+  const unreported = page.waitForFunction(() => ((window as any).__state ?? []).some((t: any) => t.files && !t.status), undefined, { timeout: 30_000, polling: 'raf' })
+  await page.locator('label.file-button input[type=file]').first().setInputFiles([torrentFile('Pack')])
+  await unreported
   const at = (await row.getByRole('button', { name: /^(Pause|Resume) Pack$/ }).boundingBox())!
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   expect(await row.locator('.badge').textContent(), 'the press lands before the engine reports').toBe('Queued')
@@ -399,8 +397,9 @@ test('a Pause the engine gets while it reads a new .torrent\'s infohash outlasts
   await expect(card(page, 'Early').locator('.badge')).toHaveText('Paused', { timeout: 30_000 })
   await page.waitForTimeout(3_000)
   await expect(card(page, 'Early').locator('.badge')).toHaveText('Paused')
-  // not Downloading or Queued before the engine's first status, whose row would offer the wrong control
-  expect((await page.evaluate(() => (window as any).__badges as string[])).filter((badge) => badge !== 'Starting')).toEqual(['Paused'])
+  // never Downloading or Queued, whose row would offer the wrong control. Checking offers none: with no state saved yet, the
+  // engine looks for its files before the pause lands
+  expect((await page.evaluate(() => (window as any).__badges as string[])).filter((badge) => !['Starting', 'Checking'].includes(badge))).toEqual(['Paused'])
 })
 
 // the page's worker, whose update another tab takes when the test calls updateTaken; the new one never answers, so the
