@@ -125,4 +125,9 @@ it('gives up the film a player has let go of for a film bigger than the room, pl
   // the backoff's first try is 5 s away and the clock no longer moves, so only the pass can have restarted it
   await vi.waitFor(() => expect(state.resumed).toContain(2), { timeout: 2_000 })
   expect(rig.of('storage-full').filter((m) => m.full), 'the film was called too big').toEqual([])
-}, 15_000)
+
+  // a pass measures the films being watched alone, so it says nothing of this one any more
+  rig.send({ type: 'unwatch', viewer: 'player' })
+  rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '1'.repeat(40) })
+  await vi.waitFor(() => expect(film()?.tooBig).toBeUndefined(), { timeout: 5_000 })
+}, 20_000)
