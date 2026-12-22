@@ -511,7 +511,7 @@
   "View": "Nézet",
   "Waiting": "Várakozás",
   "Waiting for access to your folder": "Várakozás a mappád elérésére",
-  "Waiting for access to {folder}": "Várakozás a mappa elérésére: {folder}",
+  "Waiting for access to {folder}": "Várakozás hozzáférésre: {folder}",
   "Waiting for metadata": "Várakozás a metaadatokra",
   "Waiting for the info hash": "Várakozás az info hash-re",
   "Waiting for this account's library.": "Várakozás a fiók könyvtárára.",

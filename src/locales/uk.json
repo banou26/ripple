@@ -511,7 +511,7 @@
   "View": "Вигляд",
   "Waiting": "Очікування",
   "Waiting for access to your folder": "Очікування доступу до вашої теки",
-  "Waiting for access to {folder}": "Очікування доступу до теки {folder}",
+  "Waiting for access to {folder}": "Очікування доступу: {folder}",
   "Waiting for metadata": "Очікування метаданих",
   "Waiting for the info hash": "Очікування інфо-хешу",
   "Waiting for this account's library.": "Очікування бібліотеки цього облікового запису.",

@@ -174,7 +174,7 @@ describe('a command caught by an engine handover', () => {
     expect(handedOver.posted).toContainEqual({ type: 'set-folders', folders: [folder], waiting: false })
   })
 
-  // every page offers none on its first render, before it has read its stored folder, and the newest offer wins
+  // a page that may read none yet offers none, and the newest offer wins
   it('offers no folder from a page that never had one, so a tab opening cannot take the folder away', async () => {
     const rig = makeRig()
     running(rig)

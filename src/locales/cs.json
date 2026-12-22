@@ -511,7 +511,7 @@
   "View": "Zobrazení",
   "Waiting": "Čekání",
   "Waiting for access to your folder": "Čekání na přístup k vaší složce",
-  "Waiting for access to {folder}": "Čekání na přístup ke složce {folder}",
+  "Waiting for access to {folder}": "Čekání na přístup: {folder}",
   "Waiting for metadata": "Čekání na metadata",
   "Waiting for the info hash": "Čekání na info hash",
   "Waiting for this account's library.": "Čekání na knihovnu tohoto účtu.",

@@ -1,13 +1,14 @@
 import type { Persisted } from '../../src/torrent/library'
 import type { TorrentSnapshot } from '../../src/torrent/client'
 
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { page } from '@vitest/browser/context'
 import { delMany, set } from 'idb-keyval'
 import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
-import { copiedKey } from '../../src/torrent/library'
+import { LIST_KEY, copiedKey, placesKey } from '../../src/torrent/library'
 
 /** What the library says once Chrome ended its permission for the folder, as it does when Ripple's last tab closes. */
 
@@ -15,11 +16,11 @@ const SIZE = 1 << 20
 const HASH = 'a'.repeat(40)
 const MAGNET = 'magnet:?xt=urn:btih:' + HASH
 
-/** Where the engine has the one film, whether it is whole, what storage holds and what Chrome says of the folder. */
+/** Where the engine has the one film, whether it is whole, what storage holds and the names Chrome allows. */
 let savePath: string
 let whole: boolean
 let usedBytes: number
-let permission: PermissionState
+let allowed: string[]
 
 const entry = (): Persisted => ({ infoHash: HASH, magnet: MAGNET, savePath, addedAt: 1, started: true, paused: false, ephemeral: false })
 const film = () => ({
@@ -56,18 +57,22 @@ const { default: Home } = await import('../../src/router/home')
 
 const handles = FileSystemHandle.prototype as unknown as Record<'queryPermission' | 'requestPermission', () => Promise<PermissionState>>
 
+const directory = async (name: string) => (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true })
+
 beforeEach(async () => {
   savePath = '/native/' + HASH
   whole = true
   usedBytes = 0
-  permission = 'prompt'
-  vi.spyOn(handles, 'queryPermission').mockImplementation(async () => permission)
-  vi.spyOn(handles, 'requestPermission').mockImplementation(async () => (permission = 'granted'))
-  await set('ripple:folder', await (await navigator.storage.getDirectory()).getDirectoryHandle('picked', { create: true }))
+  allowed = []
+  vi.spyOn(handles, 'queryPermission').mockImplementation(async function (this: FileSystemHandle) { return allowed.includes(this.name) ? 'granted' : 'prompt' })
+  vi.spyOn(handles, 'requestPermission').mockImplementation(async function (this: FileSystemHandle) { allowed.push(this.name); return 'granted' })
+  await set('ripple:folder', await directory('picked'))
 })
 afterEach(async () => {
   vi.restoreAllMocks()
-  await delMany(['ripple:folder', copiedKey(HASH)])
+  await delMany(['ripple:folder', 'ripple:folders', LIST_KEY, copiedKey(HASH), placesKey(HASH)])
+  const root = await navigator.storage.getDirectory()
+  for (const name of ['picked', 'before', 'older']) await root.removeEntry(name, { recursive: true }).catch(() => {})
 })
 
 /** The library once it shows its film and heard what Chrome says of the folder. */
@@ -91,7 +96,63 @@ it.each([
   await expect.poll(notices).toEqual([['Waiting for access to picked', 'Allow picked']])
   document.querySelector<HTMLElement>('.storage-warning button')!.click()
   await expect.poll(notices).toEqual([])
-  expect(permission).toBe('granted')
+  expect(allowed).toEqual(['picked'])
+  expect(handles.requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
+})
+
+describe('with two folders chosen before, and a film found in neither', () => {
+  beforeEach(async () => {
+    allowed = ['picked']
+    await set('ripple:folders', [await directory('before'), await directory('older')])
+    await set(LIST_KEY, [entry()])
+    await set(placesKey(HASH), { 0: await (await directory('picked')).getFileHandle('My film.mkv', { create: true }) })
+  })
+
+  it('asks for one at a time, folders first and the film by its name', async () => {
+    await open()
+    for (const name of ['before', 'older', 'My film.mkv']) {
+      await expect.poll(notices).toEqual([['Waiting for access to ' + name, 'Allow ' + name]])
+      document.querySelector<HTMLElement>('.storage-warning button')!.click()
+    }
+    await expect.poll(notices).toEqual([])
+    // nothing is ever written there
+    expect(vi.mocked(handles.requestPermission).mock.calls.flat()).toEqual(Array(3).fill({ mode: 'read' }))
+  })
+
+  it('asks no more once Chrome allowed them all with one', async () => {
+    vi.mocked(handles.requestPermission).mockImplementation(async () => { allowed.push('before', 'older', 'My film.mkv'); return 'granted' })
+    await open()
+    await expect.poll(notices).toEqual([['Waiting for access to before', 'Allow before']])
+    document.querySelector<HTMLElement>('.storage-warning button')!.click()
+    await expect.poll(notices).toEqual([])
+  })
+
+  it('asks for the folder new films go to first', async () => {
+    allowed = []
+    await open()
+    await expect.poll(notices).toEqual([['Waiting for access to picked', 'Allow picked']])
+  })
+
+  it('fits a long file name on a phone', async () => {
+    const name = 'The.Cabinet.of.Dr.Caligari.1920.RESTORED.2160p.UHD.BluRay.x265.10bit.HDR-EXAMPLE.mkv'
+    await set(placesKey(HASH), { 0: await (await directory('picked')).getFileHandle(name, { create: true }) })
+    await set('ripple:folders', [])
+    await page.viewport(390, 844)
+    try {
+      await open()
+      await expect.poll(notices).toEqual([['Waiting for access to ' + name, 'Allow ' + name]])
+      const notice = document.querySelector('.storage-warning')!
+      expect(notice.scrollWidth).toBe(notice.clientWidth)
+    } finally {
+      await page.viewport(1280, 720)
+    }
+  })
+
+  it('asks nothing while no film runs from a folder', async () => {
+    savePath = '/dl/' + HASH
+    await open()
+    expect(notices()).toEqual([])
+  })
 })
 
 it.each([

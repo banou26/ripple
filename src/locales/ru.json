@@ -511,7 +511,7 @@
   "View": "Вид",
   "Waiting": "Ожидание",
   "Waiting for access to your folder": "Ожидание доступа к вашей папке",
-  "Waiting for access to {folder}": "Ожидание доступа к папке {folder}",
+  "Waiting for access to {folder}": "Ожидание доступа: {folder}",
   "Waiting for metadata": "Ожидание метаданных",
   "Waiting for the info hash": "Ожидание инфо-хеша",
   "Waiting for this account's library.": "Ожидание библиотеки этого аккаунта.",

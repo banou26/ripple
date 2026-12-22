@@ -577,8 +577,8 @@ export const createTorrentClient = (): EngineClient => {
    */
   const reserved = new Set<string>()
 
-  // A page that never offered a folder has none to take back. Every page offers none on its first render, before it
-  // has read its stored folder, and the newest offer wins, so that would take the folders from the tab that gave them.
+  // A page that never offered a folder has none to take back. One that may read none yet offers none, and the newest offer
+  // wins, so that would take the folders from the tab that gave them.
   let offeredFolders = false
 
   const resetEngineState = (reason: string) => {

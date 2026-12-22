@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import type { Persisted } from './library'
+import type { Places } from './moved-files'
+
+import { useEffect, useState } from 'react'
+import { showDirectoryPicker } from '@banou/ponyfill'
 import { del, get, set } from 'idb-keyval'
 
 import { isFramed } from '../utils/framed'
+import { pageWorkRunning } from '../utils/page-work'
+import { isNativeSavePath } from './hybrid-storage'
+import { LIST_KEY, placesKey } from './library'
 
 const KEY = 'ripple:folder'
+/** The other folders films may be in, each once: {@link keepFolders}. */
+const FOLDERS = 'ripple:folders'
 // a folder chosen, allowed or dropped in one tab is every tab's, and the tab running the engine is the one that moves
 const CHANGED = 'ripple:folder-changed'
 
@@ -13,9 +22,9 @@ const announce = () => {
   channel.close()
 }
 
-type PermissionCapableHandle = FileSystemDirectoryHandle & {
-  queryPermission?: (descriptor: { mode: 'readwrite' }) => Promise<PermissionState>
-  requestPermission?: (descriptor: { mode: 'readwrite' }) => Promise<PermissionState>
+type PermissionCapableHandle = (FileSystemDirectoryHandle | FileSystemFileHandle) & {
+  queryPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>
+  requestPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>
 }
 
 /**
@@ -39,36 +48,97 @@ export const folderPickerSupported = (): boolean =>
 
 const pickDirectory = async (): Promise<FileSystemDirectoryHandle | undefined> => {
   if (!folderPickerSupported()) return undefined
-  const picker = (window as Window & { showDirectoryPicker?: (options: { id?: string, mode?: 'readwrite' }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker!
-  return picker({ id: 'ripple-downloads', mode: 'readwrite' }).catch((error: unknown) => {
+  return showDirectoryPicker({ id: 'ripple-downloads', mode: 'readwrite' }).catch((error: unknown) => {
     if ((error as Error)?.name === 'AbortError') return undefined
     throw error
   })
 }
 
-const queryPermission = async (handle: FileSystemDirectoryHandle): Promise<PermissionState> => {
-  const { queryPermission } = handle as PermissionCapableHandle
-  return await queryPermission?.call(handle, { mode: 'readwrite' }) ?? 'granted'
-}
+/** Whether the browser lets this page do so right now, asked without a prompt. */
+const allowed = async (handle: PermissionCapableHandle, mode: 'read' | 'readwrite'): Promise<boolean> =>
+  (await handle.queryPermission?.({ mode }).catch(() => 'denied') ?? 'granted') === 'granted'
 
 /** The chosen folder's name and whether write access is granted right now, without prompting; null when none is chosen. */
 export const storedFolder = async (): Promise<{ name: string, allowed: boolean } | null> => {
   const handle = await get<FileSystemDirectoryHandle>(KEY).catch(() => undefined)
-  if (!handle) return null
-  const allowed = await queryPermission(handle).then((state) => state === 'granted').catch(() => false)
-  return { name: handle.name, allowed }
+  return handle ? { name: handle.name, allowed: await allowed(handle, 'readwrite') } : null
 }
 
-const ensurePermission = async (handle: FileSystemDirectoryHandle): Promise<boolean> => {
-  if (await queryPermission(handle) === 'granted') return true
-  const { requestPermission } = handle as PermissionCapableHandle
-  return await requestPermission?.call(handle, { mode: 'readwrite' }) === 'granted'
+const isAmong = async (folder: FileSystemDirectoryHandle, folders: (FileSystemDirectoryHandle | undefined)[]): Promise<boolean> => {
+  for (const each of folders) if (await each?.isSameEntry(folder)) return true
+  return false
 }
 
-export type UseFolder = {
-  supported: boolean
+/**
+ * Keeps the folders films are in besides the one new films go to, with `add`, and none once the library has no film in
+ * a folder. Every tab then reads again what it may do.
+ */
+export const keepFolders = async (add?: FileSystemDirectoryHandle): Promise<void> => {
+  const [current, kept = [], list = []] = await Promise.all([
+    get<FileSystemDirectoryHandle>(KEY), get<FileSystemDirectoryHandle[]>(FOLDERS), get<Persisted[]>(LIST_KEY),
+  ])
+  const next: FileSystemDirectoryHandle[] = []
+  // the library says a film is in a folder only once its move there is over
+  if (list.some((e) => isNativeSavePath(e.savePath)) || await pageWorkRunning()) {
+    for (const folder of [...kept, add]) {
+      if (folder && !(await isAmong(folder, [current, ...next]))) next.push(folder)
+    }
+  }
+  // nothing to change is nothing written, as another tab may be adding one
+  if (add || next.length !== kept.length) await (next.length ? set(FOLDERS, next) : del(FOLDERS))
+  announce()
+}
+
+type Access = {
   folder: FileSystemDirectoryHandle | null
   permitted: boolean
+  /** Every folder films may be in that this page may read, the one above first. Null until it has asked. */
+  folders: FileSystemDirectoryHandle[] | null
+  /** Whether the browser has yet to allow one of them, or a film's file found outside them, again. */
+  waiting: boolean
+  /** Those it has yet to allow, folders first, as the files found in one are allowed with it. */
+  asks: PermissionCapableHandle[]
+}
+
+const sameFolders = async (now: FileSystemDirectoryHandle[], before: FileSystemDirectoryHandle[]): Promise<boolean> =>
+  now.length === before.length && !(await Promise.all(now.map((folder, at) => isAmong(folder, [before[at]])))).includes(false)
+
+/**
+ * What this page may do now, in the objects it had `before` where the folders are the same: each read of a stored handle
+ * is a new one, and the engine goes through every folder again each time it is offered them.
+ */
+const readAccess = async (before?: Access) => {
+  const known = before?.folder
+  const [stored = null, others = [], list = []] = await Promise.all([
+    get<FileSystemDirectoryHandle>(KEY), get<FileSystemDirectoryHandle[]>(FOLDERS), get<Persisted[]>(LIST_KEY),
+  ])
+  const folder = known && stored && await known.isSameEntry(stored) ? known : stored
+  const folders = folder ? [folder, ...others] : others
+  const places = await Promise.all(list
+    .filter((e) => isNativeSavePath(e.savePath) && e.started !== false)
+    .map((e) => get<Places>(placesKey(e.infoHash))))
+  const handles = [...folders, ...places.flatMap((found) => Object.values(found ?? {}))]
+  const readable = await Promise.all(handles.map((handle) => allowed(handle, 'read')))
+  const permitted = !!folder && await allowed(folder, 'readwrite')
+  const offered = folders.filter((_, at) => readable[at])
+  return {
+    folder,
+    permitted,
+    folders: before?.folders && await sameFolders(offered, before.folders) ? before.folders : offered,
+    waiting: readable.includes(false),
+    asks: handles.filter((handle, at) => (handle === folder ? !permitted : !readable[at])),
+  }
+}
+
+/** Has films saved to this folder from now on, or with none ends it. Those in the folder before stay there. */
+const choose = async (folder?: FileSystemDirectoryHandle) => {
+  const before = await get<FileSystemDirectoryHandle>(KEY)
+  await (folder ? set(KEY, folder) : del(KEY))
+  await keepFolders(before)
+}
+
+export type UseFolder = Access & {
+  supported: boolean
   /**
    * True when a folder was actually chosen, false when the picker was dismissed.
    *
@@ -77,50 +147,42 @@ export type UseFolder = {
    * setting the person never agreed to and surprise them later.
    */
   pick: () => Promise<boolean>
-  allow: () => Promise<void>
+  /** Asks the person for one of `asks`, the folder when none is named. */
+  allow: (handle?: PermissionCapableHandle) => Promise<void>
   clear: () => Promise<void>
 }
 
 // restored handles come back without an active permission grant, so `allow` re-requests it from a user gesture
 export const useFolder = (): UseFolder => {
-  const [folder, setFolder] = useState<FileSystemDirectoryHandle | null>(null)
-  const [permitted, setPermitted] = useState(false)
+  const [access, setAccess] = useState<Access>({ folder: null, permitted: false, folders: null, waiting: true, asks: [] })
+  const { folder } = access
 
   useEffect(() => {
-    const restore = async () => {
-      const stored = await get<FileSystemDirectoryHandle>(KEY)
-      const granted = !!stored && await queryPermission(stored) === 'granted'
-      setFolder(stored ?? null)
-      setPermitted(granted)
+    let last: Access | undefined
+    let reading = Promise.resolve()
+    // one after the other, so what is shown is what was read last
+    const read = () => {
+      reading = reading.then(async () => { setAccess(last = await readAccess(last)) }).catch(() => {})
     }
-    void restore()
+    read()
     const changed = new BroadcastChannel(CHANGED)
-    changed.onmessage = () => { void restore() }
+    changed.onmessage = read
     return () => changed.close()
   }, [])
 
-  const pick = useCallback(async () => {
-    const handle = await pickDirectory()
-    if (!handle) return false
-    await set(KEY, handle)
-    setFolder(handle)
-    setPermitted(true)
-    announce()
-    return true
-  }, [])
-
-  const allow = useCallback(async () => {
-    if (!folder) return
-    setPermitted(await ensurePermission(folder))
-    announce()
-  }, [folder])
-
-  const clear = useCallback(async () => {
-    await del(KEY)
-    setFolder(null)
-    setPermitted(false)
-    announce()
-  }, [])
-
-  return { supported: folderPickerSupported(), folder, permitted, pick, allow, clear }
+  return {
+    ...access,
+    supported: folderPickerSupported(),
+    pick: async () => {
+      const picked = await pickDirectory()
+      if (picked) await choose(picked)
+      return !!picked
+    },
+    allow: async (handle = folder ?? undefined) => {
+      await handle?.requestPermission?.({ mode: handle === folder ? 'readwrite' : 'read' })
+      // Chrome may have allowed others with it
+      announce()
+    },
+    clear: () => choose(),
+  }
 }

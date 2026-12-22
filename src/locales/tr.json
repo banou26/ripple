@@ -511,7 +511,7 @@
   "View": "Görünüm",
   "Waiting": "Bekleniyor",
   "Waiting for access to your folder": "Klasörünüze erişim bekleniyor",
-  "Waiting for access to {folder}": "{folder} klasörüne erişim bekleniyor",
+  "Waiting for access to {folder}": "{folder} için erişim bekleniyor",
   "Waiting for metadata": "Meta veri bekleniyor",
   "Waiting for the info hash": "Bilgi adreslemesi bekleniyor",
   "Waiting for this account's library.": "Bu hesabın kütüphanesi bekleniyor.",

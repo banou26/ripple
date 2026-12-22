@@ -511,7 +511,7 @@
   "View": "보기",
   "Waiting": "대기 중",
   "Waiting for access to your folder": "내 폴더에 접근할 수 있을 때까지 기다리는 중이에요",
-  "Waiting for access to {folder}": "{folder} 폴더에 접근할 수 있을 때까지 기다리는 중이에요",
+  "Waiting for access to {folder}": "{folder}에 접근할 수 있을 때까지 기다리는 중이에요",
   "Waiting for metadata": "메타데이터를 기다리는 중이에요",
   "Waiting for the info hash": "정보 해시를 기다리는 중이에요",
   "Waiting for this account's library.": "이 계정의 라이브러리를 기다리는 중이에요.",

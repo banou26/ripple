@@ -723,6 +723,8 @@ export const style = css`
     display: flex;
     flex-direction: column;
     gap: 4px;
+    /* a file's name has no space to break at */
+    overflow-wrap: anywhere;
 
     strong { color: ${WARN}; font-size: 0.95rem; }
     span { color: ${TEXT_MUTED}; font-size: 0.85rem; line-height: 1.6; }
@@ -734,6 +736,7 @@ export const style = css`
       padding: 6px 16px;
       font-size: 0.8rem;
       font-weight: 700;
+      text-align: start;
       border: 1px solid ${BORDER};
       background: ${CONTROL_BG};
       color: ${TEXT};
@@ -749,7 +752,6 @@ export const style = css`
       display: flex;
       gap: 8px;
 
-      button:first-child { overflow-wrap: anywhere; text-align: start; }
       button:last-child { flex: none; }
     }
 
@@ -3320,7 +3322,7 @@ const Home = () => {
       .finally(() => setSaving((s) => { const { [key]: _, ...rest } = s; return rest }))
   }, [client, intl, showToast])
 
-  const { supported: folderSupported, folder, permitted, pick: pickFolder, allow: allowFolder } = useFolder()
+  const { supported: folderSupported, folder, permitted, asks, pick: pickFolder, allow: allowFolder } = useFolder()
 
 
   /**
@@ -4079,16 +4081,18 @@ const Home = () => {
     defaultLocation,
   })
 
-  const stored = useStoredKeys(!!folder && !permitted)
+  const asksFolder = !!folder && !permitted
+  const stored = useStoredKeys(asksFolder)
   /**
-   * The folder Chrome asks about again, while a torrent needs it: its files are there, or it finished and they go there
-   * or were never copied. Not while the storage warning is up, which has the same button.
+   * The folder or file Chrome asks about again, one at a time, while a torrent's files are in a folder. The folder new
+   * ones go to comes first, also for a torrent that finished and goes there or was never copied, but not while the
+   * storage warning is up, which has the same button.
    */
-  const waitingFolder = folder && stored && !lowStorage && torrents.some((t) => {
+  const waitingFor = (!asksFolder || (stored && !lowStorage)) && torrents.some((t) => {
     const { current, intended } = locationOf(t)
     return current === 'folder'
-      || (finished(t) && (intended === 'folder' || (mirrorsToFolder(t, current) && !stored.has(copiedKey(t.infoHash ?? '')))))
-  }) ? folder.name : null
+      || (stored && finished(t) && (intended === 'folder' || (mirrorsToFolder(t, current) && !stored.has(copiedKey(t.infoHash ?? '')))))
+  }) ? asks[0] : undefined
 
   /**
    * Choosing a folder and choosing to MOVE into it are one intent here, unlike in the footer.
@@ -4348,10 +4352,10 @@ const Home = () => {
         </div>
       )}
 
-      {waitingFolder && (
+      {waitingFor && (
         <div className="storage-warning surface" role="status">
-          <strong>{intl.formatMessage({ id: 'Waiting for access to {folder}', defaultMessage: 'Waiting for access to {folder}' }, { folder: waitingFolder })}</strong>
-          <button type="button" onClick={() => { void allowFolder() }}>{intl.formatMessage({ id: 'Allow {name}', defaultMessage: 'Allow {name}' }, { name: waitingFolder })}</button>
+          <strong>{intl.formatMessage({ id: 'Waiting for access to {folder}', defaultMessage: 'Waiting for access to {folder}' }, { folder: waitingFor.name })}</strong>
+          <button type="button" onClick={() => { void allowFolder(waitingFor) }}>{intl.formatMessage({ id: 'Allow {name}', defaultMessage: 'Allow {name}' }, { name: waitingFor.name })}</button>
         </div>
       )}
 

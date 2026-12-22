@@ -61,7 +61,7 @@ const client = new Proxy({}, {
       return new Uint8Array(await held.slice(offset, offset + length).arrayBuffer())
     }
     if (key === 'setLocation') return (_infoHash: string, to: Persisted['saveTo']) => { saveTo = to }
-    if (key === 'setFolder') return (folder: FileSystemDirectoryHandle | null) => { given ||= !!folder }
+    if (key === 'setFolders') return (folders: FileSystemDirectoryHandle[]) => { given ||= !!folders.length }
     return key === 'owns' ? () => true : () => Promise.resolve()
   },
 })

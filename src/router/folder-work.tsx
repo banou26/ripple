@@ -10,12 +10,13 @@ import { useIntl } from 'react-intl'
 import { useLocation } from 'react-router-dom'
 
 import { runningTorrentClient } from '../torrent/client'
+import { isNativeSavePath } from '../torrent/hybrid-storage'
 import { copiedKey } from '../torrent/library'
 import { moveTorrentFiles } from '../torrent/move-files'
 import { currentLocation, intendedLocation, mirrorsToFolder, moveReadiness, readGlobalDefault } from '../torrent/save-location'
 import { copyKey, holdsChosen, syncTorrentToDirectory } from '../torrent/sync'
 import { chosenFiles, finished, leavesFilesOut } from '../torrent/types'
-import { useFolder } from '../torrent/use-folder'
+import { keepFolders, useFolder } from '../torrent/use-folder'
 import { useTorrents } from '../torrent/use-torrents'
 
 // A torrent found whole in the folder is parked on DONE, and one not there, or whose copy or move failed, waits SYNC_RETRY
@@ -100,23 +101,29 @@ export const movedNews = (intl: IntlShape, name: string, to: SaveLocation, folde
 
 const Work = () => {
   const intl = useIntl()
-  const { torrents, client } = useTorrents()
-  const { folder, permitted } = useFolder()
+  const { torrents, list, client } = useTorrents()
+  const { folder, permitted, folders, waiting } = useFolder()
 
   /**
-   * Hand the engine the folder, from whichever tab actually holds the grant.
+   * Hand the engine the folders, from whichever tab actually holds the grants.
    *
    * A File System Access grant belongs to a realm, and the engine runs in whichever tab won the
    * election, which is not necessarily this one. Every tab offers what it has and the newest offer
-   * wins, so a grant given anywhere reaches the engine. Offering none when the grant goes is just as
+   * wins, so a grant given anywhere reaches the engine. Offering fewer when a grant goes is just as
    * important: a stale handle would have the engine reading against permission it no longer has.
    * An engine started by a handover or a restart has none of it, so each new one is offered it again.
    */
   useEffect(() => {
-    const offer = () => client.setFolders(folder && permitted ? [folder] : [], !folder || !permitted)
+    // before the browser has said, an offer of none would have the engine give up on the films in them
+    if (!folders) return
+    const offer = () => client.setFolders(folders, waiting)
     offer()
     return client.onEngineReset(offer)
-  }, [client, folder, permitted])
+  }, [client, folders, waiting])
+
+  // the folders kept for the films in them go with the last of those, and each one that starts or goes changes what to ask for
+  const inFolders = list.filter((e) => isNativeSavePath(e.savePath)).map((e) => `${e.infoHash} ${e.started}`).join()
+  useEffect(() => { void keepFolders() }, [inFolders])
 
   /**
    * Moves in flight, by info hash, with where each goes, so the effect below cannot start the same one twice.
