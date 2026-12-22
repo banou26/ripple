@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_SETTINGS,
   createSettingsSyncController,
-  parseLegacyVpnSync,
   parseSettingsSync,
   resolveSettingsSync,
   type CloudReadResult,
@@ -20,7 +19,7 @@ const baseLocal = (overrides: Partial<SettingsValues> = {}): SettingsValues => (
   ...overrides,
 })
 
-describe('parseSettingsSync & parseLegacyVpnSync', () => {
+describe('parseSettingsSync', () => {
   it('parses valid known entries, drops malformed fields cleanly, and preserves unknown entries', () => {
     expect(parseSettingsSync(null)).toBeNull()
     expect(parseSettingsSync([])).toBeNull()
@@ -81,12 +80,6 @@ describe('parseSettingsSync & parseLegacyVpnSync', () => {
       listFilter: { value: 'future-filter', updatedAt: 1_500 },
       listView: { value: 'compact-grid', updatedAt: 2_000 },
     })
-  })
-
-  it('parses legacy ripple/vpn.json payloads strictly', () => {
-    expect(parseLegacyVpnSync({ on: false, updatedAt: 500 })).toEqual({ on: false, updatedAt: 500 })
-    expect(parseLegacyVpnSync({ on: 'false', updatedAt: 500 })).toBeNull()
-    expect(parseLegacyVpnSync({ on: true, updatedAt: -1 })).toBeNull()
   })
 })
 
@@ -187,20 +180,6 @@ describe('resolveSettingsSync', () => {
       },
     })
   })
-
-  it('writes cloud when migrating legacy ripple/vpn.json without applying vpn=false silently', () => {
-    const res = resolveSettingsSync({
-      account: ACCT_A,
-      local: baseLocal(),
-      stored: undefined,
-      remote: { vpn: { value: false, updatedAt: 1_234 } },
-      migratedFromLegacyVpn: true,
-    })
-    expect(res.apply).toEqual({})
-    expect(res.pendingVpnOffAt).toBe(1_234)
-    expect(res.writeCloud).toBe(true)
-    expect(res.cloudPayload).toEqual({ vpn: { value: false, updatedAt: 1_234 } })
-  })
 })
 
 const makePartition = ({
@@ -210,7 +189,7 @@ const makePartition = ({
   readGate,
   writeGate,
 }: {
-  cloud: { payload: Record<string, SyncedEntry> | null, state?: 'ok' | 'locked' | 'error', migrated?: boolean }
+  cloud: { payload: Record<string, SyncedEntry> | null, state?: 'ok' | 'locked' | 'error' }
   account: { name: string | null, available: boolean | null }
   clock: () => number
   readGate?: () => Promise<void>
@@ -240,14 +219,13 @@ const makePartition = ({
       if (cloud.payload === null) return { kind: 'absent' }
       const parsed = parseSettingsSync(cloud.payload)
       if (!parsed) return { kind: 'absent' }
-      return { kind: 'ok', parsed, migratedFromLegacyVpn: !!cloud.migrated }
+      return { kind: 'ok', parsed }
     },
     writeCloud: async (payload) => {
       writeCalls += 1
       if (writeGate) await writeGate()
       if (cloud.state === 'locked') return 'locked'
       cloud.payload = payload
-      cloud.migrated = false
       return 'ok'
     },
     readStored: async () => stored,

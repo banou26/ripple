@@ -40,7 +40,7 @@ describe('seeding-policy rules', () => {
     expect(isSeedMinutes('60')).toBe(false)
   })
 
-  it('normalizes new and legacy 0.0.104 policies safely', () => {
+  it('normalizes policies safely', () => {
     expect(normalizeSeedingPolicy(undefined)).toEqual(DEFAULT_SEEDING_POLICY)
     expect(normalizeSeedingPolicy(null)).toEqual(DEFAULT_SEEDING_POLICY)
     expect(normalizeSeedingPolicy({})).toEqual(DEFAULT_SEEDING_POLICY)
@@ -48,14 +48,11 @@ describe('seeding-policy rules', () => {
     expect(normalizeSeedingPolicy({ ratio: null, minutes: 90 })).toEqual({ ratio: null, minutes: 90 })
     expect(normalizeSeedingPolicy({ ratio: 2.5, minutes: 45 })).toEqual({ ratio: 2.5, minutes: 45 })
     expect(normalizeSeedingPolicy({ ratio: -5, minutes: 0 })).toEqual(DEFAULT_SEEDING_POLICY)
-
-    // Legacy 0.0.104 discriminated policies migrate to qBittorrent-style opt-in limits (stop-immediately removed)
+    // 0.0.104 kept a `mode` beside the one limit it used, and its records still read as that limit
     expect(normalizeSeedingPolicy({ mode: 'keep' })).toEqual(DEFAULT_SEEDING_POLICY)
     expect(normalizeSeedingPolicy({ mode: 'stop' })).toEqual(DEFAULT_SEEDING_POLICY)
     expect(normalizeSeedingPolicy({ mode: 'ratio', ratio: 1.5 })).toEqual({ ratio: 1.5, minutes: null })
-    expect(normalizeSeedingPolicy({ mode: 'ratio', ratio: -5 })).toEqual({ ratio: DEFAULT_SEED_RATIO, minutes: null })
     expect(normalizeSeedingPolicy({ mode: 'duration', minutes: 90 })).toEqual({ ratio: null, minutes: 90 })
-    expect(normalizeSeedingPolicy({ mode: 'duration', minutes: 0 })).toEqual({ ratio: null, minutes: DEFAULT_SEED_MINUTES })
   })
 
   it('parses decimal ratios and integer minutes without accepting trailing junk', () => {

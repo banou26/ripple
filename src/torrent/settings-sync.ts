@@ -29,8 +29,6 @@ import { storeVpn, vpnOffAvailable, vpnOn } from './vpn-setting'
 
 export const SETTINGS_SYNC_PATH = 'ripple/settings.json'
 export const SETTINGS_SYNC_KEY = 'ripple:settings-sync'
-export const LEGACY_VPN_SYNC_PATH = 'ripple/vpn.json'
-export const LEGACY_VPN_SYNC_KEY = 'ripple:vpn-sync'
 
 export const DOCK_HEIGHT_KEY = 'ripple:dock-height'
 export const MIN_DOCK_HEIGHT = 140
@@ -79,7 +77,6 @@ export type StoredSettingsSync = {
   account: string | null
   entries: SyncedEntries
   declinedVpnOffAt?: number
-  legacyVpnChecked?: boolean
 }
 export type ParsedSettingsSync = { entries: SyncedEntries, extra: Record<string, SyncedEntry> }
 export type SettingsSyncOutcome = 'signed-out' | 'locked' | 'stale' | 'retry' | 'synced'
@@ -122,17 +119,6 @@ const cleanLanguageTag = (value: unknown): string | null | undefined => {
 
 const parseSeedingPolicyStrict = (raw: unknown): SeedingPolicy | undefined => {
   if (!isRecord(raw)) return undefined
-  if ('mode' in raw) {
-    if (raw.mode === 'keep' || raw.mode === 'stop') return DEFAULT_SEEDING_POLICY
-    if (raw.mode === 'ratio' && isSeedRatio(raw.ratio)) {
-      const ratio = Math.round(raw.ratio * 10_000) / 10_000
-      return isSeedRatio(ratio) ? { ratio, minutes: null } : undefined
-    }
-    if (raw.mode === 'duration' && isSeedMinutes(raw.minutes)) {
-      return { ratio: null, minutes: raw.minutes }
-    }
-    return undefined
-  }
   let ratio: number | null
   if (raw.ratio === null || raw.ratio === undefined) ratio = null
   else if (isSeedRatio(raw.ratio)) {
@@ -189,22 +175,7 @@ const readLocalDockHeight = (): number => {
   return SETTINGS_SPEC.dockHeight.parse(Number(raw)) ?? DEFAULT_DOCK_HEIGHT
 }
 
-const migrateLegacyStored = async (): Promise<StoredSettingsSync | undefined> => {
-  const current = await get<StoredSettingsSync>(SETTINGS_SYNC_KEY)
-  if (current) return current
-  const legacy = await get<{ account?: string | null, on?: boolean, updatedAt?: number }>(LEGACY_VPN_SYNC_KEY)
-  if (!legacy || typeof legacy.on !== 'boolean' || !isTimestamp(legacy.updatedAt)) return undefined
-  const migrated: StoredSettingsSync = {
-    account: typeof legacy.account === 'string' ? legacy.account : null,
-    entries: { vpn: { value: legacy.on, updatedAt: legacy.updatedAt } },
-  }
-  let committed: StoredSettingsSync | undefined = migrated
-  await update<StoredSettingsSync | undefined>(SETTINGS_SYNC_KEY, (prev) => {
-    committed = prev ?? migrated
-    return committed
-  })
-  return committed
-}
+const readStored = () => get<StoredSettingsSync>(SETTINGS_SYNC_KEY)
 
 type SettingSpec<K extends SettingKey> = {
   default: SettingsValues[K]
@@ -288,7 +259,7 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
           pendingWorkerRateLimits = null
           return normalizedIdb
         }
-        const storedSync = await migrateLegacyStored().catch(() => undefined)
+        const storedSync = await readStored().catch(() => undefined)
         const syncedRate = storedSync?.entries?.rateLimits?.value
         if (syncedRate && SETTINGS_SPEC.rateLimits.equal(syncedRate, pendingWorkerRateLimits)) {
           return pendingWorkerRateLimits
@@ -296,7 +267,7 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
         pendingWorkerRateLimits = null
       }
       if (normalizedIdb) return normalizedIdb
-      const storedSync = await migrateLegacyStored().catch(() => undefined)
+      const storedSync = await readStored().catch(() => undefined)
       if (storedSync?.entries?.rateLimits) return normalizeLimits(storedSync.entries.rateLimits.value)
       return clientApi.runningTorrentClient?.()?.latestRateLimits() ?? NO_LIMITS
     },
@@ -504,12 +475,6 @@ export const parseSettingsSync = (raw: unknown): ParsedSettingsSync | null => {
   return { entries, extra }
 }
 
-/** Parses a legacy `ripple/vpn.json` record for migration when `ripple/settings.json` does not exist yet. */
-export const parseLegacyVpnSync = (raw: unknown): { on: boolean, updatedAt: number } | null => {
-  if (!isRecord(raw) || typeof raw.on !== 'boolean' || !isTimestamp(raw.updatedAt)) return null
-  return { on: raw.on, updatedAt: raw.updatedAt }
-}
-
 const sameEntry = <K extends SettingKey>(key: K, a: SyncedEntry<SettingsValues[K]> | undefined, b: SyncedEntry<SettingsValues[K]> | undefined): boolean =>
   a === b || (!!a && !!b && a.updatedAt === b.updatedAt && !!a.signedOut === !!b.signedOut && equalSetting(key, a.value, b.value))
 
@@ -519,7 +484,6 @@ const sameStored = (a: StoredSettingsSync | undefined, b: StoredSettingsSync | u
   if (a === b) return true
   if (!a || !b || a.account !== b.account) return false
   if (a.declinedVpnOffAt !== b.declinedVpnOffAt) return false
-  if (!!a.legacyVpnChecked !== !!b.legacyVpnChecked) return false
   return SYNCED_SETTING_KEYS.every((key) => sameEntry(key, a.entries[key], b.entries[key]))
 }
 
@@ -535,9 +499,7 @@ export const resolveSettingsSync = ({
   remote,
   extra = {},
   vpnOffAvailable: hasWebRtc = true,
-  migratedFromLegacyVpn = false,
   preserveLocalKeys,
-  legacyVpnChecked,
   now = Date.now(),
 }: {
   account: string
@@ -546,15 +508,13 @@ export const resolveSettingsSync = ({
   remote: SyncedEntries | null
   extra?: Record<string, SyncedEntry>
   vpnOffAvailable?: boolean
-  migratedFromLegacyVpn?: boolean
   preserveLocalKeys?: ReadonlySet<SettingKey>
-  legacyVpnChecked?: boolean
   now?: number
 }): SettingsSyncResolution => {
   const nextEntries: SyncedEntries = {}
   const nextExtra: Record<string, SyncedEntry> = { ...extra }
   const apply: Partial<SettingsValues> = {}
-  let writeCloud = migratedFromLegacyVpn
+  let writeCloud = false
   const remoteEntries = remote ?? {}
   const accountSwitched = !!stored?.account && stored.account !== accountId
   const signedOutCarryover = !stored?.account
@@ -695,12 +655,10 @@ export const resolveSettingsSync = ({
   }
   if (cloudVpnOverride) cloudPayload.vpn = cleanEntry(cloudVpnOverride)
 
-  const nextChecked = legacyVpnChecked ?? (!accountSwitched ? stored?.legacyVpnChecked : undefined)
   const record: StoredSettingsSync = {
     account: accountId,
     entries: nextEntries,
     ...(nextDeclinedVpnOffAt !== undefined ? { declinedVpnOffAt: nextDeclinedVpnOffAt } : {}),
-    ...(nextChecked ? { legacyVpnChecked: true } : {}),
   }
 
   return {
@@ -713,8 +671,8 @@ export const resolveSettingsSync = ({
 }
 
 export type CloudReadResult =
-  | { kind: 'ok', parsed: ParsedSettingsSync, migratedFromLegacyVpn: boolean, legacyChecked?: boolean }
-  | { kind: 'absent', legacyChecked?: boolean }
+  | { kind: 'ok', parsed: ParsedSettingsSync }
+  | { kind: 'absent' }
   | { kind: 'locked' }
   | { kind: 'error' }
 
@@ -724,7 +682,7 @@ export type SettingsSyncDeps = {
   applyLocal: (patch: Partial<SettingsValues>) => Promise<void> | void
   accountInfo: () => Promise<string | null>
   fsAvailable: () => Promise<boolean | null>
-  readCloud: (options?: { account?: string, skipLegacyVpn?: boolean }) => Promise<CloudReadResult>
+  readCloud: () => Promise<CloudReadResult>
   writeCloud: (payload: Record<string, SyncedEntry>) => Promise<'ok' | 'locked' | 'error'>
   readStored: () => Promise<StoredSettingsSync | undefined>
   writeStored: (updater: (prev: StoredSettingsSync | undefined) => StoredSettingsSync | undefined) => Promise<void>
@@ -814,18 +772,12 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
     const tag = await deps.tagAccount(name)
     if (gen !== accountGen || !tag) return 'stale'
 
-    const preStored = await deps.readStored().catch(() => undefined)
-    if (gen !== accountGen) return 'stale'
-    const skipLegacyVpn = preStored?.account === tag && preStored?.legacyVpnChecked === true
-
-    const cloudRead = await deps.readCloud({ account: tag, skipLegacyVpn })
+    const cloudRead = await deps.readCloud()
     if (gen !== accountGen) return 'stale'
     if (cloudRead.kind === 'locked') return 'locked'
     if (cloudRead.kind === 'error') return 'retry'
     const remote = cloudRead.kind === 'ok' ? cloudRead.parsed.entries : null
     const extra = cloudRead.kind === 'ok' ? cloudRead.parsed.extra : {}
-    const migratedFromLegacyVpn = cloudRead.kind === 'ok' ? cloudRead.migratedFromLegacyVpn : false
-    const legacyChecked = cloudRead.legacyChecked || skipLegacyVpn
     if (remote !== null) lastSeenRemoteAt = Math.max(lastSeenRemoteAt, maxEntryAt(remote))
 
     await recordQueue
@@ -884,9 +836,7 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
       remote,
       extra,
       vpnOffAvailable: deps.vpnOffAvailable(),
-      migratedFromLegacyVpn,
       preserveLocalKeys: preservedAtStart,
-      legacyVpnChecked: legacyChecked || undefined,
       now: deps.now(),
     })
 
@@ -968,7 +918,6 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
           account: prev?.account ?? activeTag ?? null,
           entries: nextEntries,
           ...(declinedVpnOffAt !== undefined ? { declinedVpnOffAt } : {}),
-          ...(prev?.legacyVpnChecked ? { legacyVpnChecked: true } : {}),
         }
       }).catch(() => {})
     })
@@ -995,7 +944,6 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
         return {
           account: current.account,
           entries: nextEntries,
-          ...(prev?.legacyVpnChecked ? { legacyVpnChecked: true } : {}),
         }
       }).catch(() => {})
     )
@@ -1013,7 +961,6 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
           account: current.account,
           entries: prev?.entries ?? {},
           declinedVpnOffAt: current.updatedAt,
-          ...(prev?.legacyVpnChecked ? { legacyVpnChecked: true } : {}),
         }
       }).catch(() => {})
     )
@@ -1086,66 +1033,22 @@ const applyLocalSettings = async (patch: Partial<SettingsValues>): Promise<void>
   }
 }
 
-type ReadOneResult =
-  | { kind: 'ok', text: string }
-  | { kind: 'absent' }
-  | { kind: 'locked' }
-  | { kind: 'error' }
-
-const defaultReadCloud = async (options?: { account?: string, skipLegacyVpn?: boolean }): Promise<CloudReadResult> => {
-  const readOne = async (path: string): Promise<ReadOneResult> => {
-    let text: string | null = null
-    try {
-      text = await bounded<string | null>(cloudFs.promises.readFile(path, 'utf8').then(String), null)
-    } catch (err) {
-      if (isLocked(err)) return { kind: 'locked' }
-      const msg = (err as { message?: string } | null)?.message ?? String(err)
-      if (isAbsent(err, msg) || isUnreadable(err)) return { kind: 'absent' }
-      return { kind: 'error' }
-    }
-    return text === null ? { kind: 'error' } : { kind: 'ok', text }
-  }
-
-  const raw = await readOne(SETTINGS_SYNC_PATH)
-  if (raw.kind === 'locked') return { kind: 'locked' }
-  if (raw.kind === 'error') return { kind: 'error' }
-  if (raw.kind === 'ok') {
-    try {
-      const parsed = parseSettingsSync(JSON.parse(raw.text))
-      return parsed ? { kind: 'ok', parsed, migratedFromLegacyVpn: false, legacyChecked: true } : { kind: 'absent', legacyChecked: true }
-    } catch {
-      return { kind: 'absent', legacyChecked: true }
-    }
-  }
-
-  if (options?.skipLegacyVpn) {
-    return { kind: 'absent', legacyChecked: true }
-  }
-
-  const legacyRaw = await readOne(LEGACY_VPN_SYNC_PATH)
-  if (legacyRaw.kind === 'locked') return { kind: 'locked' }
-  if (legacyRaw.kind === 'error') return { kind: 'error' }
-  if (legacyRaw.kind === 'absent') {
-    return { kind: 'absent', legacyChecked: true }
-  }
+const defaultReadCloud = async (): Promise<CloudReadResult> => {
+  let text: string | null
   try {
-    const legacy = parseLegacyVpnSync(JSON.parse(legacyRaw.text))
-    if (!legacy) {
-      return { kind: 'absent', legacyChecked: true }
-    }
-    return {
-      kind: 'ok',
-      parsed: { entries: { vpn: { value: legacy.on, updatedAt: legacy.updatedAt } }, extra: {} },
-      migratedFromLegacyVpn: true,
-    }
-  } catch {
-    return { kind: 'absent', legacyChecked: true }
+    text = await bounded<string | null>(cloudFs.promises.readFile(SETTINGS_SYNC_PATH, 'utf8').then(String), null)
+  } catch (err) {
+    if (isLocked(err)) return { kind: 'locked' }
+    const msg = (err as { message?: string } | null)?.message ?? String(err)
+    return { kind: isAbsent(err, msg) || isUnreadable(err) ? 'absent' : 'error' }
   }
-}
-
-const defaultWriteStored = async (updater: (prev: StoredSettingsSync | undefined) => StoredSettingsSync | undefined): Promise<void> => {
-  await migrateLegacyStored().catch(() => {})
-  await update<StoredSettingsSync | undefined>(SETTINGS_SYNC_KEY, updater)
+  if (text === null) return { kind: 'error' }
+  try {
+    const parsed = parseSettingsSync(JSON.parse(text))
+    return parsed ? { kind: 'ok', parsed } : { kind: 'absent' }
+  } catch {
+    return { kind: 'absent' }
+  }
 }
 
 const defaultController = createSettingsSyncController({
@@ -1166,8 +1069,8 @@ const defaultController = createSettingsSyncController({
       return isLocked(err) ? 'locked' : 'error'
     }
   },
-  readStored: migrateLegacyStored,
-  writeStored: defaultWriteStored,
+  readStored,
+  writeStored: (updater) => update<StoredSettingsSync | undefined>(SETTINGS_SYNC_KEY, updater),
   tagAccount: accountTag,
   now: () => Date.now(),
 })
@@ -1196,7 +1099,7 @@ export const recordRateLimitsPatch = async (
     return recordSetting('rateLimits', normalizeLimits({ down: patch.down, up: patch.up }))
   }
   const storedLimits = await get<unknown>(RATE_LIMITS_KEY).catch(() => undefined)
-  const storedSync = await migrateLegacyStored().catch(() => undefined)
+  const storedSync = await readStored().catch(() => undefined)
   let base: RateLimits | null = null
   if (pendingWorkerRateLimits && storedSync?.entries?.rateLimits && SETTINGS_SPEC.rateLimits.equal(storedSync.entries.rateLimits.value, pendingWorkerRateLimits)) {
     base = pendingWorkerRateLimits

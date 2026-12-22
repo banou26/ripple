@@ -41,12 +41,6 @@ const cleanRatio = (value: unknown): number | null => {
 export const normalizeSeedingPolicy = (raw: unknown): SeedingPolicy => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return DEFAULT_SEEDING_POLICY
   const source = raw as Partial<Record<string, unknown>>
-  // Migrate 0.0.104 discriminated policies into opt-in limits, dropping the removed stop-immediately mode.
-  if ('mode' in source) {
-    if (source.mode === 'ratio') return { ratio: cleanRatio(source.ratio) ?? DEFAULT_SEED_RATIO, minutes: null }
-    if (source.mode === 'duration') return { ratio: null, minutes: isSeedMinutes(source.minutes) ? source.minutes : DEFAULT_SEED_MINUTES }
-    return DEFAULT_SEEDING_POLICY
-  }
   const ratio = cleanRatio(source.ratio)
   const minutes = isSeedMinutes(source.minutes) ? source.minutes : null
   if (ratio === null && minutes === null) return DEFAULT_SEEDING_POLICY

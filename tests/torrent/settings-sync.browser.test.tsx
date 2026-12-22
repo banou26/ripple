@@ -67,7 +67,7 @@ const { accountTag } = await import('../../src/torrent/groups')
 const { RATE_LIMITS_KEY } = await import('../../src/torrent/rate-limits')
 const { SEEDING_POLICY_KEY } = await import('../../src/torrent/seeding-policy')
 const {
-  LEGACY_VPN_SYNC_KEY, LEGACY_VPN_SYNC_PATH, SETTINGS_SYNC_KEY, SETTINGS_SYNC_PATH, syncSettings,
+  SETTINGS_SYNC_KEY, SETTINGS_SYNC_PATH, syncSettings,
 } = await import('../../src/torrent/settings-sync')
 const { SettingsCloudSync } = await import('../../src/components/settings-cloud-sync')
 
@@ -101,7 +101,6 @@ const Harness = () => (
 beforeEach(async () => {
   clearAllSettings()
   await del(SETTINGS_SYNC_KEY).catch(() => {})
-  await del(LEGACY_VPN_SYNC_KEY).catch(() => {})
   await del(RATE_LIMITS_KEY).catch(() => {})
   await del(SEEDING_POLICY_KEY).catch(() => {})
   cloudState.available = true
@@ -183,21 +182,6 @@ describe('SettingsCloudSync', () => {
     }
   })
 
-  it('migrates legacy ripple/vpn.json into ripple/settings.json and prompts before turning local VPN off', async () => {
-    cloudState.files.set(LEGACY_VPN_SYNC_PATH, JSON.stringify({ on: false, updatedAt: 123_456 }))
-    const screen = await render(<Harness/>)
-    const sw = screen.getByRole('switch')
-    await vi.waitFor(() => {
-      const migrated = cloudState.files.get(SETTINGS_SYNC_PATH)
-      expect(migrated).toBeTruthy()
-      expect(JSON.parse(migrated!).vpn).toEqual({ value: false, updatedAt: 123_456 })
-    }, { timeout: 2_000 })
-    await expect.element(sw).toHaveAttribute('aria-checked', 'true')
-    await expect.element(screen.getByText('Your synced settings have the VPN turned off.')).toBeInTheDocument()
-    await screen.getByRole('button', { name: 'Turn off' }).click()
-    await expect.element(sw).toHaveAttribute('aria-checked', 'false')
-  })
-
   it('keeps local state untouched when signed out', async () => {
     cloudState.available = false
     cloudState.account = null
@@ -215,29 +199,7 @@ describe('SettingsCloudSync', () => {
     expect(localStorage.getItem('ripple:language')).toBeNull()
   })
 
-  it('migrates legacy IDB ripple:vpn-sync once into ripple:settings-sync and settles on synced', async () => {
-    const tag = await accountTag('alice')
-    storeVpn(false)
-    await set(LEGACY_VPN_SYNC_KEY, { account: tag, on: false, updatedAt: 456_789 })
-
-    const outcome = await syncSettings()
-    expect(outcome).toBe('synced')
-
-    const migrated = await get<{ account: string | null, entries: { vpn?: { value: boolean, updatedAt: number } }, legacyVpnChecked?: boolean }>(SETTINGS_SYNC_KEY)
-    expect(migrated).toEqual({
-      account: tag,
-      entries: { vpn: { value: false, updatedAt: 456_789 } },
-      legacyVpnChecked: true,
-    })
-    const uploaded = JSON.parse(cloudState.files.get(SETTINGS_SYNC_PATH)!)
-    expect(uploaded.vpn).toEqual({ value: false, updatedAt: 456_789 })
-  })
-
-  it('asks confirmation before applying remote vpn=false and stops re-reading absent legacy vpn.json', async () => {
-    await syncSettings()
-    await syncSettings()
-    expect(cloudState.reads.filter((p) => p === LEGACY_VPN_SYNC_PATH)).toHaveLength(1)
-
+  it('asks confirmation before applying remote vpn=false', async () => {
     cloudState.files.set(SETTINGS_SYNC_PATH, JSON.stringify({
       vpn: { value: false, updatedAt: 2_000_000_000_000 },
     }))
