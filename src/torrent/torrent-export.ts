@@ -3,6 +3,7 @@ import { get } from 'idb-keyval'
 import { decode, infoRange, isPrivateTorrent, readTorrentFile, saysPrivate } from './torrent-file'
 import { magnetParam, magnetParams } from './magnet'
 import { resumeKey, torrentKey } from './library'
+import { bencode, raw } from './make-torrent'
 
 /**
  * Handing back the `.torrent` for something that arrived as a magnet.
@@ -27,56 +28,15 @@ import { resumeKey, torrentKey } from './library'
  *
  * `torrent-file.ts` computes the infohash the same way, off `infoRange`, for the same reason.
  */
-const encoder = new TextEncoder()
-
-const bytesOf = (text: string): Uint8Array => {
-  const body = encoder.encode(text)
-  const head = encoder.encode(`${body.length}:`)
-  const out = new Uint8Array(head.length + body.length)
-  out.set(head)
-  out.set(body, head.length)
-  return out
-}
-
-const joined = (parts: Uint8Array[]): Uint8Array => {
-  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
-  let at = 0
-  for (const part of parts) { out.set(part, at); at += part.length }
-  return out
-}
-
-/**
- * The whole file, from the raw info dictionary and whatever the magnet knew.
- *
- * Keys are written in ASCII order because a bencoded dictionary is defined to be sorted, and a
- * reader is entitled to rely on it: announce, announce-list, info, url-list. Only `info` is required,
- * so a magnet with no trackers still produces a valid file rather than an empty announce.
- */
 export const buildTorrentFile = (
   info: Uint8Array,
   { trackers = [], webSeeds = [] }: { trackers?: string[], webSeeds?: string[] } = {},
-): Uint8Array => {
-  const parts: Uint8Array[] = [encoder.encode('d')]
-
-  if (trackers.length) {
-    // `announce` is the single one every reader understands; the list carries the rest, one per tier
-    parts.push(bytesOf('announce'), bytesOf(trackers[0]!))
-    parts.push(bytesOf('announce-list'), encoder.encode('l'))
-    for (const tracker of trackers) parts.push(encoder.encode('l'), bytesOf(tracker), encoder.encode('e'))
-    parts.push(encoder.encode('e'))
-  }
-
-  parts.push(bytesOf('info'), info)
-
-  if (webSeeds.length) {
-    parts.push(bytesOf('url-list'), encoder.encode('l'))
-    for (const seed of webSeeds) parts.push(bytesOf(seed))
-    parts.push(encoder.encode('e'))
-  }
-
-  parts.push(encoder.encode('e'))
-  return joined(parts)
-}
+): Uint8Array => bencode({
+  announce: trackers[0],
+  'announce-list': trackers.length ? trackers.map((tracker) => [tracker]) : undefined,
+  info: raw(info),
+  'url-list': webSeeds.length ? webSeeds : undefined,
+})
 
 /** Everything a magnet can contribute to the file around the info dictionary. */
 export const magnetExtras = (magnet: string): { trackers: string[], webSeeds: string[] } => ({

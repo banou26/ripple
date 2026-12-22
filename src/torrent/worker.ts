@@ -32,6 +32,7 @@ import { ASKS } from './engine-protocol'
 import { DEMO_SAVE_PATH } from './constants'
 import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
 import { createHybridStorage, folderLacks, isGrantedSavePath, isNativeSavePath, isSourceSavePath, sourceSavePathFor } from './hybrid-storage'
+import { hasPiece } from './downloaded-ranges'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import { buildTorrentFile, infoFromResume, magnetExtras, resumeHasPrivateInfo } from './torrent-export'
 import { isPrivateTorrent, readTorrentFile } from './torrent-file'
@@ -1071,7 +1072,7 @@ const samePlan = (a: Windowed, b: Windowed) =>
 const allHeld = (h: number, range: Range) => {
   const bf = session?.bitfield(h)
   if (!bf) return false
-  for (let p = range.start; p < range.end; p++) if (!((bf.pieces[p >> 3] ?? 0) & (0x80 >> (p & 7)))) return false
+  for (let p = range.start; p < range.end; p++) if (!hasPiece(bf, p)) return false
   return true
 }
 
@@ -1114,7 +1115,7 @@ const keepSlackMissing = (h: number) => {
   const bf = session?.bitfield(h)
   if (!w || !bf || w.slack.end <= w.slack.start || exported(h) || session?.status(h)?.state === 5) return
   const held: number[] = []
-  for (let p = w.slack.start; p < w.slack.end; p++) if ((bf.pieces[p >> 3] ?? 0) & (0x80 >> (p & 7))) held.push(p)
+  for (let p = w.slack.start; p < w.slack.end; p++) if (hasPiece(bf, p)) held.push(p)
   if (held.length && w.slack.end - w.slack.start - held.length < 2) session?.forgetPieces(h, held)
 }
 
@@ -1655,7 +1656,7 @@ const hasBytes = (h: number, fileIndex: number, offset: number, len: number) => 
   if (!files || !file || !bf) return false
   const p0 = Math.floor((file.offset + offset) / files.pieceLength)
   const p1 = Math.floor((file.offset + Math.min(offset + len, file.size) - 1) / files.pieceLength)
-  for (let p = p0; p <= p1; p++) if (!((bf.pieces[p >> 3] ?? 0) & (0x80 >> (p & 7)))) return false
+  for (let p = p0; p <= p1; p++) if (!hasPiece(bf, p)) return false
   return true
 }
 
@@ -1670,7 +1671,7 @@ const partialLen = (h: number, fileIndex: number, offset: number, len: number) =
   const file = files?.files[fileIndex]
   if (!files || !file || offset >= file.size) return len
   const bf = session?.bitfield(h)
-  const have = (p: number) => !!bf && !!((bf.pieces[p >> 3] ?? 0) & (0x80 >> (p & 7)))
+  const have = (p: number) => !!bf && hasPiece(bf, p)
   const end = Math.min(offset + len, file.size)
   const pieceEnd = (p: number) => Math.min(end, (p + 1) * files.pieceLength - file.offset)
   let p = Math.floor((file.offset + offset) / files.pieceLength)
@@ -1688,7 +1689,7 @@ const missingPieces = (h: number, fileIndex: number, offset: number, len: number
   const p0 = Math.floor((file.offset + offset) / files.pieceLength)
   const p1 = Math.floor((file.offset + Math.min(offset + len, file.size) - 1) / files.pieceLength)
   const out: number[] = []
-  for (let p = p0; p <= p1; p++) if (!((bf.pieces[p >> 3] ?? 0) & (0x80 >> (p & 7)))) out.push(p)
+  for (let p = p0; p <= p1; p++) if (!hasPiece(bf, p)) out.push(p)
   return out
 }
 

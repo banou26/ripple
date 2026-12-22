@@ -77,7 +77,7 @@ const compareKeys = (a: Uint8Array, b: Uint8Array): number => {
   return a.length - b.length
 }
 
-const concat = (parts: Uint8Array[]): Uint8Array => {
+export const concat = (parts: Uint8Array[]): Uint8Array => {
   let total = 0
   for (const part of parts) total += part.length
   const out = new Uint8Array(total)

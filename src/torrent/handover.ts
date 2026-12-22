@@ -1,5 +1,6 @@
 import type { Bencode } from './torrent-file'
 
+import { concat } from './make-torrent'
 import { decode, isPad } from './torrent-file'
 
 /**
@@ -148,14 +149,7 @@ export const createPieceCheck = (layout: Layout, chunkBytes: number, read: ReadC
 
 const encoder = new TextEncoder()
 
-const joined = (parts: Uint8Array[]): Uint8Array => {
-  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
-  let at = 0
-  for (const part of parts) { out.set(part, at); at += part.length }
-  return out
-}
-
-const entry = (key: string, value: Uint8Array) => joined([encoder.encode(`${key.length}:${key}`), value])
+const entry = (key: string, value: Uint8Array) => concat([encoder.encode(`${key.length}:${key}`), value])
 
 /**
  * The player's resume blob with `pieces` claiming exactly what passed, unpaused, and without the
@@ -176,8 +170,8 @@ export const resumeWith = (resume: Uint8Array, have: Uint8Array): Uint8Array => 
   const pieces = have.map((ok, p) => (ok ? (was?.[p] ?? 0) | 1 : 0))
   entries.delete('unfinished')
   entries.set('paused', entry('paused', encoder.encode('i0e')))
-  entries.set('pieces', entry('pieces', joined([encoder.encode(`${pieces.length}:`), pieces])))
+  entries.set('pieces', entry('pieces', concat([encoder.encode(`${pieces.length}:`), pieces])))
   // the keys are ASCII, so this is the byte order bencode wants
   const sorted = [...entries].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, value]) => value)
-  return joined([encoder.encode('d'), ...sorted, encoder.encode('e')])
+  return concat([encoder.encode('d'), ...sorted, encoder.encode('e')])
 }
