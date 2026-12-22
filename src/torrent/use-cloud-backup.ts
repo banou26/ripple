@@ -37,6 +37,8 @@ export const REMOVALS_PATH = 'ripple/removed.json'
  */
 export const GROUPS_PATH = 'ripple/groups.json'
 const WRITE_DEBOUNCE = 3_000
+// how long after a pass coming back to the page starts another
+const LOOK_AGAIN = 60_000
 // Restores retry forever on this (the last delay repeats); never add a give-up. Giving up used to leave writes disarmed for the life of the page, so a library
 // edited after a passing broker glitch never reached the cloud again and nothing re-armed it
 const RESTORE_BACKOFF = [5_000, 10_000, 20_000, 40_000, 60_000]
@@ -268,18 +270,17 @@ const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readO
  * READ, MERGE, THEN WRITE. The blind overwrite this replaces is what made syncing a counter
  * impossible.
  *
- * The cloud is read exactly once per mount, so without this a long-lived tab holds another
- * device's totals as of its own start and erases everything that device has counted since,
- * every time it writes. There is no compare-and-swap in the storage layer, so this is still a
- * race, but a maximum is self-healing where a blind write is not: the window shrinks from days
- * to one round trip, and anything lost to it is republished in full by the next write, because
- * each device always holds its own true totals locally.
+ * Without the read a long-lived tab holds another device's totals as of its last pass, and erases
+ * everything that device has counted since every time it writes. There is no compare-and-swap in the
+ * storage layer, so this is still a race, but a maximum is self-healing where a blind write is not:
+ * the window is one round trip, and anything lost to it is republished in full by the next write,
+ * because each device always holds its own true totals locally.
  *
  * A failure to read is not a failure to write. The catch falls back to publishing this device's
  * own view, which is the old behaviour and still moves every number forwards, while reporting
  * `readOk: false` so order pruning waits until a clean cloud read succeeds.
  */
-const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], readOk: boolean }> => {
+const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], removals: Removal[], readOk: boolean }> => {
   // one read at a time, since each read of a locked scope raises the unlock card
   const { existing, readOk, text } = await readBackupStatus()
   const published = await readRemovals()
@@ -299,7 +300,7 @@ const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], rea
   }
   const next = JSON.stringify(list)
   if (next !== text) await cloudFs.promises.writeFile(BACKUP_PATH, next, { contentType: 'application/json' })
-  return { list, readOk }
+  return { list, removals, readOk }
 }
 
 export const publishLibrary = async (local: Persisted[]) => (await syncLibrary(local)).list
@@ -390,12 +391,12 @@ export const publishBackupPass = async (
   forAccount: string | null,
   isLive = () => true,
 ) => {
-  const { list: published, readOk } = await syncLibrary(local)
+  const { list: published, removals, readOk } = await syncLibrary(local)
   const syncedGroups = await publishGroups(forAccount, false, isLive)
   const appearances = await publishGroupAppearance(forAccount, false, isLive)
   const liveHashes = readOk ? new Set(published.map((e) => e.infoHash)) : null
   await publishListOrder(forAccount, false, isLive, pruneArg(syncedGroups, liveHashes))
-  return { published, appearances }
+  return { published, removals, appearances }
 }
 
 export const useCloudBackup = (): SyncState => {
@@ -435,6 +436,7 @@ export const useCloudBackup = (): SyncState => {
     // or a debounced write lands in the wrong account's backup after a switch
     let writesFor: string | null = null
     let promptedUnlock = false
+    let passedAt = 0
 
     const currentAccount = (): string | null => {
       try { return localStorage.getItem(SYNC_ACCOUNT_KEY) } catch { return null }
@@ -445,7 +447,12 @@ export const useCloudBackup = (): SyncState => {
       window.clearTimeout(timer)
       // a switch during the list write nulls `writesFor`, and the groups step must not then go to the new account
       const forAccount = writesFor
-      return publishBackupPass(latest, forAccount, () => writesFor === forAccount)
+      const isLive = () => writesFor === forAccount
+      passedAt = Date.now()
+      const pass = await publishBackupPass(latest, forAccount, isLive)
+      // what other devices added and removed since, which a page left open has no other way to learn
+      if (isLive()) client.importList(pass.published, pass.removals)
+      return pass
     }
     const write = async () => {
       if (cancelled || !connected || !restored) return
@@ -656,13 +663,21 @@ export const useCloudBackup = (): SyncState => {
     restore().finally(() => settle())
 
     const onOnline = () => { if (!cancelled && !restored) restore() }
+    // with nothing running here no list change arms a pass, so a person coming back to the page does
+    const onLook = () => {
+      if (restored && document.visibilityState === 'visible' && Date.now() - passedAt > LOOK_AGAIN) schedule()
+    }
     window.addEventListener('online', onOnline)
     window.addEventListener('pagehide', flush)
+    window.addEventListener('focus', onLook)
+    document.addEventListener('visibilitychange', onLook)
 
     return () => {
       flush()
       window.removeEventListener('online', onOnline)
       window.removeEventListener('pagehide', flush)
+      window.removeEventListener('focus', onLook)
+      document.removeEventListener('visibilitychange', onLook)
       cancelled = true
       window.clearTimeout(timer)
       window.clearTimeout(restoreTimer)

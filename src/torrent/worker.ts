@@ -3500,11 +3500,14 @@ const handleMessage = async (session: Session, m: any) => {
              * syncing at all because there would be something to lose.
              *
              * `mergeTotals` takes the HIGHEST of each, which is the merge the owner asked for and the
-             * only one that survives this pipeline: read-once-per-mount and a blind whole-file write
-             * make ordering unreliable, and a maximum is commutative, associative and idempotent, so
-             * a write lost to a race is republished in full by the next one. See uptime.ts.
+             * only one that survives whole-file writes racing each other: a maximum is commutative,
+             * associative and idempotent, so a write lost to a race is republished in full by the
+             * next one. See uptime.ts.
              */
             const merged = mergeTotals(storedTotals(mine), storedTotals(e))
+            const higher = TOTAL_KEYS.filter((key) => (mine[key] ?? 0) !== merged[key])
+            // each pass of an open page imports, and starting a running torrent's count over at every one puts off its writes
+            if (!higher.length) continue
             // or the next write puts a running torrent's lower totals back
             const running = handles.find((h) => infoHashByHandle.get(h) === mine.infoHash)
             if (running !== undefined) {
@@ -3512,11 +3515,8 @@ const handleMessage = async (session: Session, m: any) => {
               const st = session.status(running)
               if (st) totalsAtWrite.set(running, readingOf(st))
             }
-            for (const key of TOTAL_KEYS) {
-              if ((mine[key] ?? 0) === merged[key]) continue
-              mine[key] = merged[key]
-              changed = true
-            }
+            for (const key of higher) mine[key] = merged[key]
+            changed = true
             continue
           }
           // a library entry from another device, never a cache one: the cache is device-local and is not backed up

@@ -99,3 +99,12 @@ it('counts nothing twice as a figure close to its own is synced', async () => {
   await seconds(1)
   expect(shown(RUNNING).totals.uploaded - before).toBeLessThanOrEqual(2e6)
 })
+
+it('goes on being written while each library pass imports what is already here', async () => {
+  const before = kept(RUNNING).uploaded!
+  for (let i = 0; i < 9; i++) {
+    rig.send({ type: 'import-list', list: [kept(RUNNING)], removed: [] })
+    await seconds(20)
+  }
+  expect(kept(RUNNING).uploaded, 'put off at each import').toBeGreaterThan(before + 100e6)
+})
