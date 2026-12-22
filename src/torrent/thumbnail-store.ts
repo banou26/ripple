@@ -8,7 +8,7 @@
 // Reads therefore go out ONLY for byte ranges the bitfield already shows as present, and a torrent
 // with nothing on disk simply has no picture yet. It gets one as its head lands.
 
-import { del, get, set } from 'idb-keyval'
+import { del, getMany, set } from 'idb-keyval'
 import { makeThumbnailer } from 'libav-wasm'
 
 import type { TorrentClient } from './client'
@@ -285,13 +285,12 @@ export const saveCustomThumbnail = async (cacheKey: string, blob: Blob): Promise
 }
 
 export const loadCachedThumbnails = async (infoHashes: string[]) => {
-  for (const infoHash of infoHashes) {
-    if (entries.has(infoHash)) continue
-    const blob = await get<Blob>(key(infoHash)).catch(() => undefined)
-    if (!blob) continue
+  const asked = infoHashes.filter((infoHash) => !entries.has(infoHash))
+  const blobs = await getMany<Blob | undefined>(asked.map(key)).catch(() => [])
+  for (const [i, infoHash] of asked.entries()) {
+    const blob = blobs[i]
     // another job may have finished while this awaited
-    if (entries.get(infoHash)?.url) continue
-    entries.set(infoHash, { url: URL.createObjectURL(blob), triedAt: 1, loading: false })
-    announce()
+    if (blob && !entries.get(infoHash)?.url) entries.set(infoHash, { url: URL.createObjectURL(blob), triedAt: 1, loading: false })
   }
+  announce()
 }

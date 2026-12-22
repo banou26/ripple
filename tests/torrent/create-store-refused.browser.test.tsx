@@ -25,6 +25,7 @@ import { render } from 'vitest-browser-react'
  */
 vi.mock('idb-keyval', () => ({
   get: async () => undefined,
+  getMany: async () => [],
   del: async () => {},
   set: async () => { throw new DOMException('the store is full', 'QuotaExceededError') },
   update: async () => {},
