@@ -613,6 +613,12 @@ describe('the watch route', () => {
           expect(document.activeElement, at).toBe(anchor)
           anchor.blur()
           if (size === PHONE) {
+            // Chrome hands the hover back to the mouse once the chip is drawn, which closes it, and a phone has no
+            // mouse: so the mouse waits on the note, its chip put away
+            await userEvent.hover(anchor)
+            await expect.poll(chip).toBe(sentence)
+            await userEvent.keyboard('{Escape}')
+            await expect.poll(chip).toBeUndefined()
             await asPhone(async (tap) => {
               await tap(anchor)
               await expect.poll(chip, { message: `${at}: tapped` }).toBe(sentence)
