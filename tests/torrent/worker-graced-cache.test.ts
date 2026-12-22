@@ -96,6 +96,10 @@ it('does not call a film too big while the cache it needs is only waiting out it
   await new Promise((resolve) => setTimeout(resolve, 200))
   expect(rig.of('storage-full')).toEqual([])
   expect(sessions[0]?.removed, 'the episode went inside its grace').toEqual([])
+  // it plays through a window meanwhile, and an app that waits for it whole is not told that it never will be
+  const film = () => (rig.of('state').at(-1)!.torrents as { handle: number, windowed: boolean, tooBig?: boolean }[]).find((t) => t.handle === 2)!
+  await vi.waitFor(() => expect(film().windowed).toBe(true))
+  expect(film().tooBig).toBeUndefined()
 
   // THE CONTROL: the same refusal for a film that holds next to nothing, in a partition full of other data, which the
   // episode cannot make room for even through a window

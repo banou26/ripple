@@ -85,6 +85,8 @@ export type RippleTorrentStatus = {
   seeds: number
   files: RippleFileInfo[]
   storageFull: boolean
+  /** A chosen file is bigger than all the room this browser gives. It can be read as it streams, and is never whole here. */
+  tooBig: boolean
   storageUnavailable: boolean
   error: string | null
 }

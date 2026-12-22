@@ -326,6 +326,7 @@ const makeSnapshot = (params: {
   downloadRate?: number
   errorCode?: number
   error?: string
+  tooBig?: boolean
 }): TorrentSnapshot => {
   const totalSize = params.files.reduce((sum, f) => sum + f.size, 0)
   const contentSize = params.files.filter((f) => !f.pad).reduce((sum, f) => sum + f.size, 0)
@@ -387,7 +388,8 @@ const makeSnapshot = (params: {
     bitfield: bitfieldFrom(numPieces, params.pieceLength, totalSize, params.heldPieces),
     recovery: null,
     userPaused: false,
-    windowed: false,
+    windowed: params.tooBig === true,
+    ...(params.tooBig ? { tooBig: true } : {}),
     ephemeral: params.ephemeral,
     swarmDownloads: -1,
     displayDownloadRate: params.downloadRate ?? 0,
@@ -712,6 +714,22 @@ describe('Ripple client SDK + host hub', () => {
     await expect(waiting).rejects.toMatchObject({ code: 'storage-full' })
 
     engine.emitStorageFull(false)
+    // it streams through a window, so storage is not full, and still it is never whole here
+    const never = torrent.waitForComplete()
+    engine.emitState([
+      makeSnapshot({
+        handle: 11, magnet: MAGNET_A, ephemeral: true, pieceLength: 16384, heldPieces: [], tooBig: true,
+        files: [{ path: 'clip.mp4', size: 16384, offset: 0 }],
+      }),
+    ])
+    await expect(never).rejects.toMatchObject({ code: 'storage-full' })
+    await expect(torrent.status()).resolves.toMatchObject({ storageFull: false, tooBig: true })
+    engine.emitState([
+      makeSnapshot({
+        handle: 11, magnet: MAGNET_A, ephemeral: true, pieceLength: 16384, heldPieces: [],
+        files: [{ path: 'clip.mp4', size: 16384, offset: 0 }],
+      }),
+    ])
     const waiting2 = torrent.waitForComplete()
     engine.emitStorageUnavailable()
     await expect(waiting2).rejects.toMatchObject({ code: 'storage-unavailable' })

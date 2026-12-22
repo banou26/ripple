@@ -93,7 +93,10 @@ export type RippleTorrent = {
   selectFiles: (indices: number[] | null) => Promise<RippleTorrentStatus>
   /** Subscribes to status updates for this handle and returns an unsubscribe function. */
   onProgress: (listener: (status: RippleTorrentStatus) => void) => () => void
-  /** Waits until all selected files (or the explicit `files` indices) finish downloading. */
+  /**
+   * Waits until all selected files (or the explicit `files` indices) finish downloading. Rejects with `storage-full`
+   * when they do not fit in the room this browser gives.
+   */
   waitForComplete: (options?: { files?: number[], signal?: AbortSignal }) => Promise<RippleTorrentStatus>
   /** Releases this handle's viewers, subscriptions, and in-flight reads cleanly. */
   release: () => Promise<void>
@@ -679,6 +682,9 @@ export const createRipple = (connect: RippleConnect): RippleClient => {
       return waitUntil((snap) => {
         if (snap.storageFull) {
           return { fail: rippleError('storage-full', 'browser storage is full') }
+        }
+        if (snap.tooBig) {
+          return { fail: rippleError('storage-full', 'a chosen file is bigger than the room this browser gives') }
         }
         if (!snap.metadataReady) return { done: false }
         let targets: RippleFileInfo[]

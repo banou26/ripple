@@ -73,6 +73,8 @@ export type TorrentSnapshot = {
   userPaused: boolean
   /** The watched file is bigger than the room here, so only a window of it is kept as it plays. */
   windowed: boolean
+  /** Bigger than the room there would be with every other temporary film gone too, so it is never whole here. */
+  tooBig?: boolean
   /** A torrent a page asked for rather than the person: its bytes are a cache. See `Persisted.ephemeral`. */
   ephemeral: boolean
   /**
@@ -292,6 +294,7 @@ const snapshot = (): TorrentSnapshot[] =>
       windowed: windows.has(h),
       ephemeral: ephemeralHandles.has(h),
       // left out while it has nothing to say: this rides every beat, for every torrent
+      ...(tooBig.has(h) ? { tooBig: true } : {}),
       ...(noPeersSince.has(h) ? { noPeersSince: noPeersSince.get(h) } : {}),
       ...(unavailableSince.has(h) ? { unavailableSince: unavailableSince.get(h) } : {}),
       swarmDownloads: Math.max(-1, ...(session?.lastTrackers(h).map((t) => t.downloaded) ?? [])),
@@ -534,7 +537,7 @@ const untrack = (h: number) => {
   ephemeralHandles.delete(h); lastReadAt.delete(h); wokenByRead.delete(h); needsRootEntry.delete(h); holdingUpload.delete(h)
   headFirst.delete(h)
   prepareCap.delete(h)
-  windows.delete(h); roomByHandle.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
+  windows.delete(h); roomByHandle.delete(h); tooBig.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
   deleting.delete(h); deletesRunning.delete(h); deletesAgain.delete(h)
   exporting.delete(h); noPeersSince.delete(h); unavailableSince.delete(h); folderUnchecked.delete(h)
   resumingCommands.delete(h)
@@ -1012,6 +1015,8 @@ type Windowed = WindowPlan & { fileIndex: number, file: FileGeometry, chunkBytes
 const windows = new Map<number, Windowed>()
 // what each watched cache file may take on disk, from the last budget pass, while the ceiling is known
 const roomByHandle = new Map<number, number>()
+// torrents whose watched file that pass found bigger than all the room it could make
+const tooBig = new Set<number>()
 // torrents whose unwatched files the last budget pass gave up, for a watched file short of room
 const giving = new Set<number>()
 const trickling = new Set<number>()
@@ -1719,10 +1724,12 @@ const bandsCharge = (size: number, pieceLength: number, chunkBytes?: number) => 
  *
  * `keptRefusedBytes` is the share of `refusedBytes` owed by downloads the person keeps.
  *
+ * `tooBig` is each torrent whose watched cache file keeps its window even then.
+ *
  * `left` is what giving up the files no viewer is on ({@link leftBehind}) returns, by torrent, and only when a watched
  * cache file does not fit without it. The rooms count it, and `pendingBytes` does not owe it.
  */
-type Owed = { pendingBytes: number, laterBytes: number, refusedBytes: number, keptRefusedBytes: number, rooms: Map<number, number>, left: Map<number, number> }
+type Owed = { pendingBytes: number, laterBytes: number, refusedBytes: number, keptRefusedBytes: number, rooms: Map<number, number>, tooBig: ReadonlySet<number>, left: Map<number, number> }
 const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[], graced: EvictionCandidate[] } = { evictable: [], graced: [] }): Promise<Owed> => {
   const owes = (f: { size: number, held: number }) => Math.max(0, f.size - f.held)
   const watched: { h: number, size: number, held: number, cache: boolean, chunkBytes: number }[] = []
@@ -1790,7 +1797,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
   const keptRefusedBytes = owedBy(keptRefused) + keptRefused.length * keptReserve(space.limitBytes)
   const refusedBytes = owedBy(refusals.filter((f) => ephemeralHandles.has(f.h))) + keptRefusedBytes
   const rooms = new Map(mine.map((f, i) => [f.h, now.shares[i] ?? 0]))
-  return { pendingBytes: Math.max(0, now.owed - spare), laterBytes: later.owed, refusedBytes, keptRefusedBytes, rooms, left }
+  return { pendingBytes: Math.max(0, now.owed - spare), laterBytes: later.owed, refusedBytes, keptRefusedBytes, rooms, tooBig: later.windowed, left }
 }
 
 const anchorSequential = (viewer: string | undefined, h: number, fileIndex: number, offset: number, len: number) => {
@@ -2234,7 +2241,7 @@ const runStorageBudget = async () => {
    * knows an honest figure.
    */
   let measured: Space | null = null
-  let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map(), left: new Map() }
+  let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map(), tooBig: new Set(), left: new Map() }
   let candidates: EvictionCandidate[] = []
   let graced: EvictionCandidate[] = []
   // Until a write is refused the numbers cannot say it: the ponyfill latches the first quota, so a file that grows
@@ -2248,8 +2255,10 @@ const runStorageBudget = async () => {
   })
   const replanAll = () => {
     roomByHandle.clear()
+    tooBig.clear()
     giving.clear()
     for (const [h, room] of owed.rooms) roomByHandle.set(h, room)
+    for (const h of owed.tooBig) tooBig.add(h)
     for (const h of owed.left.keys()) giving.add(h)
     for (const h of new Set([...roomByHandle.keys(), ...windows.keys(), ...giving])) replan(h)
   }

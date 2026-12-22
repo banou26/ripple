@@ -199,6 +199,7 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
       seeds: snap?.status?.numSeeds ?? 0,
       files,
       storageFull: stopsTorrent(storageFullState, true),
+      tooBig: snap?.tooBig === true,
       storageUnavailable: storageIsUnavailable,
       error,
     }

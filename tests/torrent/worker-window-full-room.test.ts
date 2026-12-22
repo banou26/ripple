@@ -95,8 +95,8 @@ vi.mock('idb-keyval', () => {
   }
 })
 
-const windowed = () => (rig.of('state').at(-1)?.torrents as { handle: number, windowed: boolean }[] | undefined)
-  ?.find((t) => t.handle === 2)?.windowed
+const film = () => (rig.of('state').at(-1)?.torrents as { handle: number, windowed: boolean, tooBig?: boolean }[] | undefined)
+  ?.find((t) => t.handle === 2)
 
 it('gives up the film a player has let go of for a film bigger than the room, plays it through a window and restarts it at once', async () => {
   await import('../../src/torrent/worker')
@@ -120,7 +120,7 @@ it('gives up the film a player has let go of for a film bigger than the room, pl
   state.ahead = 16_000
   await new Promise((resolve) => setTimeout(resolve, 700))
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + '0'.repeat(40) })
-  await vi.waitFor(() => expect(windowed()).toBe(true), { timeout: 8_000 })
+  await vi.waitFor(() => expect(film()).toMatchObject({ windowed: true, tooBig: true }), { timeout: 8_000 })
   expect(sessions[0]!.removed).toEqual([1])
   // the backoff's first try is 5 s away and the clock no longer moves, so only the pass can have restarted it
   await vi.waitFor(() => expect(state.resumed).toContain(2), { timeout: 2_000 })
