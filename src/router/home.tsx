@@ -1980,10 +1980,13 @@ const RowGraph = ({ down, up }: { down: number[], up: number[] }) => {
 
 // fileIndex -1 tracks a whole-torrent zip save (never collides with a real file).
 const savingKey = (id: string, fileIndex: number) => `${id}:${fileIndex}`
+// what a row's Save writes: the only file of its torrent, or all of them as one .zip
+const rowSavingKey = (t: Torrent) => savingKey(t.id, contentFiles(t.files).length > 1 ? -1 : pickVideoFile(t.files))
 
 type RowProps = {
   t: Torrent
-  saving: Record<string, number>
+  /** How far this row's own Save has come, while one runs. */
+  saving?: number
   onToggle: (t: Torrent) => void
   onSave: (t: Torrent, fileIndex: number) => void
   onSaveZip: (t: Torrent) => void
@@ -2217,7 +2220,6 @@ export const TorrentRow = memo(({
   const href = watchHref(t)
   const mainIndex = pickVideoFile(t.files)
   const multi = contentFiles(t.files).length > 1
-  const mainSaving = saving[savingKey(t.id, multi ? -1 : mainIndex)]
   const complete = t.progress >= 1
   // 'retrying' is not stopped, it is waiting out a backoff, so the control still offers to pause it
   const running = !stopped(t)
@@ -2369,14 +2371,14 @@ export const TorrentRow = memo(({
               {!!t.files?.length && complete && !savedToUserStorage && (
                 <button
                   onClick={() => multi ? onSaveZip(t) : onSave(t, mainIndex)}
-                  disabled={mainSaving != null}
+                  disabled={saving != null}
                   {...hint(multi ? intl.formatMessage({ id: 'Save as a zip', defaultMessage: 'Save as a zip' }) : intl.formatMessage({ id: 'Save to disk', defaultMessage: 'Save to disk' }))}
                   aria-label={multi
                     ? intl.formatMessage({ id: 'Save {name} as a zip', defaultMessage: 'Save {name} as a zip' }, { name: t.name })
                     : intl.formatMessage({ id: 'Save {name} to disk', defaultMessage: 'Save {name} to disk' }, { name: t.name })}
                 >
-                  {mainSaving != null
-                    ? <span className="saving">{writePercent(mainSaving)}</span>
+                  {saving != null
+                    ? <span className="saving">{writePercent(saving)}</span>
                     : <Download size={16} aria-hidden="true"/>}
                 </button>
               )}
@@ -4561,7 +4563,8 @@ const Home = () => {
                     <TorrentRow
                       key={key}
                       t={t}
-                      saving={saving}
+                      // its own alone: the whole map would have each chunk of one save redraw every row
+                      saving={saving[rowSavingKey(t)]}
                       onToggle={onToggle}
                       onSave={onSave}
                       onSaveZip={onSaveZip}

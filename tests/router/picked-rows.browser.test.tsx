@@ -50,7 +50,7 @@ pictures.set(BLACK.infoHash!, painted('black'))
 const library = async (view: 'cards' | 'table', open?: Torrent) => {
   const { TorrentRow, style } = await import('../../src/router/home')
   const noop = () => {}
-  const handlers = { saving: {}, onToggle: noop, onSave: noop, onSaveZip: noop, onStart: noop, onOptions: noop, onSelect: noop, savedToUserStorage: false }
+  const handlers = { onToggle: noop, onSave: noop, onSaveZip: noop, onStart: noop, onOptions: noop, onSelect: noop, savedToUserStorage: false }
   const Library = () => {
     const bulk = useBulkSelection(ROWS)
     return (

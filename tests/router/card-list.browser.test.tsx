@@ -46,7 +46,7 @@ const LIBRARY = [
 ]
 
 const handlers = {
-  saving: {}, onToggle: vi.fn(), onSave: vi.fn(), onSaveZip: vi.fn(), onStart: vi.fn(), onOptions: vi.fn(),
+  onToggle: vi.fn(), onSave: vi.fn(), onSaveZip: vi.fn(), onStart: vi.fn(), onOptions: vi.fn(),
   selected: false, onSelect: vi.fn(), savedToUserStorage: false,
 }
 

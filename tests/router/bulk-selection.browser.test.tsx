@@ -143,7 +143,7 @@ const library = async (view: 'cards' | 'table', drawn: Torrent[]) => {
   const onSelect = vi.fn()
   const onOptions = vi.fn()
   const handlers = {
-    saving: {}, onToggle: vi.fn(), onSave: vi.fn(), onSaveZip: vi.fn(), onStart: vi.fn(), onOptions,
+    onToggle: vi.fn(), onSave: vi.fn(), onSaveZip: vi.fn(), onStart: vi.fn(), onOptions,
     selected: false, onSelect, savedToUserStorage: false,
   }
   const Library = () => {

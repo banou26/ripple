@@ -81,7 +81,7 @@ const sized = () => {
 }
 
 const handlers = () => ({
-  saving: {}, onToggle: vi.fn(), onSave: vi.fn(), onSaveZip: vi.fn(),
+  onToggle: vi.fn(), onSave: vi.fn(), onSaveZip: vi.fn(),
   onStart: vi.fn(), onOptions: vi.fn(), selected: false, onSelect: vi.fn(), checked: false, onPick: vi.fn(), savedToUserStorage: false,
 })
 
@@ -92,7 +92,7 @@ const handlers = () => ({
  * it renders correctly and reports every box at the origin with zero size, which makes a geometry
  * assertion pass or fail on nothing at all.
  */
-const inPage = async (t: Torrent, extra: Partial<Torrent> = {}, over: Partial<ReturnType<typeof handlers>> & { transport?: 'relay' | 'direct', parentGroupId?: string } = {}) => {
+const inPage = async (t: Torrent, extra: Partial<Torrent> = {}, over: Partial<ReturnType<typeof handlers>> & { transport?: 'relay' | 'direct', parentGroupId?: string, saving?: number } = {}) => {
   const { TorrentRow, style } = await import('../../src/router/home')
   const props = { ...handlers(), ...over }
   const screen = await render(
@@ -756,6 +756,15 @@ describe('a library row', () => {
         .map((el) => el.getAttribute('aria-label'))
       expect(labels.join(' ')).not.toContain('Save ')
       expect(labels).toContain(`Watch ${t.name}`)
+    })
+
+    it('writes how far its own save has come in place of the icon, and takes no second press', async () => {
+      thumbnail.current = null
+      const t = torrent({ progress: 1, state: 'seeding' })
+      const { screen } = await inPage(t, {}, { saving: 0.42 })
+      const save = screen.getByRole('button', { name: `Save ${t.name} as a zip` })
+      await expect.element(save).toBeDisabled()
+      expect(save.element().textContent).toBe('42%')
     })
 
     it('offers no save while the download is still running', async () => {
