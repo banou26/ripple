@@ -138,6 +138,18 @@ export const keepSyncedTorrentFile = async (infoHash: string): Promise<void> => 
   }
 }
 
+/**
+ * Whether this device sent or took a file of one of these torrents under the account now signed in. A file's name is
+ * made with a random key only its account holds, so a yes proves these torrents were synced with this account, whatever
+ * it is called now. A no proves nothing. Rejects when the key or this device's record cannot be read.
+ */
+export const syncedWithAccount = async (infoHashes: string[]): Promise<boolean> => {
+  const pushed = new Set(await get<string[]>(PUSHED_KEY))
+  if (!pushed.size) return false
+  const names = await Promise.all(infoHashes.map(nameOf))
+  return names.some((name) => pushed.has(name))
+}
+
 /** Save .torrent, from the account's file when this device keeps none. */
 export const saveSyncedTorrentFile = async (torrent: Parameters<typeof saveTorrentFile>[0]): Promise<SaveResult> => {
   await keepSyncedTorrentFile(torrent.infoHash)

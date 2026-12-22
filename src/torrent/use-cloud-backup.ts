@@ -15,10 +15,10 @@ import {
   subscribeGroupAppearance, takeGroupAppearance,
 } from './group-appearance'
 import { EMPTY_LIST_ORDER, LIST_ORDER_PATH, subscribeListOrder, takeListOrder } from './list-order'
-import { REMOVED_KEY, mergeRemovals, survivesRemovals } from './library'
+import { LIST_KEY, REMOVED_KEY, mergeRemovals, survivesRemovals } from './library'
 import { magnetInfoHash } from './magnet'
 import { forgetSyncedThumbnails, resetThumbnailSync, syncThumbnails } from './thumbnail-sync'
-import { followAccount, forgetSyncedTorrentFiles, syncTorrentFiles } from './torrent-file-sync'
+import { followAccount, forgetSyncedTorrentFiles, syncTorrentFiles, syncedWithAccount } from './torrent-file-sync'
 import { mergeTotals } from './uptime'
 
 export const BACKUP_PATH = 'ripple/torrents.json'
@@ -162,6 +162,10 @@ const bounded = <T>(work: Promise<T>, fallback: T, ms = BROKER_TIMEOUT): Promise
     if ((err as Error)?.message === 'broker timed out') return fallback
     throw err
   })
+
+// read from the store: a page whose engine is still starting has not been handed its list yet
+const listIsThisAccounts = async (): Promise<boolean> =>
+  syncedWithAccount((await get<Persisted[]>(LIST_KEY) ?? []).map((e) => e.infoHash))
 
 const accountName = (): Promise<string | null> =>
   bounded(account.info().then((a) => a?.name ?? null), null, 4_000).catch(() => null)
@@ -559,8 +563,22 @@ export const useCloudBackup = (): SyncState => {
 
       // The list on this device belongs to whichever account was last synced, so drop it only once this account's backup has actually been read
       const previous = currentAccount()
-      const switched = !!name && !!previous && previous !== name
-      if (switched && text === null && !missing) {
+      let switched = !!name && !!previous && previous !== name
+      let verified = text !== null || missing
+      // before the check below, which would otherwise find the last account's key still held
+      resetThumbnailSync()
+      // another name is another account or the same one renamed, and a list synced with this account stays
+      if (switched && verified) {
+        try {
+          const same = await bounded<boolean | null>(listIsThisAccounts(), null)
+          verified = same !== null
+          switched = !same
+        } catch (err) {
+          verified = isUnreadable(err)
+        }
+        if (stale()) return
+      }
+      if (switched && !verified) {
         setStatus('error', 'switch-unverified')
         retryLater(attempt)
         return
@@ -568,7 +586,6 @@ export const useCloudBackup = (): SyncState => {
       if (switched) { client.clearList(); latest = [] }
       if (name) { try { localStorage.setItem(SYNC_ACCOUNT_KEY, name) } catch {} }
       writesFor = name
-      resetThumbnailSync()
       // this pass's account, read or known empty: the torrent files follow it until the next restore begins
       if (text !== null || missing) followAccount(() => !stale())
       // after the list, like the removals; a failure waits for the next write, which publishes the groups again

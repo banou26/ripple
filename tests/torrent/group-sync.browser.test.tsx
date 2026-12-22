@@ -78,6 +78,7 @@ vi.mock('../../src/torrent/torrent-file-sync', () => ({
   followAccount: () => {},
   forgetSyncedTorrentFiles: async () => {},
   syncTorrentFiles: async () => {},
+  syncedWithAccount: async () => false,
 }))
 
 const { BACKUP_PATH, GROUPS_PATH, REMOVALS_PATH, useCloudBackup } = await import('../../src/torrent/use-cloud-backup')
