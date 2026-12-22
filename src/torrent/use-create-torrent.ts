@@ -344,6 +344,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
         pieceLength: options.pieceLength,
         format: options.format,
       })
+      let saidAt = 0
       const hashed = await hashPieces(built, async (file, offset, length) => {
         const path = file.path.join('/')
         const match = pick.files.find((candidate) => candidate.path.join('/') === path)
@@ -357,7 +358,12 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
         return bytes
       }, {
         signal: controller.signal,
-        onProgress: (progress) => setState((prev) => ({ ...prev, progress })),
+        // ten times a second, not once a piece: each has the library page drawn, which takes longer than a small piece does to hash
+        onProgress: (progress) => {
+          if (performance.now() - saidAt < 100) return
+          saidAt = performance.now()
+          setState((prev) => ({ ...prev, progress }))
+        },
       })
 
       setState((prev) => ({ ...prev, stage: 'checking' }))

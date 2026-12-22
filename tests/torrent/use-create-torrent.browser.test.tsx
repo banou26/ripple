@@ -177,10 +177,11 @@ const pickNative = async (api: () => UseCreateTorrent, name: string, files: File
   await api().pickFolder()
 }
 
-const mount = async (client: TorrentClient) => {
+const mount = async (client: TorrentClient, onDraw: (drawn: UseCreateTorrent) => void = () => {}) => {
   const held = { current: null as UseCreateTorrent | null }
   const Harness = () => {
     held.current = useCreateTorrent(client)
+    onDraw(held.current)
     return <div/>
   }
   render(<Harness/>)
@@ -342,6 +343,19 @@ describe('publishing a pick that cannot be re-opened', () => {
 })
 
 /** Ripple's update gate waits for page work, since a reload in the middle of a create throws it away. */
+it('draws its progress ten times a second at most, however many pieces it hashes', async () => {
+  const drawn = new Set<number>()
+  const api = await mount(fakeClient().client, ({ state }) => { if (state.progress) drawn.add(state.progress.pieces) })
+  await pickNative(api, 'Small Pieces', [pick('film.mkv', new Uint8Array(4 * 1024 * 1024).fill(0x11))])
+  await expect.poll(() => api().state.stage).toBe('ready')
+  const from = performance.now()
+  await api().publish({ ...options('Small Pieces'), pieceLength: 16 * 1024 })
+  await settle(api)
+  expect(api().state.built?.plan.pieceCount).toBe(256)
+  expect(drawn.size).toBeGreaterThan(0)
+  expect(drawn.size).toBeLessThanOrEqual(2 + (performance.now() - from) / 100)
+})
+
 describe('a create holds updates', () => {
   it('while it reads the pick, while it publishes and while the engine stores it, and not in between', async () => {
     const { client } = fakeClient()
