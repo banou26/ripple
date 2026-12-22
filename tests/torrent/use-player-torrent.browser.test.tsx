@@ -164,6 +164,15 @@ it('plays the file a link names, even when another one is bigger', async () => {
  * that fails is an error the player draws over the picture and keeps in its list, so a read outlives the
  * change: it waits for the next engine to list the torrent and is asked of that one.
  */
+it('plays the video file when the link names one the torrent does not have', async () => {
+  listeners.watch.mockClear()
+  const screen = await render(<Played fileIndex={7} />)
+  listeners.state([{ handle: 7, magnet: MAGNET, files: RELEASE } as TorrentSnapshot])
+  await expect.element(screen.getByTestId('played')).toHaveTextContent('1')
+  expect(listeners.watch).toHaveBeenLastCalledWith('player', 7, 1)
+  await screen.unmount()
+})
+
 describe('opened on a paused download', () => {
   const FILM = {
     storageIndex: 0, pieceLength: 1 << 20, numPieces: 8, totalSize: 8 << 20, contentSize: 8 << 20,

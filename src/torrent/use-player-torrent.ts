@@ -30,8 +30,13 @@ export type PlayerTorrent = {
  */
 export const ENGINE_CHANGE_MS = 30_000
 
-const playedFile = (named: number | undefined, snapshot: TorrentSnapshot | null): number =>
-  named ?? pickVideoFile(snapshot?.files?.files.map((f) => ({ name: f.path, size: f.size, pad: f.pad })))
+const playedFile = (named: number | undefined, snapshot: TorrentSnapshot | null): number => {
+  const files = snapshot?.files?.files
+  // a number past the last file names none: the engine plans nothing for a claim on it, so it fetches every file
+  return named !== undefined && (!files || named < files.length)
+    ? named
+    : pickVideoFile(files?.map((f) => ({ name: f.path, size: f.size, pad: f.pad })))
+}
 
 const matchesMagnet = (snap: TorrentSnapshot, magnet: string, infoHash: string | null) =>
   snap.magnet === magnet || (infoHash !== null && sameInfoHash(magnetInfoHash(snap.magnet), infoHash))
