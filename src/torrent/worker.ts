@@ -3031,11 +3031,14 @@ const handleMessage = async (session: Session, m: any) => {
         post({ type: 'add-failed', message: forPage.formatMessage({ id: 'Some of those files could not be opened', defaultMessage: 'Some of those files could not be opened' }) })
         return
       }
-      // Already running is not an error. Every tab holding the stored handle regains the grant on
+      // Already running with its files is not an error. Every tab holding the stored handle regains the grant on
       // its own and asks, so the second and third asks are ordinary; answering with the handle it
       // already has lets the caller carry on without a special case.
-      const running = [...infoHashByHandle.entries()].find(([, hash]) => hash === ih)
-      if (running) { post({ type: 'added', handle: running[0], magnet: magnetByHandle.get(running[0]) ?? '' }); return }
+      const running = [...infoHashByHandle].find(([, hash]) => hash === ih)?.[0]
+      if (running !== undefined && sourceHandles.has(sourceSavePathFor(ih))) {
+        post({ type: 'added', handle: running, magnet: magnetByHandle.get(running) ?? '' })
+        return
+      }
       const bytes = (await get(torrentKey(ih)))
       if (!bytes?.byteLength) {
         post({ type: 'add-failed', message: forPage.formatMessage({ id: 'The torrent this was built from is no longer stored', defaultMessage: 'The torrent this was built from is no longer stored' }) })
@@ -3044,6 +3047,12 @@ const handleMessage = async (session: Session, m: any) => {
       const entry = (await loadList()).find((e) => e.infoHash === ih)
       const addedTrackers = await get<string[]>(addedTrackersKey(ih)).catch(() => undefined)
       const h = addSource(session, {
+      // its own link was opened before its files were allowed again, and what that link added has none of them
+      if (running !== undefined && handles.includes(running)) {
+        failReads(running, TORRENT_REMOVED)
+        session.removeTorrent(running, false)
+        untrack(running)
+      }
         infoHash: ih,
         magnet: entry?.magnet ?? m.magnet ?? '',
         bytes,

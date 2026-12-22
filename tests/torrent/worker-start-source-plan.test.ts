@@ -4,12 +4,13 @@ import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
 
-import { installWorkerGlobals } from '../utils/worker-rig'
+import { installWorkerGlobals, sessions } from '../utils/worker-rig'
 
 const MiB = 1024 * 1024
 const SOURCE = 'd'.repeat(40)
 const PLAIN = 'a'.repeat(40)
 const DELETED = 'b'.repeat(40)
+const LINKED = 'e'.repeat(40)
 
 // the handle each save path was added under, each map the engine was given, by handle, and the limits it holds each to
 const engine = vi.hoisted(() => ({
@@ -59,8 +60,9 @@ vi.mock('idb-keyval', () => {
     entry(PLAIN, { wantedFiles: [1] }),
     entry(SOURCE, { wantedFiles: [0], firstLast: true, saveTo: 'source', savePath: '/source/' + SOURCE }),
     entry(DELETED, { wantedFiles: [1], started: false }),
+    entry(LINKED, { saveTo: 'source', savePath: '/source/' + LINKED }),
   ])
-  store.set('ripple:torrent:' + SOURCE, new Uint8Array([1]))
+  for (const infoHash of [SOURCE, LINKED]) store.set('ripple:torrent:' + infoHash, new Uint8Array([1]))
   return {
     get: async (key: string) => store.get(key),
     set: async (key: string, value: unknown) => { store.set(key, value) },
@@ -97,4 +99,21 @@ it('holds each of them to its speed limits', () => {
   expect(engine.limits.get(engine.ids.get('magnet:?xt=urn:btih:' + PLAIN)!)).toEqual({ down: 200, up: 100 })
   expect(engine.limits.get(engine.ids.get('magnet:?xt=urn:btih:' + DELETED)!)).toEqual({ down: 200, up: 100 })
   expect(engine.limits.get(engine.ids.get('/source/' + SOURCE)!), 'the reload forgot the limits').toEqual({ down: 200, up: 100 })
+})
+
+it('shares a torrent made here once its files are allowed, though its own link was opened before', async () => {
+  const link = 'magnet:?xt=urn:btih:' + LINKED
+  rig.send({ type: 'add-magnet', magnet: link, ephemeral: true })
+  await vi.waitFor(() => expect(engine.ids.get(link)).toBeDefined())
+  const allow = async () => {
+    const answers = rig.of('added').length
+    rig.send({ type: 'start-source', infoHash: LINKED, handles: [{ name: 'E01.mkv' }, { name: 'E02.mkv' }] })
+    await vi.waitFor(() => expect(rig.of('added').length).toBeGreaterThan(answers))
+  }
+  await allow()
+  expect(engine.ids.get('/source/' + LINKED), 'the engine was never given its files').toBeDefined()
+  expect(sessions.at(-1)!.removed).toEqual([engine.ids.get(link)])
+  // every tab that may read them asks
+  await allow()
+  expect(sessions.at(-1)!.removed).toHaveLength(1)
 })
