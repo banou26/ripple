@@ -42,7 +42,7 @@ const SINTEL_SAVE_PATH = `/cache/${SINTEL_HASH}`
  * written. A file that was never written has no entry to find at all, so counting cannot report a
  * running torrent as an idle one.
  */
-const payloadFiles = (page: import('@playwright/test').Page) =>
+const payloadFiles = (page: import('@playwright/test').Page, savePath = SINTEL_SAVE_PATH) =>
   page.evaluate(async (path: string) => {
     let dir: any = await navigator.storage.getDirectory()
     for (const segment of path.split('/').filter(Boolean)) {
@@ -55,7 +55,7 @@ const payloadFiles = (page: import('@playwright/test').Page) =>
       return count
     }
     return walk(dir)
-  }, SINTEL_SAVE_PATH)
+  }, savePath)
 
 /**
  * What the engine has actually written for this torrent, per file and in total.
@@ -507,7 +507,7 @@ print(json.dumps({
   })
 })
 
-// The library's add dialog asks before anything downloads, so a link from another site holds its torrent the same way.
+// The library's add dialog asks before anything downloads: the engine only reads the magnet's file list meanwhile.
 test('the add dialog writes nothing until Add torrent is pressed, then writes', async ({ page }) => {
   await page.goto(`/add?magnet=${encodeURIComponent(SINTEL)}`)
   const dialog = page.getByRole('dialog')
@@ -515,9 +515,10 @@ test('the add dialog writes nothing until Add torrent is pressed, then writes', 
   expect(await payloadFiles(page), 'the engine wrote before the dialog had even shown the file list').toBe(0)
   await page.waitForTimeout(10_000)
   expect(await payloadFiles(page), 'the engine wrote while the dialog was asking').toBe(0)
+  await expect(page.locator('.torrent')).toHaveCount(0)
 
   await dialog.getByRole('button', { name: 'Select none' }).click()
   await dialog.locator('.files .file', { hasText: '.srt' }).first().locator('input').check()
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
-  await expect.poll(() => payloadFiles(page), { timeout: 120_000 }).toBeGreaterThan(0)
+  await expect.poll(() => payloadFiles(page, `/dl/${SINTEL_HASH}`), { timeout: 120_000 }).toBeGreaterThan(0)
 })
