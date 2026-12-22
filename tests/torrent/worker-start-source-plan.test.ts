@@ -1,5 +1,5 @@
-// A torrent made from the person's own files keeps the files they left out through a reload, as a download does, and so
-// does one downloaded again after its files were deleted.
+// A torrent made from the person's own files keeps the files they left out and its speed limits through a reload, as a
+// download does, and so does one downloaded again after its files were deleted.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -11,8 +11,10 @@ const SOURCE = 'd'.repeat(40)
 const PLAIN = 'a'.repeat(40)
 const DELETED = 'b'.repeat(40)
 
-// the handle each save path was added under, and each map the engine was given, by handle
-const engine = vi.hoisted(() => ({ ids: new Map<string, number>(), plans: [] as string[], paused: [] as number[] }))
+// the handle each save path was added under, each map the engine was given, by handle, and the limits it holds each to
+const engine = vi.hoisted(() => ({
+  ids: new Map<string, number>(), plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>(), paused: [] as number[],
+}))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }) })
@@ -40,6 +42,8 @@ vi.mock('libtorrent-wasm', async () => {
       clearStreamWindow: () => {},
       saveResumeData: async () => new Uint8Array([1]),
       prioritizePieces: (h: number, map: Uint8Array) => { engine.plans.push(`${h}: ${[...new Set(map)].join(' ')}`) },
+      setDownloadLimit: (h: number, down: number) => { engine.limits.set(h, { ...engine.limits.get(h), down }) },
+      setUploadLimit: (h: number, up: number) => { engine.limits.set(h, { ...engine.limits.get(h), up }) },
       pauseTorrent: (h: number) => { engine.paused.push(h) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
@@ -48,7 +52,8 @@ vi.mock('libtorrent-wasm', async () => {
 })
 vi.mock('idb-keyval', () => {
   const entry = (infoHash: string, over: Partial<Persisted>): Persisted => ({
-    infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt: 1, started: true, paused: false, ...over,
+    infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt: 1, started: true, paused: false,
+    downloadLimit: 200, uploadLimit: 100, ...over,
   })
   store.set('ripple:torrents', [
     entry(PLAIN, { wantedFiles: [1] }),
@@ -85,4 +90,11 @@ it('downloads only the chosen files of a pack downloaded again, with nobody watc
   await vi.waitFor(() => expect(engine.plans, 'the whole pack is downloaded again').toContain(`${again}: 0 4`), { timeout: 3_000 })
   expect(engine.paused).toEqual([])
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
+})
+
+it('holds each of them to its speed limits', () => {
+  // THE CONTROL: the download restored
+  expect(engine.limits.get(engine.ids.get('magnet:?xt=urn:btih:' + PLAIN)!)).toEqual({ down: 200, up: 100 })
+  expect(engine.limits.get(engine.ids.get('magnet:?xt=urn:btih:' + DELETED)!)).toEqual({ down: 200, up: 100 })
+  expect(engine.limits.get(engine.ids.get('/source/' + SOURCE)!), 'the reload forgot the limits').toEqual({ down: 200, up: 100 })
 })

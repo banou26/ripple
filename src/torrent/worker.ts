@@ -1937,6 +1937,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   totalsStored.set(next, totals)
   if (plan) planByHandle.set(next, plan)
   needsPriorityReset.add(next)
+  wantLimits(next, { down: entry?.downloadLimit, up: entry?.uploadLimit })
   // Upload only, for a folder. There is no way to write there that is safe for the user's own files,
   // so a torrent that could ask for a piece would eventually ask this backend to write and be
   // refused, which reaches libtorrent as a fatal disk error.
@@ -3056,6 +3057,7 @@ const handleMessage = async (session: Session, m: any) => {
       // as the restore loop does, for the files the person left out after making it
       planByHandle.set(h, { wanted: entry?.wantedFiles, firstLast: entry?.firstLast })
       needsPriorityReset.add(h)
+      wantLimits(h, { down: entry?.downloadLimit, up: entry?.uploadLimit })
       if (entry?.forced && !entry.paused) { setCtrlFlag(h, 'forced', true); run(h) }
       if (entry?.seedBypass && !entry.paused && !entry.seedStopped) setCtrlFlag(h, 'seedBypass', true)
       totalsStored.set(h, storedTotals(entry))

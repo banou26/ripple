@@ -1,4 +1,4 @@
-// A torrent moved to the person's folder and back keeps the files they left out.
+// A torrent moved to the person's folder and back keeps the files they left out and its speed limits.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -8,8 +8,8 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 const MiB = 1024 * 1024
 const MOVED = 'a'.repeat(40)
 
-// each map the engine was given, by handle
-const engine = vi.hoisted(() => ({ added: 0, plans: [] as string[] }))
+// each map the engine was given, by handle, and the limits it holds each torrent to
+const engine = vi.hoisted(() => ({ added: 0, plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>() }))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }) })
@@ -31,6 +31,8 @@ vi.mock('libtorrent-wasm', async () => {
       clearStreamWindow: () => {},
       saveResumeData: async () => new Uint8Array([1]),
       prioritizePieces: (h: number, map: Uint8Array) => { engine.plans.push(`${h}: ${[...new Set(map)].join(' ')}`) },
+      setDownloadLimit: (h: number, down: number) => { engine.limits.set(h, { ...engine.limits.get(h), down }) },
+      setUploadLimit: (h: number, up: number) => { engine.limits.set(h, { ...engine.limits.get(h), up }) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
     TORRENT_FLAG: { uploadMode: 1 },
@@ -43,6 +45,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
 vi.mock('idb-keyval', () => {
   const entry: Persisted = {
     infoHash: MOVED, magnet: 'magnet:?xt=urn:btih:' + MOVED, savePath: '/dl/' + MOVED, addedAt: 1, started: true, paused: false, wantedFiles: [1],
+    downloadLimit: 200, uploadLimit: 100,
   }
   store.set('ripple:torrents', [entry])
   return {
@@ -67,6 +70,13 @@ it('writes the stored file selection to the engine after a move to the folder an
   await vi.waitFor(() => expect(engine.added).toBe(3))
   await vi.waitFor(() => expect(engine.plans, 'the move back forgot the file selection').toContain('3: 0 4'), { timeout: 3_000 })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
+})
+
+it('holds it to its speed limits after each of those moves', () => {
+  // THE CONTROL: the restored torrent is held to them
+  expect(engine.limits.get(1)).toEqual({ down: 200, up: 100 })
+  expect(engine.limits.get(2), 'the move to the folder forgot the limits').toEqual({ down: 200, up: 100 })
+  expect(engine.limits.get(3), 'the move back forgot the limits').toEqual({ down: 200, up: 100 })
 })
 
 it('moves a torrent only once nobody watches it', async () => {
