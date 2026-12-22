@@ -22,8 +22,8 @@ export const canOfferWatch = (files?: readonly { name: string }[]): boolean =>
  *
  * The first loop is safe on its own: a pad is named `.pad/65536` and matches no video extension. The
  * second is the one that bit, because it takes the LARGEST file and a pad is a file. So a torrent of
- * many small files whose names say nothing about video handed back a pad, and `watchHref`, which
- * passes the UNFILTERED list, then offered to play it: zeroes, under whatever name the row was showing.
+ * many small files whose names say nothing about video handed back a pad, and Watch then offered to
+ * play it: zeroes, under whatever name the row was showing.
  *
  * Skipped rather than filtered out, because the returned number is an index into the caller's own
  * list and renumbering it here is exactly the class of bug this is.

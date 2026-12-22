@@ -1,15 +1,13 @@
 /**
  * Which file a row acts on when nobody has said.
  *
- * `pickVideoFile` answers with an index into the list it was handed, and three callers hand it the
- * UNFILTERED engine list: `watchHref` below, and the row's own Save at `home.tsx:1758` and `:2400`.
- * So a wrong answer here is not cosmetic, it is a player opened on zeroes or a pad written to disk
- * under an episode's name.
+ * `pickVideoFile` answers with an index into the list it was handed, and the engine and the player hand
+ * it the UNFILTERED engine list. So a wrong answer here is not cosmetic, it is a player opened on zeroes.
  */
 import { describe, expect, it } from 'vitest'
 
 import { rowsForEntriesNotInTheEngine } from '../../src/torrent/use-torrents'
-import { canOfferWatch, pickVideoFile, watchHref } from '../../src/torrent/watch'
+import { canOfferWatch, hasPlayableFile, pickVideoFile, watchHref } from '../../src/torrent/watch'
 
 const file = (name: string, size: number, pad = false) => ({ name, size, pad })
 
@@ -56,6 +54,18 @@ describe('choosing the file a row acts on', () => {
     const files = [{ name: 'notes.txt', size: 5 }, { name: 'film.mkv', size: 10, index: 2 }]
     const [row] = rowsForEntriesNotInTheEngine([{ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl', addedAt: 1, files }], new Set())
     expect(watchHref(row!)).toContain('fileIndex=2')
+  })
+
+  it('opens the episode chosen from a pack, never a larger one left out', () => {
+    const infoHash = 'a'.repeat(40)
+    const files = [{ name: 'E01.mkv', size: 10 }, { name: 'E02.mkv', size: 30 }, { name: 'notes.txt', size: 5 }]
+    const [row] = rowsForEntriesNotInTheEngine([{ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl', addedAt: 1, files }], new Set())
+    expect(watchHref(row!)).toContain('fileIndex=1')
+    expect(watchHref({ ...row!, wantedFiles: [0, 2] })).toContain('fileIndex=0')
+    // one press on a file of the list still opens that one
+    expect(watchHref({ ...row!, wantedFiles: [0, 2] }, 1)).toContain('fileIndex=1')
+    expect(hasPlayableFile({ ...row!, wantedFiles: [0, 2] })).toBe(true)
+    expect(hasPlayableFile({ ...row!, wantedFiles: [2] }), 'only its notes were downloaded').toBe(false)
   })
 
   /** A list with no video is not a list that has not arrived, and the two must not read alike. */
