@@ -153,6 +153,12 @@ describe('the list a write publishes', () => {
     expect(hashes(backupOf([entry(HASH)], [entry(HASH), entry(OTHER)], []))).toEqual([HASH, OTHER])
   })
 
+  it('leaves the account as it is where another device lists the same torrents in another order and place', () => {
+    const account = backupOf([entry(HASH), entry(OTHER)], null, [])
+    const there = [entry(OTHER, { savePath: '/native/' + OTHER }), entry(HASH)]
+    expect(JSON.stringify(backupOf(there, account as Persisted[], []))).toBe(JSON.stringify(account))
+  })
+
   it('publishes a torrent added again after its removal, even from a device holding the older copy', () => {
     const published = backupOf([entry(HASH, { addedAt: 1_000 })], [entry(HASH, { addedAt: 3_000 })], [{ infoHash: HASH, removedAt: 2_000 }])
     expect(published).toMatchObject([{ infoHash: HASH, addedAt: 3_000 }])

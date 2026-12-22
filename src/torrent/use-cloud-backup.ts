@@ -227,20 +227,17 @@ const portableOf = (e: Persisted) => ({
  * library, and publishing it is how it became a row with no files on every other one.
  */
 export const backupOf = (local: Persisted[], cloud: Persisted[] | null, removals: readonly Removal[]) => {
+  const mine = local.filter((e) => !(e.ephemeral === true && e.infoHash === DEMO_INFO_HASH))
   const theirs = new Map((cloud ?? []).map((e) => [e.infoHash, e]))
-  const merged = local
-    .filter((e) => !(e.ephemeral === true && e.infoHash === DEMO_INFO_HASH))
-    .map((e) => {
-      const other = theirs.get(e.infoHash)
-      return other
-        ? { ...portableOf(e), ...mergeTotals(e, other), addedAt: Math.max(e.addedAt ?? 0, other.addedAt ?? 0), ...(e.private === true || other.private === true ? { private: true } : {}) }
-        : portableOf(e)
-    })
-  const mine = new Set(merged.map((e) => e.infoHash))
-  // projected through the same shape rather than pushed whole, so a foreign entry cannot smuggle a
-  // device-local field back into the document the projection exists to keep out
-  for (const [infoHash, e] of theirs) if (!mine.has(infoHash)) merged.push(portableOf(e))
-  return merged.filter(survivesRemovals(removals))
+  // in the account's order and with its path, or two devices left open would rewrite it in turns, each in its own way
+  return [...new Map([...theirs, ...mine.map((e) => [e.infoHash, e] as const)])].map(([infoHash, e]) => {
+    const other = theirs.get(infoHash) ?? e
+    // projected rather than taken whole, so a foreign entry cannot smuggle a device-local field back in
+    return {
+      ...portableOf(e), savePath: other.savePath, ...mergeTotals(e, other), addedAt: Math.max(e.addedAt ?? 0, other.addedAt ?? 0),
+      ...(e.private === true || other.private === true ? { private: true } : {}),
+    }
+  }).filter(survivesRemovals(removals))
 }
 
 /**
