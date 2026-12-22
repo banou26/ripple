@@ -1,9 +1,11 @@
 // A torrent's lifetime totals carry on through every way it joins the engine again, take a higher figure another device
-// synced, and its time this session is its own.
+// synced, and what is shown of this session is the part it added to them.
+import type { TorrentSnapshot } from '../../src/torrent/client'
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
 
+import { snapshotToTorrent } from '../../src/torrent/use-torrents'
 import { installWorkerGlobals } from '../utils/worker-rig'
 
 const HOUR = 3600
@@ -25,10 +27,11 @@ vi.mock('libtorrent-wasm', async () => {
       addTorrentFile: (_bytes: Uint8Array, savePath: string) => add(savePath.slice(-40)),
       infohash: (h: number) => engine.added[h - 1],
       infohashV2: () => null,
-      // the engine counts from nothing at each add with no resume blob: a second and a megabyte up a second
+      // the engine counts from nothing at each add with no resume blob: a second and a megabyte up a second. Its own bytes
+      // of the session, the protocol's traffic among them, start over at every resume
       status: (h: number) => {
         const seconds = Math.floor((Date.now() - engine.joined.get(h)!) / 1000)
-        return { ...DOWNLOADING, state: 5, activeSeconds: seconds, seedingSeconds: seconds, allTimeUpload: seconds * 1e6 }
+        return { ...DOWNLOADING, state: 5, activeSeconds: seconds, seedingSeconds: seconds, allTimeUpload: seconds * 1e6, sessionUpload: 70_596 }
       },
       saveResumeData: async () => new Uint8Array(0),
       pauseTorrent: () => {},
@@ -55,8 +58,7 @@ vi.mock('idb-keyval', () => {
   }
 })
 
-type Row = { magnet: string, totals: { uploaded: number, activeSeconds: number }, sessionUptime: { activeSeconds: number } }
-const shown = (infoHash: string) => (rig.of('state').at(-1)!.torrents as Row[]).find((t) => t.magnet.includes(infoHash))!
+const shown = (infoHash: string) => (rig.of('state').at(-1)!.torrents as TorrentSnapshot[]).find((t) => t.magnet.includes(infoHash))!
 const kept = (infoHash: string) => (store.get('ripple:torrents') as Persisted[]).find((e) => e.infoHash === infoHash)!
 const seconds = (n: number) => vi.advanceTimersByTimeAsync(n * 1000)
 
@@ -66,6 +68,12 @@ it('goes on from the library after a restore, and counts its time this session f
   await seconds(180)
   expect(kept(RUNNING).uploaded).toBeGreaterThan(5e9)
   expect(shown(RUNNING).sessionUptime.activeSeconds, 'started over at a write').toBeGreaterThan(170)
+})
+
+it('shows as uploaded this session what was added to the library since, not the count the engine keeps', () => {
+  const { allTimeUpload, sessionUpload } = snapshotToTorrent(shown(RUNNING)).stats!
+  expect(sessionUpload).toBeGreaterThan(170e6)
+  expect(sessionUpload).toBe(allTimeUpload - 5e9)
 })
 
 it.each([

@@ -178,8 +178,9 @@ export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = 
         // seeding reported its upload resetting on every reload
         allTimeDownload: s.totals?.downloaded ?? st.allTimeDownload,
         allTimeUpload: s.totals?.uploaded ?? st.allTimeUpload,
-        sessionDownload: st.sessionDownload,
-        sessionUpload: st.sessionUpload,
+        // this session's part of those totals; an engine of an older build sends only its own count
+        sessionDownload: s.sessionUptime?.downloaded ?? st.sessionDownload,
+        sessionUpload: s.sessionUptime?.uploaded ?? st.sessionUpload,
         wasted: s.totals?.wasted ?? st.wasted,
         swarmSeeds: st.swarmSeeds,
         swarmPeers: st.swarmPeers,

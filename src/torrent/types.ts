@@ -58,7 +58,7 @@ export type TorrentStats = {
   /** Bytes moved across every session. What a share ratio must be computed from. */
   allTimeDownload: number
   allTimeUpload: number
-  /** Bytes moved since this session started. */
+  /** Of those two, what this session moved. */
   sessionDownload: number
   sessionUpload: number
   /** Bytes that arrived and could not be used: failed hashes plus data already held. */

@@ -27,8 +27,6 @@ export type Uptime = {
   seedingSeconds: number
 }
 
-export const NO_UPTIME: Uptime = { activeSeconds: 0, seedingSeconds: 0 }
-
 /**
  * The counters that accumulate, seconds and bytes alike, kept together because the argument for
  * keeping them is one argument.
@@ -77,21 +75,19 @@ const clamp = (n: number | undefined): number =>
  * What THIS session has contributed, which is the delta the total is built from.
  *
  * Factored out rather than written twice because it is the same quantity read two ways: the total
- * adds it to what was stored, and the detail panel shows it beside that total as "this session", the
- * way Downloaded and Uploaded already read. Two spellings of one subtraction would eventually
- * disagree, and the one on screen is the one nobody would check.
+ * adds it to what was stored, and the detail panel shows it beside that total as "this session". Two
+ * spellings of one subtraction would eventually disagree, and the one on screen is the one nobody
+ * would check.
  *
  * NOT the engine's own reading. When a resume blob restored libtorrent's counters the engine starts
  * this session at, say, 900 seconds, and 900 of those belong to sessions already counted. Floored at
  * zero because the delta goes negative for real: a recheck resets libtorrent's timers, and so does
  * re-adding a torrent whose blob was deleted.
+ *
+ * Nor the engine's own session bytes. Measured on libtorrent-wasm 0.3.36, those run ahead of the total
+ * they would be shown beside, the ones that leave the protocol's traffic out too, and every resume
+ * starts them over.
  */
-export const sessionUptime = (atAdd: Uptime, now: Uptime): Uptime => ({
-  activeSeconds: Math.max(0, clamp(now.activeSeconds) - clamp(atAdd.activeSeconds)),
-  seedingSeconds: Math.max(0, clamp(now.seedingSeconds) - clamp(atAdd.seedingSeconds)),
-})
-
-/** Every counter's delta for this session, the same subtraction as `sessionUptime` over more keys. */
 export const sessionTotals = (atAdd: Partial<Totals>, now: Partial<Totals>): Totals =>
   Object.fromEntries(TOTAL_KEYS.map((key) =>
     [key, Math.max(0, clamp(now[key]) - clamp(atAdd[key]))])) as Totals

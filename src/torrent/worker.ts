@@ -21,7 +21,7 @@ import { hasMissingWantedPiece } from './missing-pieces'
 import { NO_INBOUND, countInbound } from './inbound'
 import type { Totals, Uptime } from './uptime'
 
-import { NO_TOTALS, NO_UPTIME, TOTAL_KEYS, accumulate, mergeTotals, sessionUptime, worthWriting } from './uptime'
+import { NO_TOTALS, TOTAL_KEYS, accumulate, mergeTotals, sessionTotals, worthWriting } from './uptime'
 import { MARGIN_BYTES, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
 import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND, chunksReached, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
 // aliased: `storage` at module scope here is the hybrid backend, and the ponyfill's is
@@ -61,8 +61,8 @@ export type TorrentSnapshot = {
   handle: number
   /** Accumulated across sessions, unlike the engine's own counters on `status`. See uptime.ts. */
   uptime: Uptime
-  /** Of that total, what THIS session contributed. Shown beside it, the way bytes already are. */
-  sessionUptime: Uptime
+  /** Of `totals`, what THIS session contributed. An engine of an older build, in another tab, sends the seconds alone. */
+  sessionUptime: Totals
   /** Every counter accumulated across sessions, bytes included. See uptime.ts. */
   totals: Totals
   magnet: string
@@ -310,14 +310,14 @@ const snapshot = (): TorrentSnapshot[] =>
 /*
  * What this session has added, sent alongside the total so the panel can show both.
  *
- * NO_UPTIME before the torrent has been added, which is honest rather than a placeholder: with no
+ * NO_TOTALS before the torrent has been added, which is honest rather than a placeholder: with no
  * reading at add time there is no delta to take, and the engine's own figure is not the answer
- * because a resume blob may have restored seconds that belong to earlier sessions.
+ * because a resume blob may have restored counts that belong to earlier sessions.
  */
 const sessionUptimeOf = (h: number) => {
   const now = session?.status(h)
   const atAdd = uptimeAtAdd.get(h)
-  return now && atAdd ? sessionUptime(atAdd, now) : NO_UPTIME
+  return now && atAdd ? sessionTotals(atAdd, readingOf(now)) : NO_TOTALS
 }
 
 // update() keeps each read-modify-write in one IDB transaction, so interleaved async handlers can't drop entries
@@ -623,8 +623,8 @@ const prepareCap = new Map<number, number>()
 const COUNTER_BROADCAST_MS = 5 * 60_000
 let lastCounterBroadcast = 0
 
-/** What the engine's run timers read as each torrent joined, which is where its time this session is counted from. */
-const uptimeAtAdd = new Map<number, Uptime>()
+/** What the engine's counters read as each torrent joined, which is where its share of this session is counted from. */
+const uptimeAtAdd = new Map<number, Totals>()
 /** The lifetime totals last written for each torrent, and what the engine read then: a total is the first plus what came since. */
 const totalsStored = new Map<number, Totals>()
 const totalsAtWrite = new Map<number, Totals>()
@@ -2610,7 +2610,7 @@ const init = async () => {
     for (const h of [...windows.keys()]) { keepSlackMissing(h); trickle(h) }
 
     /*
-     * The engine's run timers as they were when this torrent joined the session.
+     * The engine's counters as they were when this torrent joined the session.
      *
      * Captured here rather than at the add, because a status does not exist until the alert pump
      * has reported on the torrent. Everything after this is a delta against it, which is what keeps

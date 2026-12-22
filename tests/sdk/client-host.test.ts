@@ -8,7 +8,7 @@ import type { TorrentClient, TorrentSnapshot } from '../../src/torrent/client'
 import { cacheSavePathFor } from '../../src/torrent/library'
 import type { StorageFull } from '../../src/torrent/storage-budget'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
-import { NO_TOTALS, NO_UPTIME } from '../../src/torrent/uptime'
+import { NO_TOTALS } from '../../src/torrent/uptime'
 
 const expectBytesEqual = (actual: Uint8Array, expected: Uint8Array) => {
   expect(actual.byteLength).toBe(expected.byteLength)
@@ -170,9 +170,9 @@ const createMockTorrentClient = (options?: { storageUnavailable?: boolean }) => 
             const h = ++handleSeq
             const baseSnap: TorrentSnapshot = {
               handle: h,
-              uptime: { ...NO_UPTIME },
-              sessionUptime: { ...NO_UPTIME },
-              totals: { ...NO_TOTALS, ...NO_UPTIME },
+              uptime: { ...NO_TOTALS },
+              sessionUptime: { ...NO_TOTALS },
+              totals: { ...NO_TOTALS },
               magnet,
               files: null,
               status: {
@@ -333,9 +333,9 @@ const makeSnapshot = (params: {
   const numPieces = Math.max(1, Math.ceil(totalSize / params.pieceLength))
   return {
     handle: params.handle,
-    uptime: { ...NO_UPTIME, activeSeconds: 1 },
-    sessionUptime: { ...NO_UPTIME, activeSeconds: 1 },
-    totals: { ...NO_TOTALS, ...NO_UPTIME, activeSeconds: 1 },
+    uptime: { ...NO_TOTALS, activeSeconds: 1 },
+    sessionUptime: { ...NO_TOTALS, activeSeconds: 1 },
+    totals: { ...NO_TOTALS, activeSeconds: 1 },
     magnet: params.magnet,
     files: {
       storageIndex: 0,

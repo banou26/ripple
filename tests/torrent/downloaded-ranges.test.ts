@@ -3,7 +3,7 @@ import type { TorrentSnapshot } from '../../src/torrent/worker'
 import { describe, expect, it } from 'vitest'
 
 import { downloadedFileBytes, heldShare, jobDownloadedBytes } from '../../src/torrent/downloaded-ranges'
-import { NO_TOTALS, NO_UPTIME } from '../../src/torrent/uptime'
+import { NO_TOTALS } from '../../src/torrent/uptime'
 
 // pieces of 4 bytes, MSB first: `held(1)` holds the second piece alone
 const bitfield = (length: number, ...indices: number[]) => {
@@ -46,8 +46,8 @@ describe('downloadedFileBytes', () => {
     windowed: false,
     ephemeral: true,
     swarmDownloads: -1,
-    uptime: NO_UPTIME,
-    sessionUptime: NO_UPTIME,
+    uptime: NO_TOTALS,
+    sessionUptime: NO_TOTALS,
     totals: NO_TOTALS,
     ...over,
   })
@@ -147,8 +147,8 @@ describe('jobDownloadedBytes', () => {
     windowed: false,
     ephemeral: true,
     swarmDownloads: -1,
-    uptime: NO_UPTIME,
-    sessionUptime: NO_UPTIME,
+    uptime: NO_TOTALS,
+    sessionUptime: NO_TOTALS,
     totals: NO_TOTALS,
     ...over,
   })

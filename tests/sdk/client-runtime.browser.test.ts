@@ -6,7 +6,7 @@ import { createRipple } from '../../src/sdk'
 import type { RippleHub } from '../../src/sdk'
 import type { TorrentClient, TorrentSnapshot } from '../../src/torrent/client'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
-import { NO_TOTALS, NO_UPTIME } from '../../src/torrent/uptime'
+import { NO_TOTALS } from '../../src/torrent/uptime'
 
 const bencode = (value: unknown): Uint8Array => {
   const enc = new TextEncoder()
@@ -103,9 +103,9 @@ describe('Ripple SDK browser runtime over MessageChannel + osra', () => {
         queueMicrotask(() => {
           snapshots = [{
             handle: 7,
-            uptime: { ...NO_UPTIME, activeSeconds: 1 },
-            sessionUptime: { ...NO_UPTIME, activeSeconds: 1 },
-            totals: { ...NO_TOTALS, ...NO_UPTIME, downloaded: payload.byteLength, activeSeconds: 1 },
+            uptime: { ...NO_TOTALS, activeSeconds: 1 },
+            sessionUptime: { ...NO_TOTALS, activeSeconds: 1 },
+            totals: { ...NO_TOTALS, downloaded: payload.byteLength, activeSeconds: 1 },
             magnet: parsed.magnet,
             files: {
               storageIndex: 0,
