@@ -20,11 +20,14 @@ const SINTEL = '08ada5a7a6183aae1e09d831df6748d566095a10'
 const LISTED = 'd'.repeat(40)
 const NAMED = 'e'.repeat(40)
 const OTHER = 'f'.repeat(40)
+const LATE = '1'.repeat(40)
 const SEQUENTIAL = 4
 
 // what the engine was told, by handle
 const log = vi.hoisted(() => [] as string[])
 const store = vi.hoisted(() => new Map<string, unknown>())
+// what the engine reads of a file the page cannot, once it has
+const read = vi.hoisted(() => ({ hash: null as string | null }))
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }) })
 
@@ -40,7 +43,7 @@ vi.mock('libtorrent-wasm', async () => {
   return {
     createSession: async () => fakeSession({
       // handles count from 1, so each add answers with its own hash on the first poll
-      infohash: (handle: number) => [ASKED, PLAIN, STOPPED, SINTEL, LISTED, NAMED, OTHER, 'f7fdff7fdf'.repeat(4)][handle - 1] ?? null,
+      infohash: (handle: number) => [ASKED, PLAIN, STOPPED, SINTEL, LISTED, NAMED, OTHER, 'f7fdff7fdf'.repeat(4)][handle - 1] ?? read.hash,
       infohashV2: () => null,
       status: () => DOWNLOADING,
       files: () => layout,
@@ -156,4 +159,14 @@ it('keeps the files chosen for a temporary one when its .torrent comes with no a
   rig.send({ type: 'add-torrent-file', bytes })
   await vi.waitFor(() => expect(entry(hash)?.ephemeral).toBe(false))
   expect(entry(hash)?.wantedFiles).toEqual([0])
+})
+
+it('keeps a Pause pressed while the engine still reads the file', async () => {
+  rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([10]) })
+  await vi.waitFor(() => expect(rig.of('state').at(-1)?.torrents).toContainEqual(expect.objectContaining({ handle: 10 })))
+  rig.send({ type: 'pause', handle: 10 })
+  await vi.waitFor(() => expect(log).toContain('10 pause'))
+  expect(entry(LATE)).toBeUndefined()
+  read.hash = LATE
+  await vi.waitFor(() => expect(entry(LATE)).toMatchObject({ paused: true }))
 })

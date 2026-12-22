@@ -356,27 +356,24 @@ const badges = () => {
   requestAnimationFrame(look)
 }
 
-test('a Pause the engine gets while it reads a new .torrent\'s infohash outlasts a reload, and reads Paused throughout it', async ({ page }) => {
+test('a Pause sent as soon as a new .torrent shows outlasts a reload, and reads Paused throughout it', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:demo-seeded', '1'))
   await page.addInitScript(probeEngine)
   await page.addInitScript(badges)
   await page.goto('/')
   await engineReady(page)
-  // a .torrent's handle is reported before its infohash is read, and its magnet, which needs that hash, is still empty
   await page.evaluate(() => {
     const w = window as any
     const first = (event: MessageEvent) => {
-      const t = event.data?.type === 'state' && event.data.torrents.find((s: { magnet: string }) => !s.magnet)
+      const t = event.data?.type === 'state' && event.data.torrents[0]
       if (!t) return
       w.__worker.removeEventListener('message', first)
-      w.__listedAtPause = (w.__list ?? []).length
       w.__worker.postMessage({ type: 'pause', handle: t.handle })
     }
     w.__worker.addEventListener('message', first)
   })
   await page.locator('label.file-button input[type=file]').first().setInputFiles([torrentFile('Early')])
   await expect(card(page, 'Early').locator('.badge')).toHaveText('Paused', { timeout: 30_000 })
-  expect(await page.evaluate(() => (window as any).__listedAtPause), 'paused before the engine listed it').toBe(0)
 
   await page.reload()
   await expect(card(page, 'Early').locator('.badge')).toHaveText('Paused', { timeout: 30_000 })
