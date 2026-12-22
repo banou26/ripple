@@ -29,6 +29,8 @@ let reads: boolean
 let picked: FileSystemDirectoryHandle
 /** Whether the engine was given the folder, after which each report has the page look at what it may do there. */
 let given: boolean
+/** Whether the engine was told to read the film from its new place, which drops the copy at the old one. */
+let relocated: boolean
 
 const entry = (): Persisted => ({
   infoHash: HASH, magnet: MAGNET, savePath, saveTo,
@@ -60,6 +62,7 @@ const client = new Proxy({}, {
       if (held.size < offset + length) throw new Error('Film.mkv ended early')
       return new Uint8Array(await held.slice(offset, offset + length).arrayBuffer())
     }
+    if (key === 'relocate') return () => { relocated = true }
     if (key === 'setLocation') return (_infoHash: string, to: Persisted['saveTo']) => { saveTo = to }
     if (key === 'setFolders') return (folders: FileSystemDirectoryHandle[]) => { given ||= !!folders.length }
     return key === 'owns' ? () => true : () => Promise.resolve()
@@ -83,9 +86,9 @@ const pick = async (name: string) => {
 /** Where Ripple keeps each torrent's files in browser storage, by info hash. */
 const browserStorage = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
 
-const put = async (name: string) => {
+const put = async (name: string, size = SIZE) => {
   const writable = await (await picked.getFileHandle(name, { create: true })).createWritable()
-  await writable.write(new Uint8Array(SIZE).fill(7))
+  await writable.write(new Uint8Array(size).fill(7))
   await writable.close()
 }
 
@@ -93,6 +96,7 @@ beforeEach(async () => {
   saveTo = undefined
   ticked = [0]
   reads = true
+  relocated = false
   await pick('picked')
 })
 afterEach(async () => {
@@ -217,6 +221,35 @@ describe('a film auto-save copies to the folder', () => {
     expect(await visit()).toEqual({ ...copied, said: [] })
     await picked.removeEntry('Film.mkv')
     expect(await visit()).toEqual({ said: [], folder: [], saved: false })
+  })
+
+  it('replaces no file the person has under its name, and lands once they move theirs away', async () => {
+    await put('Film.mkv', 60_000)
+    ticked = [0, 1]
+    // however often it looks again
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 10 * 60_000))
+    expect(await visit()).toEqual({ said: ['Another Film.mkv is already in picked'], folder: ['Extras.mkv: 100000', 'Film.mkv: 60000'], saved: false })
+    // the one that did land is not written again after they take it out
+    await picked.removeEntry('Extras.mkv')
+    await picked.removeEntry('Film.mkv')
+    expect(await visit()).toEqual({ said: ['Film saved to picked'], folder: ['Film.mkv: 100000'], saved: false })
+  })
+
+  it('stays in the browser when it is to move there and the person changed the copy', async () => {
+    // one with a file left out never moves
+    ticked = [0, 1]
+    expect(await visit()).toMatchObject({ folder: ['Extras.mkv: 100000', 'Film.mkv: 100000'] })
+    await put('Film.mkv', 100_020)
+    saveTo = 'folder'
+    const said: string[] = []
+    const quiet = onFolderNews((text) => { said.push(text) })
+    const screen = await render(<IntlRoot><MemoryRouter><FolderWork/></MemoryRouter></IntlRoot>)
+    await expect.poll(() => said).toEqual(['Another Film.mkv is already in picked'])
+    await screen.unmount()
+    quiet()
+    expect(relocated).toBe(false)
+    expect((await (await picked.getFileHandle('Film.mkv')).getFile()).size).toBe(100_020)
   })
 
   it('is copied to another folder too', async () => {

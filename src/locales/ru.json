@@ -27,6 +27,7 @@
   "Already downloaded": "Уже загружено",
   "Already in your list": "Уже в вашем списке",
   "Announcing…": "Анонс…",
+  "Another {file} is already in {folder}": "В {folder} уже есть другой файл {file}",
   "Applies to every torrent": "Действует для всех торрентов",
   "Archive icon": "Значок архива",
   "Ask for more room": "Запросить больше места",

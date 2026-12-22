@@ -27,6 +27,7 @@
   "Already downloaded": "Zaten indirildi",
   "Already in your list": "Zaten listenizde",
   "Announcing…": "Duyuruluyor…",
+  "Another {file} is already in {folder}": "{folder} klasöründe zaten başka bir {file} var",
   "Applies to every torrent": "Tüm torrentler için geçerli",
   "Archive icon": "Arşiv simgesi",
   "Ask for more room": "Daha fazla yer iste",

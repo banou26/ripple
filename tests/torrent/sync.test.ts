@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { copyKey, holdsChosen, probeRanges, syncTorrentToDirectory } from '../../src/torrent/sync'
+import { copyKey, FilesTaken, holdsChosen, probeRanges, syncTorrentToDirectory } from '../../src/torrent/sync'
 import type { TorrentClient } from '../../src/torrent/client'
 import type { Torrent } from '../../src/torrent/types'
 
@@ -98,40 +98,34 @@ describe('deciding a file is already in the folder', () => {
     expect(root.writes).toHaveLength(0)
   })
 
-  /** the whole point: same name, same length, different bytes */
-  it('copies over a different file that happens to be exactly the same length', async () => {
+  /** the whole point: same name, same length, different bytes. It is somebody's only copy, and the app may not say "saved" */
+  it('leaves a different file alone that happens to be exactly the same length, and does not count it as the copy', async () => {
     const files = new Map([['a.bin', bytes(300_000, 3)]])
     const root = fakeRoot(files)
-    const written = await syncTorrentToDirectory(fakeClient([bytes(300_000, 7)]), torrentOf([{ name: 'a.bin', size: 300_000 }]), root as never)
-    expect(written).toBe(1)
-    expect(files.get('a.bin')).toEqual(bytes(300_000, 7))
+    await expect(syncTorrentToDirectory(fakeClient([bytes(300_000, 7)]), torrentOf([{ name: 'a.bin', size: 300_000 }]), root as never)).rejects.toThrow(FilesTaken)
+    expect(files.get('a.bin')).toEqual(bytes(300_000, 3))
+    expect(root.writes).toHaveLength(0)
   })
 
-  it('catches a file that differs only near its end', async () => {
-    // a head-only check passes this, which is why the probe is spread across the file: an interrupted
-    // writer leaves exactly this shape
-    const theirs = bytes(4_000_000, 7)
-    theirs.fill(0, 3_990_000)
-    const files = new Map([['a.bin', theirs]])
-    const root = fakeRoot(files)
-    const written = await syncTorrentToDirectory(fakeClient([bytes(4_000_000, 7)]), torrentOf([{ name: 'a.bin', size: 4_000_000 }]), root as never)
-    expect(written).toBe(1)
+  // a head-only check passes the first, which is why the probe is spread across the file: an interrupted writer leaves
+  // exactly this shape
+  it.each([['near its end', 3_990_000, 4_000_000], ['in the middle', 1_990_000, 2_010_000]])('catches a file that differs only %s', async (_, from, to) => {
+    const files = new Map([['a.bin', bytes(4_000_000, 7).fill(0, from, to)]])
+    await expect(syncTorrentToDirectory(fakeClient([bytes(4_000_000, 7)]), torrentOf([{ name: 'a.bin', size: 4_000_000 }]), fakeRoot(files) as never)).rejects.toThrow(FilesTaken)
   })
 
-  it('catches a file that differs only in the middle', async () => {
-    const theirs = bytes(4_000_000, 7)
-    theirs.fill(0, 1_990_000, 2_010_000)
-    const files = new Map([['a.bin', theirs]])
-    const root = fakeRoot(files)
-    expect(await syncTorrentToDirectory(fakeClient([bytes(4_000_000, 7)]), torrentOf([{ name: 'a.bin', size: 4_000_000 }]), root as never)).toBe(1)
-  })
-
-  it('still copies when the length differs, without reading the engine to find out', async () => {
+  it('leaves one of another length alone, without reading the engine to find out', async () => {
     const files = new Map([['a.bin', bytes(299_999, 7)]])
     const client = fakeClient([bytes(300_000, 7)])
-    await syncTorrentToDirectory(client, torrentOf([{ name: 'a.bin', size: 300_000 }]), fakeRoot(files) as never)
-    // exactly the copy, with no probe reads on top of it
-    expect(client.readBytes()).toBe(300_000)
+    await expect(syncTorrentToDirectory(client, torrentOf([{ name: 'a.bin', size: 300_000 }]), fakeRoot(files) as never)).rejects.toThrow(FilesTaken)
+    expect(files.get('a.bin')).toEqual(bytes(299_999, 7))
+    expect(client.readBytes()).toBe(0)
+  })
+
+  it('writes a file that is there with nothing in it, as a copy that failed leaves one', async () => {
+    const files = new Map([['a.bin', new Uint8Array(0)]])
+    expect(await syncTorrentToDirectory(fakeClient([bytes(300_000, 7)]), torrentOf([{ name: 'a.bin', size: 300_000 }]), fakeRoot(files) as never)).toBe(1)
+    expect(files.get('a.bin')).toEqual(bytes(300_000, 7))
   })
 
   it('reads a bounded amount to check a file it then skips', async () => {
@@ -155,16 +149,16 @@ describe('deciding a file is already in the folder', () => {
     expect(await syncTorrentToDirectory(fakeClient([new Uint8Array(0)]), torrentOf([{ name: 'empty', size: 0 }]), root as never)).toBe(0)
   })
 
-  it('checks every file of a pack, not only the first', async () => {
+  it('checks every file of a pack, copies the ones not there, and says which names another file has', async () => {
     const files = new Map([['a.bin', bytes(300_000, 7)], ['b.bin', bytes(300_000, 3)]])
-    const root = fakeRoot(files)
-    const written = await syncTorrentToDirectory(
-      fakeClient([bytes(300_000, 7), bytes(300_000, 9)]),
-      torrentOf([{ name: 'a.bin', size: 300_000 }, { name: 'b.bin', size: 300_000 }]),
-      root as never,
-    )
-    expect(written).toBe(1)
-    expect(files.get('b.bin')).toEqual(bytes(300_000, 9))
+    const error = await syncTorrentToDirectory(
+      fakeClient([bytes(300_000, 7), bytes(300_000, 9), bytes(300_000, 5)]),
+      torrentOf(['a.bin', 'b.bin', 'c.bin'].map((name) => ({ name, size: 300_000 }))),
+      fakeRoot(files) as never,
+    ).catch((refusal: unknown) => refusal)
+    expect((error as FilesTaken).files.map((file) => file.name)).toEqual(['b.bin'])
+    expect(files.get('b.bin')).toEqual(bytes(300_000, 3))
+    expect(files.get('c.bin')).toEqual(bytes(300_000, 5))
   })
 
   it('leaves a half-written file aborted rather than closed', async () => {

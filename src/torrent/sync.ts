@@ -1,5 +1,5 @@
 import type { TorrentClient } from './client'
-import type { Torrent } from './types'
+import type { Torrent, TorrentFile } from './types'
 
 import { chosenFiles } from './types'
 import { heldShare } from './downloaded-ranges'
@@ -38,18 +38,15 @@ export const probeRanges = (size: number, window = PROBE_WINDOW): { offset: numb
  *
  * Sampled rather than hashed, deliberately. `crypto.subtle.digest` takes one buffer and has no
  * streaming form, so digesting both sides of a multi-gigabyte video means holding it in memory. Five
- * windows is bounded work that separates a different file of the same length from the real one, and
- * it fails in the safe direction: anything it cannot read, it treats as not matching, and the file is
- * copied again.
+ * windows is bounded work that separates a different file of the same length from the real one.
  */
 const alreadyThere = async (
   client: TorrentClient,
   torrent: Torrent,
   index: number,
-  handle: FileSystemFileHandle,
+  native: File,
   size: number,
 ): Promise<boolean> => {
-  const native = await handle.getFile()
   if (native.size !== size) return false
   if (size === 0) return true
   for (const { offset, length } of probeRanges(size)) {
@@ -78,14 +75,21 @@ export const holdsChosen = (torrent: Pick<Torrent, 'files' | 'wantedFiles' | 'bi
     file.offset !== undefined && heldShare(bitfield, { offset: file.offset, size: file.size }) >= 1)
 }
 
+/** Why a copy rejects that found other files under the names of these in the folder. The rest of them landed. */
+export class FilesTaken extends Error {
+  constructor(readonly files: readonly [TorrentFile, ...TorrentFile[]]) {
+    super(`sync: the folder has another ${files[0].name}`)
+  }
+}
+
 /**
  * Copy every chosen file of a finished torrent into the folder the user granted. A file left out is not read, since
  * a read would have the engine fetch it.
  *
  * Resolving means every chosen file is present AND its content was checked, which is what the caller turns
  * into "saved to your folder". Returns how many files it had to write, so a copy that found
- * everything already in place can stay quiet. With `write` false it creates and writes nothing, and rejects at the
- * first file not already there.
+ * everything already in place can stay quiet. It replaces no file: see {@link FilesTaken}. With `write` false it creates
+ * and writes nothing, and rejects at the first file not already there.
  */
 export const syncTorrentToDirectory = async (
   client: TorrentClient,
@@ -94,6 +98,7 @@ export const syncTorrentToDirectory = async (
   write = true,
 ): Promise<number> => {
   let written = 0
+  const taken: TorrentFile[] = []
   for (const file of chosenFiles(torrent)) {
     /*
      * PADS ARE SKIPPED, and not only because they are zeroes nobody asked for.
@@ -105,8 +110,12 @@ export const syncTorrentToDirectory = async (
      */
     const index = file.index
     const handle = await fileInFolder(root, file.name, write)
-    if (await alreadyThere(client, torrent, index, handle, file.size)) continue
+    const there = await handle.getFile()
+    if (await alreadyThere(client, torrent, index, there, file.size)) continue
     if (!write) throw new Error(`sync: ${file.name} is not in the folder`)
+    // the person's own, or another torrent's, for which it may be the only copy. An empty one was made here, by this copy
+    // or by one that failed, and a file is never left half written: it takes its place whole, at the close
+    if (there.size) { taken.push(file); continue }
     const writable = await handle.createWritable()
     try {
       for (let offset = 0; offset < file.size; offset += CHUNK) {
@@ -121,5 +130,7 @@ export const syncTorrentToDirectory = async (
       throw error
     }
   }
+  const [first, ...others] = taken
+  if (first) throw new FilesTaken([first, ...others])
   return written
 }

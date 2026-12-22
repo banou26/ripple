@@ -27,6 +27,7 @@
   "Already downloaded": "ダウンロード済みです",
   "Already in your list": "すでにリストにあります",
   "Announcing…": "アナウンス中…",
+  "Another {file} is already in {folder}": "{folder} には別の {file} がすでにあります",
   "Applies to every torrent": "すべての Torrent に適用されます",
   "Archive icon": "アーカイブアイコン",
   "Ask for more room": "容量の追加を要求",

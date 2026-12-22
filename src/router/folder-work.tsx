@@ -5,7 +5,7 @@ import type { SaveLocation } from '../torrent/library'
 import type { Torrent } from '../torrent/types'
 
 import { get, keys, set } from 'idb-keyval'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useIntl } from 'react-intl'
 import { useLocation } from 'react-router-dom'
 
@@ -14,7 +14,7 @@ import { isNativeSavePath } from '../torrent/hybrid-storage'
 import { copiedKey } from '../torrent/library'
 import { moveTorrentFiles } from '../torrent/move-files'
 import { currentLocation, intendedLocation, mirrorsToFolder, moveReadiness, readGlobalDefault } from '../torrent/save-location'
-import { copyKey, holdsChosen, syncTorrentToDirectory } from '../torrent/sync'
+import { copyKey, FilesTaken, holdsChosen, syncTorrentToDirectory } from '../torrent/sync'
 import { chosenFiles, finished, leavesFilesOut } from '../torrent/types'
 import { keepFolders, useFolder } from '../torrent/use-folder'
 import { useTorrents } from '../torrent/use-torrents'
@@ -22,6 +22,8 @@ import { useTorrents } from '../torrent/use-torrents'
 // A torrent found whole in the folder is parked on DONE, and one not there, or whose copy or move failed, waits SYNC_RETRY
 const DONE = Number.POSITIVE_INFINITY
 const SYNC_RETRY = 30_000
+// One that found another file under a name waits for the person to move that away, and each look compares every file
+const TAKEN_RETRY = 5 * 60_000
 // A tab not running the engine only checks the copy, which stops at the first file not there, so it looks again sooner
 const CHECK_RETRY = 3_000
 
@@ -48,9 +50,13 @@ const copyOnce = async (client: TorrentClient, t: Torrent, infoHash: string, fol
   const files = chosenFiles(t).map((file) => file.index)
   const wantedFiles = files.filter((index) => !before.has(index))
   if (!wantedFiles.length && before.size === files.length) return 0
-  const written = wantedFiles.length ? await syncTorrentToDirectory(client, { ...t, wantedFiles }, folder) : 0
-  // the copy landed, whether or not there is room here to remember it
-  await set(copiedKey(infoHash), { folder, files } satisfies Copied).catch(() => {})
+  // these landed, whether or not there is room here to remember it
+  const remember = (landed: number[]) => set(copiedKey(infoHash), { folder, files: landed } satisfies Copied).catch(() => {})
+  const written = wantedFiles.length ? await syncTorrentToDirectory(client, { ...t, wantedFiles }, folder).catch(async (error: unknown) => {
+    if (error instanceof FilesTaken) await remember(files.filter((index) => !error.files.some((file) => file.index === index)))
+    throw error
+  }) : 0
+  await remember(files)
   return written
 }
 
@@ -131,8 +137,24 @@ const Work = () => {
    * and a second move would read files the engine already dropped.
    */
   const movingRef = useRef(new Map<string, SaveLocation>())
-  // When a failed move may be tried again, by info hash: like a failed copy, it waits SYNC_RETRY rather than the next tick
+  // When a failed move may be tried again, by info hash: like a failed copy, it waits rather than run on the next tick
   const moveAtRef = useRef(new Map<string, number>())
+
+  // The file each torrent was last said to find another one of in the folder, by info hash, so it is said once
+  const takenRef = useRef(new Map<string, string>())
+  /** Says why a copy or a move into the folder failed, `text` unless it has another file of the name, and gives when to try again. */
+  const failed = useCallback((infoHash: string, error: unknown, text: string): number => {
+    if (!(error instanceof FilesTaken)) { tell(text); return Date.now() + SYNC_RETRY }
+    const { name } = error.files[0]
+    if (takenRef.current.get(infoHash) !== name) {
+      takenRef.current.set(infoHash, name)
+      tell(intl.formatMessage(
+        { id: 'Another {file} is already in {folder}', defaultMessage: 'Another {file} is already in {folder}' },
+        { file: name.split('/').at(-1), folder: folder?.name ?? '' },
+      ))
+    }
+    return Date.now() + TAKEN_RETRY
+  }, [intl, folder])
 
   const runMove = async (t: Torrent, to: SaveLocation) => {
     const infoHash = t.infoHash
@@ -142,13 +164,12 @@ const Work = () => {
     try {
       await moveTorrentFiles({ client, torrent: t, folders, to })
       tell(movedNews(intl, t.name, to, folder?.name ?? ''))
-    } catch {
+    } catch (error) {
       movingRef.current.delete(infoHash)
-      moveAtRef.current.set(infoHash, Date.now() + SYNC_RETRY)
       // browser storage had no room for it, and each new try would write it all there again: it stays in the folder
       if (to === 'browser') client.setLocation(infoHash, 'folder')
       // nothing was deleted: the copy runs first and the engine is only told once it lands
-      tell(intl.formatMessage({ id: 'Moving {name} failed', defaultMessage: 'Moving {name} failed' }, { name: t.name }))
+      moveAtRef.current.set(infoHash, failed(infoHash, error, intl.formatMessage({ id: 'Moving {name} failed', defaultMessage: 'Moving {name} failed' }, { name: t.name })))
     }
   }
 
@@ -191,6 +212,7 @@ const Work = () => {
     folderGenerationRef.current++
     syncAtRef.current.clear()
     moveAtRef.current.clear()
+    takenRef.current.clear()
     // a different folder, or a revoked grant, means nothing is known to be mirrored any more
     setSaved(() => new Set())
   }, [folder, permitted])
@@ -246,14 +268,13 @@ const Work = () => {
           if (done.there) setSaved((prev) => (prev.has(key) ? prev : new Set(prev).add(key)))
           if (done.written) tell(intl.formatMessage({ id: '{name} saved to {folder}', defaultMessage: '{name} saved to {folder}' }, { name: t.name, folder: folder.name }))
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (generation !== folderGenerationRef.current) return
-          syncAtRef.current.set(key, Date.now() + SYNC_RETRY)
-          tell(intl.formatMessage({ id: 'Saving {name} to {folder} failed, retrying', defaultMessage: 'Saving {name} to {folder} failed, retrying' }, { name: t.name, folder: folder.name }))
+          syncAtRef.current.set(key, failed(infoHash, error, intl.formatMessage({ id: 'Saving {name} to {folder} failed, retrying', defaultMessage: 'Saving {name} to {folder} failed, retrying' }, { name: t.name, folder: folder.name })))
         })
         .finally(() => syncingRef.current.delete(t.id))
     }
-  }, [torrents, folder, permitted, client, intl])
+  }, [torrents, folder, permitted, client, intl, failed])
 
   return null
 }
