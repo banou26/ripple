@@ -22,6 +22,10 @@ const MAGNET_A = `magnet:?xt=urn:btih:${HASH_A}&dn=Show`
 const HASH_B = 'fedcba9876543210fedcba9876543210fedcba98'
 const MAGNET_B = `magnet:?xt=urn:btih:${HASH_B}&dn=SavedMovie`
 
+/** What FKN tells Ripple of an app that connects to it. */
+const connectionInfo = (protocol = RIPPLE_PROTOCOL) =>
+  ({ from: 'https://consumer.example', brokered: true, package: null, protocol, uri: 'npm:@banou/ripple', name: '@banou/ripple', version: '0.0.130' })
+
 const bencode = (value: unknown): Uint8Array => {
   const enc = new TextEncoder()
   const parts: Uint8Array[] = []
@@ -779,10 +783,8 @@ describe('Ripple client SDK + host hub', () => {
     let closeServerConnection!: () => void
     const stopHost = createClientHost({
       getClient: () => engine.client,
-      onConnect: (createPayload, handler) => {
-        const info = { from: 'https://consumer.example', brokered: true, protocol: RIPPLE_PROTOCOL, uri: 'npm:@banou/ripple', name: '@banou/ripple', version: '0.0.130' }
-        const payload = createPayload(info)
-        const connClosed = new Promise<void>((resolve) => {
+      onConnect: (createPayload) => {
+        const closed = new Promise<void>((resolve) => {
           closeServerConnection = resolve
           cleanups.push(() => {
             resolve()
@@ -791,15 +793,13 @@ describe('Ripple client SDK + host hub', () => {
             channel.port2.close()
           })
         })
-        void expose(payload as RippleHub, {
+        void expose(createPayload(connectionInfo(), { closed }) as RippleHub, {
           key: 'ripple-test-osra',
           transport: {
             receive: channel.port2,
             emit: (msg, transfer) => channel.port2.postMessage(msg, transfer ?? []),
           },
           unregisterSignal: controller.signal,
-        }).then((remote) => {
-          handler?.({ ...info, remote: remote as never, closed: connClosed, port: channel.port2 })
         })
         return { unsubscribe: () => {} }
       },
@@ -810,7 +810,7 @@ describe('Ripple client SDK + host hub', () => {
     expect(() => createClientHost({
       getClient: () => engine.client,
       onConnect: (createPayload) => {
-        createPayload({ from: 'https://consumer.example', brokered: true, protocol: 'wrong@1', uri: 'npm:@banou/ripple', name: '@banou/ripple', version: '0.0.130' })
+        createPayload(connectionInfo('wrong@1'), { closed: new Promise(() => {}) })
         return { unsubscribe: () => {} }
       },
     })).toThrow('unsupported protocol wrong@1')
@@ -877,7 +877,7 @@ describe('Ripple client SDK + host hub', () => {
     expect(throwingSub).toHaveBeenCalledTimes(1)
   })
 
-  it('aborts pending add immediately, aborts connection signal on dispose/outdated, rejects duplicate readId, and pairs symbol-less hosts FIFO', async () => {
+  it('aborts pending add immediately, aborts connection signal on dispose/outdated, rejects duplicate readId, and ends each connection of an app on its own', async () => {
     const engine = createMockTorrentClient()
     const hub = createConnectionHub(() => engine.client)
     cleanups.push(() => hub.dispose())
@@ -946,37 +946,31 @@ describe('Ripple client SDK + host hub', () => {
     engine.flushPendingReads()
     expect(await firstRead).toMatchObject({ ok: true, value: payload })
 
-    // Two concurrent symbol-less createClientHost connections from the same (from, protocol) pair FIFO and dispose
-    const closeResolvers: (() => void)[] = []
-    const hostPayloads: Record<string, unknown>[] = []
-    const stopFifo = createClientHost({
+    // two connections of one app, the later one closed first: each ends with its own
+    const closers: (() => void)[] = []
+    const payloads: RippleHub[] = []
+    const stopBoth = createClientHost({
       getClient: () => engine.client,
-      onConnect: (createPayload, handler) => {
-        const makeInfo = () => ({ from: 'https://same.example', brokered: true, protocol: RIPPLE_PROTOCOL, uri: 'npm:@banou/ripple', name: '@banou/ripple', version: '0.0.130' })
+      onConnect: (createPayload) => {
         for (let i = 0; i < 2; i++) {
-          const stripped = { ...createPayload(makeInfo()) as Record<string, unknown> }
-          hostPayloads.push(stripped)
-        }
-        for (let i = 0; i < 2; i++) {
-          const connClosed = new Promise<void>((resolve) => { closeResolvers.push(resolve) })
-          handler?.({ ...makeInfo(), remote: undefined as never, closed: connClosed, port: {} as MessagePort })
+          const closed = new Promise<void>((resolve) => { closers.push(resolve) })
+          payloads.push(createPayload(connectionInfo(), { closed }) as RippleHub)
         }
         return { unsubscribe: () => {} }
       },
     })
-    cleanups.push(() => stopFifo.unsubscribe())
-    const h0 = hostPayloads[0] as RippleHub
-    const h1 = hostPayloads[1] as RippleHub
-    expect(await h0.add({ magnet: MAGNET_A })).toMatchObject({ ok: true })
-    expect(await h1.add({ magnet: MAGNET_A })).toMatchObject({ ok: true })
-    closeResolvers[0]?.()
+    cleanups.push(() => stopBoth.unsubscribe())
+    const [first, second] = payloads as [RippleHub, RippleHub]
+    expect(await first.add({ magnet: MAGNET_A })).toMatchObject({ ok: true })
+    expect(await second.add({ magnet: MAGNET_A })).toMatchObject({ ok: true })
+    closers[1]!()
     await vi.waitFor(async () => {
-      expect(await h0.status('missing')).toMatchObject({ ok: false, code: 'disposed' })
+      expect(await second.status('missing')).toMatchObject({ ok: false, code: 'disposed' })
     })
-    expect(await h1.status('missing')).toMatchObject({ ok: false, code: 'not-found' })
-    closeResolvers[1]?.()
+    expect(await first.status('missing')).toMatchObject({ ok: false, code: 'not-found' })
+    closers[0]!()
     await vi.waitFor(async () => {
-      expect(await h1.status('missing')).toMatchObject({ ok: false, code: 'disposed' })
+      expect(await first.status('missing')).toMatchObject({ ok: false, code: 'disposed' })
     })
   })
 })

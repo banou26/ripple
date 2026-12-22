@@ -1,4 +1,3 @@
-import type { IncomingConnection, IncomingConnectionInfo } from '@fkn/lib/packages'
 import { onConnect } from '@fkn/lib/packages'
 
 import type { RippleErrorCode } from '../sdk/errors'
@@ -22,10 +21,6 @@ import { snapshotState } from '../torrent/use-torrents'
 
 /** How long an add waits for the worker's answer before failing. */
 const ADD_ANSWER_MS = 60_000
-/** Pairing window used if the package host copies info without symbol properties. */
-const PAIR_WAIT_MS = 60_000
-
-const HOST_HUB = Symbol('ripple-client-hub')
 
 /** Host-side RPC handler bound to one `ripple-client@1` connection. */
 export type ConnectionHub = RippleHub & {
@@ -675,9 +670,6 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
   }
 }
 
-type StampedInfo = IncomingConnectionInfo & { [HOST_HUB]?: ConnectionHub }
-type StampedConnection = IncomingConnection & { [HOST_HUB]?: ConnectionHub }
-
 /**
  * Registers Ripple's `onConnect` package host for `ripple-client@1`, refusing any unknown protocol
  * and releasing each caller's resources when its connection closes.
@@ -688,27 +680,14 @@ export const createClientHost = (deps?: {
 }) => {
   const getClient = deps?.getClient ?? getTorrentClient
   const listen = deps?.onConnect ?? onConnect
-  const unpaired = new Map<string, { hub: ConnectionHub, at: number }[]>()
-  const pairKey = (info: { from: string, protocol: string | null }) => `${info.from}\0${info.protocol ?? ''}`
-  const waitingFor = (key: string) => {
-    const now = Date.now()
-    const fresh = (unpaired.get(key) ?? []).filter((one) => now - one.at < PAIR_WAIT_MS)
-    if (fresh.length) unpaired.set(key, fresh)
-    else unpaired.delete(key)
-    return fresh
-  }
-
   // Intentionally do not require info.brokered: any framing origin already matches /watch and stays origin-partitioned.
-  return listen((info) => {
+  return listen((info, { closed }) => {
     if (info.protocol !== CLIENT_PROTOCOL_TAG) {
       throw new Error(`unsupported protocol ${String(info.protocol)}`)
     }
     const hub = createConnectionHub(getClient)
-    ;(info as StampedInfo)[HOST_HUB] = hub
-    const key = pairKey(info)
-    unpaired.set(key, [...waitingFor(key), { hub, at: Date.now() }])
-
-    // Expose only the RPC methods over osra; keep `dispose` bound to `connection.closed`.
+    void closed.then(() => hub.dispose())
+    // the RPC methods alone: `dispose` is not the caller's
     return {
       hello: hub.hello,
       add: hub.add,
@@ -719,16 +698,6 @@ export const createClientHost = (deps?: {
       read: hub.read,
       cancelRead: hub.cancelRead,
       release: hub.release,
-    }
-  }, (connection) => {
-    const key = pairKey(connection)
-    const waiting = waitingFor(key)
-    const hub = (connection as StampedConnection)[HOST_HUB] ?? waiting[0]?.hub
-    if (hub) {
-      const rest = waiting.filter((one) => one.hub !== hub)
-      if (rest.length) unpaired.set(key, rest)
-      else unpaired.delete(key)
-      void connection.closed.then(() => hub.dispose())
     }
   })
 }

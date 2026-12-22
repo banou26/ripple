@@ -345,7 +345,7 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: 
           firewall, and hiding it exactly when the feature starts working is the wrong trade */}
       {/* in the value's line box, so the cell keeps the height of its neighbours and its label stays level with theirs */}
       {needsAccount
-        ? <strong><button type="button" {...hint(title)} onClick={() => void connect()}>{intl.formatMessage({ id: 'Sign in to FKN', defaultMessage: 'Sign in to FKN' })}</button></strong>
+        ? <strong><button type="button" {...hint(title)} onClick={() => { connect().catch(() => {}) }}>{intl.formatMessage({ id: 'Sign in to FKN', defaultMessage: 'Sign in to FKN' })}</button></strong>
         : <strong className={inbound > 0 && portOpen ? 'ok' : undefined}>{label}</strong>}
     </div>
   )
