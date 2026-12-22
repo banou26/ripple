@@ -3654,6 +3654,11 @@ const Home = () => {
   // the add field, when what it holds adds nothing, narrows the list instead
   const adds = readMagnets(input).length > 0
   const search = adds ? '' : input.trim()
+  /** The whole list again, whatever narrowed it. A magnet waiting in the field narrows nothing, and stays there. */
+  const showAll = () => {
+    chooseFilter('all')
+    if (search) setInput('')
+  }
   const { entries, groupOf: groupOfEntry, interaction } = useOrderedEntries(
     torrents, groups ?? [], listFilter, search, listSort.key, listSort.dir, listOrder,
   )
@@ -3736,7 +3741,7 @@ const Home = () => {
     })()
   }, [expandGroup, intl, showToast])
   /** Asks for a name and icon and creates a group holding `hashes`, expanding it immediately. */
-  const newGroup = useCallback((hashes: () => string[], afterCreate?: (id: string) => Promise<void> | void) => setNaming({
+  const newGroup = (hashes: () => string[], afterCreate?: (id: string) => Promise<void> | void) => setNaming({
     title: intl.formatMessage({ id: 'New group', defaultMessage: 'New group' }),
     save: ({ name, icon, imageFile }) => {
       const held = hashes()
@@ -3747,10 +3752,14 @@ const Home = () => {
         else if (icon.kind === 'preset') await setGroupIcon(id, icon)
         await afterCreate?.(id)
         expandGroup(id)
-        if (held.length) showToast(intl.formatMessage({ id: 'Added to {name}', defaultMessage: 'Added to {name}' }, { name: isolated(name) }))
+        // a narrowed list leaves an empty group out, and the whole one has it under Done, which may be folded
+        if (!held.length) showAll()
+        showToast(held.length
+          ? intl.formatMessage({ id: 'Added to {name}', defaultMessage: 'Added to {name}' }, { name: isolated(name) })
+          : intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: isolated(name) }))
       })()
     },
-  }), [expandGroup, intl, showToast])
+  })
   const openEditGroup = useCallback((g: TorrentGroup) => setNaming({
     title: g.name,
     groupId: g.id,
@@ -3787,7 +3796,7 @@ const Home = () => {
     setReceived(null)
     void addLinkedGroup(linked, groups ?? [], client.importList).then((id) => {
       // its rows are not on this device, which a remembered state such as Downloading would hide
-      if (id) { chooseFilter('all'); expandGroup(id) }
+      if (id) { showAll(); expandGroup(id) }
       showToast(intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: isolated(linked.name) }))
     }, () => showToast(intl.formatMessage({ id: 'Could not add the group', defaultMessage: 'Could not add the group' })))
   }
@@ -4448,7 +4457,7 @@ const Home = () => {
               (reachable || !torrents.some((t) => t.state === 'starting')) && <div className="empty">
                 {intl.formatMessage({ id: 'Nothing matches this filter.', defaultMessage: 'Nothing matches this filter.' })}
                 <div className="hints">
-                  <button type="button" className="link" onClick={() => { chooseFilter('all'); setInput('') }}>
+                  <button type="button" className="link" onClick={showAll}>
                     {intl.formatMessage({ id: 'Show everything', defaultMessage: 'Show everything' })}
                   </button>
                 </div>
@@ -4538,7 +4547,7 @@ const Home = () => {
         {hiddenByFilter > 0 && entries.length > 0 && (
           <div className="hidden-note" role="status">
             {intl.formatMessage({ id: '{count, plural, one {{count} torrent hidden} other {{count} torrents hidden}}', defaultMessage: '{count, plural, one {{count} torrent hidden} other {{count} torrents hidden}}' }, { count: hiddenByFilter })}
-            <button type="button" className="link" onClick={() => chooseFilter('all')}>{intl.formatMessage({ id: 'Show#verb', defaultMessage: 'Show', description: 'verb' })}</button>
+            <button type="button" className="link" onClick={showAll}>{intl.formatMessage({ id: 'Show#verb', defaultMessage: 'Show', description: 'verb' })}</button>
           </div>
         )}
       </main>
