@@ -347,6 +347,22 @@ const patchEntries = async (patches: ReadonlyMap<string, Partial<Persisted>>, qu
 }
 const patchList = (ih: string, patch: Partial<Persisted>, quiet = false) => patchEntries(new Map([[ih, patch]]), quiet)
 
+/**
+ * Store the list in the order of the engine's queue: no saved state holds a torrent's place in it, and the restart adds
+ * the list from first to last, each at the queue's end.
+ */
+const keepQueueOrder = async (live: Session) => {
+  // a move shows only in the statuses asked for after it
+  for (const h of handles) live.postStatus(h)
+  live.tick()
+  live.popAlerts()
+  const places = new Map([...infoHashByHandle].map(([h, ih]) => [ih, live.status(h)?.queuePosition ?? -1]))
+  const last = handles.length
+  // a finished torrent's place is -1, and it goes last with those not on this device
+  const placeOf = (e: Persisted) => { const at = places.get(e.infoHash) ?? -1; return at < 0 ? last : at }
+  await update<Persisted[]>(LIST_KEY, (prev) => (prev ?? []).sort((a, b) => placeOf(a) - placeOf(b)))
+}
+
 const touchUsed = (h: number) => {
   const ih = infoHashByHandle.get(h)
   if (ih) void patchList(ih, { lastUsedAt: Date.now() }, true).catch(() => {})
@@ -3117,6 +3133,7 @@ const handleMessage = async (session: Session, m: any) => {
               ...saveTo,
             },
           })
+          if (m.top === true) await keepQueueOrder(session)
         } else if (m.ephemeral && ephemeralHandles.has(h)) {
           touchUsed(h)
         }
@@ -3194,6 +3211,7 @@ const handleMessage = async (session: Session, m: any) => {
         // one not started has no files here, so it is where this add puts it
         known && (known.started === false || fetchesToBrowser(known)) ? { savePath, saveTo: keptSaveTo(known), ...saveTo } : undefined,
       )
+      if (m.top === true) await keepQueueOrder(session)
       /*
        * Released HERE and not by the page, because the gap is between the two.
        *
@@ -3698,6 +3716,7 @@ const handleMessage = async (session: Session, m: any) => {
       post({ type: 'answer', id: m.id, value: refused })
     } else if (m.type === 'queue-move') {
       session.moveInQueue(m.handle, m.where)
+      await keepQueueOrder(session)
     } else if (m.type === 'set-limits') {
       // Stored as well as applied, for the same reason the piece plan is: the engine's copy does not
       // outlive the session, and a handle names a different torrent after a handover, so a ceiling
