@@ -388,3 +388,9 @@ export const thumbnailKey = (infoHash: string) => 'ripple:thumb:' + infoHash
 
 /** Where auto-save keeps what it copied of a torrent. The page writes it; the worker drops it with a row it removes. */
 export const copiedKey = (infoHash: string) => 'ripple:copied:' + infoHash
+
+/**
+ * Where a torrent's files are that are not at their path in a folder: `Places` in moved-files.ts. The worker writes it
+ * after a search and the page after a pick, and the worker drops it with the row or the copy it was for.
+ */
+export const placesKey = (infoHash: string) => 'ripple:places:' + infoHash

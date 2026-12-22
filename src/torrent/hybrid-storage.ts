@@ -1,13 +1,14 @@
-import { STORAGE_NEED_FULL_CHECK, STORAGE_NO_ERROR } from 'libtorrent-wasm/opfs'
+import { STORAGE_NEED_FULL_CHECK } from 'libtorrent-wasm/opfs'
 
+import type { Places } from './moved-files'
 import type { MeasurableStorage } from './opfs-storage'
 import type { SourceRef } from './walk-source'
-import { fileInFolder } from './folder-file'
 import { isCacheSavePath } from './library'
+import { isGone, locate } from './moved-files'
 import { fileFrom } from './walk-source'
 
 /**
- * Reading a torrent's files back out of the folder the user granted, so it can be shared from there.
+ * Reading a torrent's files back out of the folders the user granted, so it can be shared from there.
  *
  * Ripple downloads into OPFS and the auto-save mirror writes the same bytes into the user's own
  * folder, which leaves one disk holding two copies. Dropping the OPFS one is easy; the reason it
@@ -45,8 +46,7 @@ import { fileFrom } from './walk-source'
  * Same reads, same read-only rule, and one difference that decides how they are resolved: those
  * handles are kept per torrent and looked up by `fileIndex` rather than by walking a reported path.
  * `SourceLookup` below says why at length; the short version is that the granted handle IS that
- * torrent's root directory, so a path-based resolver looks for `Pack/Pack/a.mkv` and finds nothing
- * while reporting no error.
+ * torrent's root directory, so a path-based resolver looks for `Pack/Pack/a.mkv` and finds nothing.
  *
  * PER-FILE routing was considered and rejected, since read and write both take a `fileIndex` and the
  * table could perfectly well be keyed on one, which would let a finished file leave OPFS while the
@@ -85,9 +85,6 @@ export const isSourceSavePath = (savePath: string | undefined): boolean =>
 export const isGrantedSavePath = (savePath: string | undefined): boolean =>
   isNativeSavePath(savePath) || isSourceSavePath(savePath)
 
-/** Where the user's folder is right now, or null. A function because the grant comes and goes. */
-export type FolderSource = () => FileSystemDirectoryHandle | null
-
 /**
  * The files a created torrent was made from, one handle per file, INDEXED BY fileIndex.
  *
@@ -101,84 +98,41 @@ export type FolderSource = () => FileSystemDirectoryHandle | null
  *    its root as a CHILD of the granted folder. So the same path string means different things in
  *    the two cases, and a resolver shared between them looks for `Pack/Pack/a.mkv`.
  *
- * That second mistake fails by reporting success, which is what makes it worth this much comment:
- * the file is simply not found, `check()` sees no file holding bytes, answers "nothing to verify",
- * and the torrent is added with an EMPTY have-set. It has no error, its row looks healthy, and it
- * serves nothing to anybody, forever.
- *
  * A `fileIndex` cannot drift like that. It is the position in the info dict's `files` list, which is
  * the order the metainfo was written in and the order the walk produced.
  */
 export type SourceLookup = (savePath: string) => (SourceRef | null)[] | null
 
-type NativeStorage = { savePath: string, files: Array<{ path: string, size: number }> }
+type StoredFiles = { savePath: string, files: Array<{ path: string, size: number }> }
+/** `at` is where each file was found, by its index. */
+type NativeStorage = StoredFiles & { at: Map<number, FileSystemFileHandle> }
 /**
  * `null` for the WHOLE array means no handles are registered for this torrent. `null` for one ENTRY
  * means that index is a PAD FILE: zeroes a hybrid or v2 torrent inserts to push the next file onto a
  * piece boundary, which has no file behind it and never had.
  */
-type SourceStorage = NativeStorage & { handles: (SourceRef | null)[] | null }
-
-// never made when it is not there. That means the user moved or deleted their own files, and the answer to that is an
-// error the engine can report, not an empty file we made
-const fileAt = async (root: FileSystemDirectoryHandle, path: string): Promise<File> => (await fileInFolder(root, path)).getFile()
-
-// only a file that is not there reads as null: any other refusal says nothing about the file
-const foundAt = (root: FileSystemDirectoryHandle, path: string): Promise<File | null> =>
-  fileAt(root, path).catch((error: unknown) => {
-    if ((error as Error | undefined)?.name === 'NotFoundError') return null
-    throw error
-  })
-
-// a folder that is itself gone answers NotFoundError for each file in it too (Chromium 156), and only listing the
-// folder tells that apart from files deleted from it
-const listable = (root: FileSystemDirectoryHandle) => (root as unknown as { keys: () => AsyncIterator<string> }).keys().next()
+type SourceStorage = StoredFiles & { handles: (SourceRef | null)[] | null }
 
 /**
- * Whether the folder was read and lacks one of a torrent's files: not there, or shorter than its size. Pads and empty
- * files are not looked for. False when the folder refuses a read for any other reason, which says nothing about the
- * files.
+ * `cache` holds the save paths under `/cache`, and `opfs` every other one in browser storage.
+ *
+ * A torrent under `/native` is read at its `places`, else at its paths in `folders`, both asked as they are at that moment
+ * since a grant comes and goes. `absent` hears of a read there that found no file, or one shorter than the torrent says,
+ * and answers whether the torrent does without it.
  */
-export const folderLacks = async (
-  root: FileSystemDirectoryHandle,
-  files: Array<{ path: string, size: number, pad?: boolean }>,
-): Promise<boolean> => {
-  try {
-    for (const { path, size, pad } of files) {
-      if (pad || size <= 0) continue
-      const file = await foundAt(root, path)
-      if (file && file.size >= size) continue
-      await listable(root)
-      return true
-    }
-    return false
-  } catch {
-    return false
-  }
-}
-
-/** `cache` holds the save paths under `/cache`, and `opfs` every other one in browser storage. */
 export const createHybridStorage = (
   opfs: MeasurableStorage,
-  folder: FolderSource,
+  folders: () => readonly FileSystemDirectoryHandle[],
   sources: SourceLookup = () => null,
   cache: MeasurableStorage = opfs,
+  places: (savePath: string) => Places | undefined = () => undefined,
+  absent: (savePath: string, fileIndex: number, offset: number, len: number) => boolean = () => false,
 ): MeasurableStorage => {
   const native = new Map<number, NativeStorage>()
   const source = new Map<number, SourceStorage>()
   const cached = new Set<number>()
   const browser = (id: number) => (cached.has(id) ? cache : opfs)
   const browserAt = (savePath: string) => (isCacheSavePath(savePath) ? cache : opfs)
-
-  const rootOr = (what: string): FileSystemDirectoryHandle => {
-    const root = folder()
-    // A grant is per session and comes back unpermitted after a reload until the user acts, so this
-    // is an ordinary state rather than a broken one. It still has to be an error: the engine
-    // stopping the torrent is right, and answering the read with anything else would mean serving
-    // bytes we do not have.
-    if (!root) throw new Error(`hybrid storage: no folder granted, cannot ${what}`)
-    return root
-  }
 
   /**
    * The one place a source read resolves a file, so the index rule above has a single home.
@@ -226,7 +180,7 @@ export const createHybridStorage = (
       }
       if (isCacheSavePath(savePath)) cached.add(id); else cached.delete(id)
       if (!isNativeSavePath(savePath)) return browser(id).onNewStorage(id, savePath, files)
-      native.set(id, { savePath, files })
+      native.set(id, { savePath, files, at: new Map() })
     },
 
     onRemoveStorage: (id) => {
@@ -262,17 +216,19 @@ export const createHybridStorage = (
       const meta = entry.files[fileIndex]
       if (!meta) throw new Error(`hybrid storage: no file ${fileIndex} in ${entry.savePath}`)
       return (async () => {
-        const file = await fileAt(rootOr('read'), meta.path)
-        const chunk = await file.slice(offset, offset + len).arrayBuffer()
-        // Deliberately NOT zero-filling a short read, which is what the OPFS backend does. There, a
-        // hole is a piece not downloaded yet and zeros are the honest answer. Here it means the
-        // user's file is shorter than the torrent says, and zeros would be handed to a peer as real
-        // data, fail their hash check, and get us dropped for serving garbage. An error stops the
-        // torrent instead, which is the outcome worth having.
-        if (chunk.byteLength < len) {
-          throw new Error(`hybrid storage: ${meta.path} ended early, wanted ${len} at ${offset}, got ${chunk.byteLength}`)
-        }
-        return new Uint8Array(chunk)
+        // Looked for once per add and read by its handle from then on: during playback a read costs one `getFile()`,
+        // and a file that turns up elsewhere is another one until the engine has checked it, which takes a new add.
+        const at = entry.at.get(fileIndex) ?? await locate(folders(), meta, places(entry.savePath)?.[fileIndex])
+        if (at) entry.at.set(fileIndex, at)
+        const chunk = await at?.getFile().then((file) => file.slice(offset, offset + len).arrayBuffer())
+          .catch((error: unknown) => { if (isGone(error)) return null; throw error })
+        if (chunk && chunk.byteLength >= len) return new Uint8Array(chunk)
+        // Deliberately NOT zero-filling, which is what the OPFS backend does. There, a hole is a piece not
+        // downloaded yet and zeros are the honest answer. Here it means the user's file is gone or shorter than
+        // the torrent says, and zeros would be handed to a peer as real data, fail their hash check, and get us
+        // dropped for serving garbage. Only a file the torrent does without reads as zeros, for a check to go on.
+        if (native.get(id) === entry && absent(entry.savePath, fileIndex, offset, len)) return new Uint8Array(len)
+        throw new Error(`hybrid storage: ${meta.path} is gone or ended early, wanted ${len} at ${offset}`)
       })()
     },
 
@@ -293,47 +249,15 @@ export const createHybridStorage = (
     },
 
     /**
-     * `need_full_check` when there is data here, `no_error` when there is none, which reads backwards
-     * until you know what libtorrent does with the answer.
+     * NEED_FULL_CHECK for the user's own files, whatever is there.
      *
-     * `no_error` means "there is nothing to verify", NOT "everything is fine". It is the answer for
-     * an empty storage, and a torrent that gets it starts with an EMPTY have-set. That is exactly
-     * wrong here: a torrent is pointed at this backend precisely because the files are already
-     * present, it arrives with no resume data (the relocate deletes it, since the old have-set
-     * described files somewhere else), and the only way it learns it holds anything is by hashing
-     * them. So the answer that makes it seed is `need_full_check`, and the check that follows is
-     * reads alone, no network.
-     *
-     * Same rule the OPFS backend uses, deliberately: any file holding bytes means check it.
+     * The other answer, NO_ERROR, means "there is nothing to verify" and NOT "everything is fine": it yields an
+     * EMPTY have-set, so a torrent that got it would be added, look perfectly healthy, and serve nothing. Asked
+     * for the check instead, the first read runs, and one that finds no file stops the torrent visibly or has the
+     * file looked for. A torrent is pointed here because its files are already present, so the check is reads
+     * alone, no network.
      */
-    check: async (id) => {
-      const picked = source.get(id)
-      if (picked) {
-        /*
-         * NEED_FULL_CHECK whatever happens, including when the handles are missing.
-         *
-         * The other answer, NO_ERROR, means "there is nothing to verify" and yields an EMPTY
-         * have-set, so a torrent that got it would be added, look perfectly healthy, and serve
-         * nothing. Asking for the check instead means the first read runs, and a read that cannot
-         * be answered throws with a named reason and stops the torrent visibly. A loud stop beats a
-         * quiet nothing, and the files were hashed a moment ago so the check is reads alone.
-         */
-        return STORAGE_NEED_FULL_CHECK
-      }
-      const entry = native.get(id)
-      if (!entry) return browser(id).check!(id)
-      try {
-        const root = rootOr('check')
-        for (const meta of entry.files) {
-          const file = await foundAt(root, meta.path)
-          if (file && file.size > 0) return STORAGE_NEED_FULL_CHECK
-        }
-        await listable(root)
-        return STORAGE_NO_ERROR
-      } catch {
-        return STORAGE_NEED_FULL_CHECK
-      }
-    },
+    check: async (id) => (native.has(id) || source.has(id) ? STORAGE_NEED_FULL_CHECK : browser(id).check!(id)),
 
     deleteFiles: async (id, flags) => {
       // Nothing to say about it and nothing to do: the whole point of a source torrent is that these

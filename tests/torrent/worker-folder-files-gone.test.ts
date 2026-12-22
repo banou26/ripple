@@ -4,16 +4,17 @@ import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
 
+import { personFolder } from '../utils/person-folder'
 import { installWorkerGlobals, sessions } from '../utils/worker-rig'
 
 /**
  * A torrent kept in the person's folder with any of its files deleted outside Ripple, or cut short, goes to "Files
- * missing" once the folder is allowed again, and never before. A folder takes no writes, so one with part of its files
- * gone could never get the rest back there.
+ * missing" once every folder it may be in is allowed again, and never before. A folder takes no writes, so one with part
+ * of its files gone could never get the rest back there.
  *
  * The engine restores a saved state without asking the storage anything (`no_verify_files`): measured on
  * libtorrent-wasm 0.3.28 in node, 2026-11-16, a torrent whose files were gone came back seeding at progress 1 with no
- * check asked. And until the page offers the folder, a file that is not there and a folder not allowed yet read the
+ * check asked. And until the page offers the folders, a file that is not there and a folder not allowed yet read the
  * same, so nothing may be given up at restore.
  *
  * One moved there has no saved state until its files were hashed again. Ripple closed before that, the next visit starts
@@ -32,15 +33,15 @@ const PADDED = 'f'.repeat(40)
 const CUT = '1'.repeat(40)
 const CUT_GONE = '2'.repeat(40)
 const LAYOUTS: Record<string, { path: string, size: number, pad?: boolean }[]> = {
-  [GONE]: [{ path: 'Gone/ep1.mkv', size: 50_000 }, { path: 'Gone/ep2.mkv', size: 50_000 }],
+  [GONE]: [{ path: 'Gone/ep1.mkv', size: 50_100 }, { path: 'Gone/ep2.mkv', size: 50_200 }],
   [KEPT]: [{ path: 'Kept/film.mkv', size: 80_000 }],
-  [REFUSED]: [{ path: 'Refused/film.mkv', size: 80_000 }],
+  [REFUSED]: [{ path: 'Refused/film.mkv', size: 80_100 }],
   [PARTIAL]: [{ path: 'Partial/ep1.mkv', size: 50_000 }, { path: 'Partial/ep2.mkv', size: 50_000 }],
-  [SHORT]: [{ path: 'Short/film.mkv', size: 80_000 }],
+  [SHORT]: [{ path: 'Short/film.mkv', size: 80_200 }],
   // a hybrid's pad is in the engine's list and in no folder
   [PADDED]: [{ path: 'Padded/ep1.mkv', size: 30_000 }, { path: 'Padded/.pad/2768', size: 2_768, pad: true }, { path: 'Padded/ep2.mkv', size: 30_000 }],
-  [CUT]: [{ path: 'Cut/film.mkv', size: 80_000 }],
-  [CUT_GONE]: [{ path: 'CutGone/film.mkv', size: 80_000 }],
+  [CUT]: [{ path: 'Cut/film.mkv', size: 80_300 }],
+  [CUT_GONE]: [{ path: 'CutGone/film.mkv', size: 80_400 }],
 }
 const GIVEN_UP = [GONE, PARTIAL, SHORT, CUT_GONE]
 const KEPT_ALL = [KEPT, REFUSED, PADDED, CUT]
@@ -113,23 +114,11 @@ vi.mock('idb-keyval', () => {
   }
 })
 
-/** The person's folder: each file's size by its path, and the directories it refuses to open. */
-const folder = (files: Record<string, number>, refused: string[] = []) => {
-  const at = (prefix: string): FileSystemDirectoryHandle => ({
-    keys: () => ({ next: async () => ({ done: true, value: undefined }) }),
-    getDirectoryHandle: async (name: string) => {
-      const under = prefix + name + '/'
-      if (refused.includes(under)) throw new DOMException(under, 'NotAllowedError')
-      if (!Object.keys(files).some((path) => path.startsWith(under))) throw new DOMException(under, 'NotFoundError')
-      return at(under)
-    },
-    getFileHandle: async (name: string) => {
-      const size = files[prefix + name]
-      if (size === undefined) throw new DOMException(prefix + name, 'NotFoundError')
-      return { getFile: async () => ({ size }) }
-    },
-  } as unknown as FileSystemDirectoryHandle)
-  return at('')
+/** What `set-folders` offers: a folder with files of these sizes. */
+const folderOf = (sizes: Record<string, number> = {}) => {
+  const folder = personFolder(Object.fromEntries(Object.entries(sizes).map(([path, size]) => [path, new Uint8Array(size)])))
+  folder.refuses = (path) => (path.startsWith('Refused') ? 'NotAllowedError' : undefined)
+  return folder.handle
 }
 
 const entryOf = (infoHash: string) => (store.get('ripple:torrents') as Persisted[]).find((e) => e.infoHash === infoHash)
@@ -157,13 +146,23 @@ it('says what stopped a check that could not read the folder', async () => {
   expect(resumed).toEqual([])
 }, 20_000)
 
-it('gives up one with any file gone or short once the folder is allowed, and keeps one whole or unreadable', async () => {
+it('gives up none in a folder while another is not allowed yet, nor on the word of an older page', async () => {
+  rig.send({ type: 'set-folders', folders: [folderOf()], waiting: true })
+  await pumps(2)
+  rig.send({ type: 'set-folder', folder: folderOf() })
+  await pumps(2)
+  expect(removed()).toEqual([])
+}, 20_000)
+
+it('gives up one with any file gone or short once the folders are allowed, and keeps one whole or unreadable', async () => {
+  resumed.length = 0
   rig.send({
-    type: 'set-folder',
-    folder: folder({
+    type: 'set-folders',
+    folders: [folderOf(), folderOf({
       'Kept/film.mkv': 80_000, 'Partial/ep1.mkv': 50_000, 'Short/film.mkv': 40_000, 'Padded/ep1.mkv': 30_000, 'Padded/ep2.mkv': 30_000,
-      'Cut/film.mkv': 80_000,
-    }, ['Refused/']),
+      'Cut/film.mkv': 80_300,
+    })],
+    waiting: false,
   })
   // well before its next retry, which comes 5 s after the row said why
   await vi.waitFor(() => expect(resumed).toContain(handleOf.get(CUT)), { timeout: 2_000 })
@@ -171,7 +170,7 @@ it('gives up one with any file gone or short once the folder is allowed, and kee
   // Files missing, with nothing claimed of a disk that lacks it, and a Download that fetches into browser storage
   for (const infoHash of GIVEN_UP) {
     expect(store.has('ripple:resume:' + infoHash), infoHash).toBe(false)
-    expect(entryOf(infoHash), infoHash).toMatchObject({ savePath: '/dl/' + infoHash, saveTo: 'folder' })
+    expect(entryOf(infoHash), infoHash).toMatchObject({ savePath: '/native/' + infoHash, saveTo: 'folder' })
   }
   expect(removed()).toEqual(handlesOf(GIVEN_UP))
   await pumps(2)
@@ -183,8 +182,8 @@ it('gives up one with any file gone or short once the folder is allowed, and kee
 }, 20_000)
 
 it('asks once per restore, so a folder offered later that holds none of them gives up nothing', async () => {
-  rig.send({ type: 'set-folder', folder: null })
-  rig.send({ type: 'set-folder', folder: folder({}) })
+  rig.send({ type: 'set-folders', folders: [], waiting: true })
+  rig.send({ type: 'set-folders', folders: [folderOf()], waiting: false })
   await pumps(3)
   expect(removed()).toEqual(handlesOf(GIVEN_UP))
   for (const infoHash of KEPT_ALL) expect(entryOf(infoHash)?.started, infoHash).toBe(true)
@@ -193,7 +192,7 @@ it('asks once per restore, so a folder offered later that holds none of them giv
 
 it('looks again when the person has one checked again', async () => {
   rig.send({ type: 'recheck', handle: handleOf.get(KEPT) })
-  await vi.waitFor(() => expect(entryOf(KEPT)).toMatchObject({ started: false, savePath: '/dl/' + KEPT, saveTo: 'folder' }), { timeout: 5_000 })
+  await vi.waitFor(() => expect(entryOf(KEPT)).toMatchObject({ started: false, savePath: '/native/' + KEPT, saveTo: 'folder' }), { timeout: 5_000 })
   await pumps(2)
   expect(removed()).toEqual(handlesOf([...GIVEN_UP, KEPT]))
 }, 20_000)

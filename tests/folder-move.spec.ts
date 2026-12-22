@@ -993,3 +993,51 @@ test('a torrent moved into the folder offers one removal, and removing one there
   expect(await filesIn('picked', NAME)).toEqual(placed)
   expect(await filesIn('picked', COPIED)).toEqual(placed)
 })
+
+/*
+ * The person sorts one of the torrent's files into another directory of the folder under another name, and deletes it
+ * later. The engine goes through the folder in its worker, and keeps the file it found for the next visits.
+ */
+test('a file renamed and sorted elsewhere in the folder is found again, and the torrent reads Files missing once it is deleted', async ({ page, context }) => {
+  test.setTimeout(180_000)
+  await watchEngines(context)
+  const reports = await watchMove(page, INFO_HASH)
+  const states = async () => new Set((await reports()).map((r) => r.state))
+  const stored = (key: string) => page.evaluate((key) => new Promise<any>((resolve) => {
+    const open = indexedDB.open('keyval-store')
+    open.onsuccess = () => {
+      const read = open.result.transaction('keyval', 'readonly').objectStore('keyval').get(key)
+      read.onsuccess = () => resolve(key.startsWith('ripple:places:') ? Object.entries(read.result ?? {}).map(([index, file]) => `${index} ${(file as File).name}`) : read.result)
+    }
+  }), key)
+  const places = () => stored(`ripple:places:${INFO_HASH}`)
+  await chooseFolder(page)
+  await place(page, INFO_HASH, NAME, FILES)
+  await addToFolder(page, NAME, TORRENT)
+  await expect.poll(async () => (await reports()).at(-1)?.progress, { timeout: 90_000, message: 'the torrent never moved into the folder' }).toBe(1)
+  await expect.poll(async () => !!await stored(`ripple:resume:${INFO_HASH}`), { timeout: 15_000 }).toBe(true)
+
+  await page.evaluate(async ({ name, path }) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('picked')
+    const file = await (await folder.getDirectoryHandle(name)).getFileHandle(path) as FileSystemFileHandle & { move: (to: FileSystemDirectoryHandle, name: string) => Promise<void> }
+    await file.move(await folder.getDirectoryHandle('Sorted', { create: true }), 'Renamed.bin')
+  }, { name: NAME, path: FILES[0]!.path })
+  await page.reload()
+  await expect.poll(places, { timeout: 60_000, message: 'the renamed file was never found' }).toEqual(['0 Renamed.bin'])
+  expect(await readInFolder(page)).toEqual([FILES[0]!.fill])
+  // libtorrent's 1 is checking files
+  expect(await states(), 'the torrent was shared from a file nobody checked').toContain(1)
+
+  await expect.poll(async () => !!await stored(`ripple:resume:${INFO_HASH}`), { timeout: 15_000 }).toBe(true)
+  await page.reload()
+  await expect.poll(() => enginesIn(page), { timeout: 60_000 }).toBeGreaterThan(0)
+  expect(await readInFolder(page), 'the next visit did not know where the file is').toEqual([FILES[0]!.fill])
+  await page.waitForTimeout(2_000)
+  expect(await states(), 'a file found before was checked at each visit').not.toContain(1)
+
+  await page.evaluate(async () => (await (await navigator.storage.getDirectory()).getDirectoryHandle('picked')).removeEntry('Sorted', { recursive: true }))
+  await page.reload()
+  await expect(page.locator('.torrent', { hasText: NAME }).first()).toContainText('Files missing', { timeout: 60_000 })
+  expect((await stored('ripple:torrents'))[0]).toMatchObject({ infoHash: INFO_HASH, savePath: `/native/${INFO_HASH}`, started: false })
+  expect(await places()).toEqual([])
+})

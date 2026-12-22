@@ -100,8 +100,9 @@ it('has the switches turned on and the tracker added to it after each of them', 
   expect(engine.trackers.get(3), 'the move back forgot the tracker').toEqual([TRACKER])
 })
 
+const stored = () => (store.get('ripple:torrents') as Persisted[])[0]!
+
 it('moves a torrent only once nobody watches it', async () => {
-  const stored = () => (store.get('ripple:torrents') as Persisted[])[0]!
   rig.send({ type: 'watch', viewer: 'player', handle: engine.added, fileIndex: 1, fromOffset: 0 })
   rig.send({ type: 'relocate', infoHash: MOVED, to: 'folder' })
   // commands run in turn, so the move has been looked at once this one is done
@@ -111,4 +112,12 @@ it('moves a torrent only once nobody watches it', async () => {
 
   rig.send({ type: 'unwatch', viewer: 'player' })
   await vi.waitFor(() => expect(stored().savePath).toBe('/native/' + MOVED))
+})
+
+it('leaves a torrent alone that is asked to move to where it is', async () => {
+  const added = engine.added
+  rig.send({ type: 'relocate', infoHash: MOVED, to: 'folder' })
+  rig.send({ type: 'set-location', infoHash: MOVED, to: 'browser' })
+  await vi.waitFor(() => expect(stored().saveTo).toBe('browser'))
+  expect(engine.added, 'checked all over again').toBe(added)
 })

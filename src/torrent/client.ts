@@ -370,13 +370,16 @@ export type TorrentClient = {
    */
   deleteLocalFiles: (handle: number) => void
   /**
-   * Offer the engine the directory the user granted, or null once it is gone.
+   * Offer the engine the directories this page may read now, the one new films are saved to first.
    *
-   * The engine reads a folder-backed torrent through this, so it has to reach the realm the engine
-   * runs in, which is not necessarily the tab the user clicked Allow in. Every tab with a permitted
-   * handle offers it, and the newest offer wins.
+   * The engine reads a folder-backed torrent through these, so they have to reach the realm the engine
+   * runs in, which is not necessarily the tab the user clicked Allow in. Every tab with permitted
+   * handles offers them, and the newest offer wins.
+   *
+   * `waiting` while the browser has yet to allow one of them, or a file in `placesKey` of a listed torrent, again. A
+   * file the engine does not find may be there, so it looks for none and gives up on none until an offer without it.
    */
-  setFolder: (folder: FileSystemDirectoryHandle | null) => void
+  setFolders: (folders: FileSystemDirectoryHandle[], waiting: boolean) => void
   /**
    * Hand a cache torrent to Ripple's own tab: its resume blob and the chunk files holding bytes, or
    * null when there is none to hand over. From here until `exportEnd` its window drops no chunk.
@@ -574,9 +577,9 @@ export const createTorrentClient = (): EngineClient => {
    */
   const reserved = new Set<string>()
 
-  // A page that never offered a folder has none to take back. Every page offers null on its first render, before it
-  // has read its stored folder, and the newest offer wins, so that null would take a folder from the tab that gave it.
-  let offeredFolder = false
+  // A page that never offered a folder has none to take back. Every page offers none on its first render, before it
+  // has read its stored folder, and the newest offer wins, so that would take the folders from the tab that gave them.
+  let offeredFolders = false
 
   const resetEngineState = (reason: string) => {
     failReads(new Error(reason))
@@ -890,10 +893,11 @@ export const createTorrentClient = (): EngineClient => {
     setPlan: (handle, plan) => send({ type: 'set-plan', handle, wanted: plan.wanted, firstLast: plan.firstLast === true }),
     deleteFile: (handle, fileIndex) => send({ type: 'delete-file', handle, fileIndex }),
     deleteLocalFiles: (handle) => send({ type: 'delete-local-files', handle }),
-    setFolder: (folder) => {
-      if (!folder && !offeredFolder) return
-      offeredFolder = folder !== null
-      send({ type: 'set-folder', folder })
+    setFolders: (folders, waiting) => {
+      const offers = folders.length > 0 || !waiting
+      if (!offers && !offeredFolders) return
+      offeredFolders = offers
+      send({ type: 'set-folders', folders, waiting })
     },
     exportStart: (infoHash) => ask({ type: 'export-start', infoHash }) as Promise<Offer | null>,
     exportChunk: (infoHash, { fileIndex, chunk }) => ask({ type: 'export-chunk', infoHash, fileIndex, chunk }) as Promise<Uint8Array>,

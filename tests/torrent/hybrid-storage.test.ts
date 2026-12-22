@@ -2,10 +2,11 @@ import { STORAGE_NEED_FULL_CHECK } from 'libtorrent-wasm/opfs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createChunkedStorage } from '../../src/torrent/chunked-storage'
-import { createHybridStorage, folderLacks, isNativeSavePath, nativeSavePathFor, NATIVE_ROOT, sourceSavePathFor } from '../../src/torrent/hybrid-storage'
+import { createHybridStorage, isNativeSavePath, nativeSavePathFor, NATIVE_ROOT, sourceSavePathFor } from '../../src/torrent/hybrid-storage'
 import { createResilientStorage } from '../../src/torrent/opfs-storage'
 import type { Admit, MeasurableStorage } from '../../src/torrent/opfs-storage'
 import { installOpfs, memoryDir } from '../utils/memory-opfs'
+import { personFolder } from '../utils/person-folder'
 
 /**
  * Serving a torrent out of the user's own folder.
@@ -24,29 +25,6 @@ import { installOpfs, memoryDir } from '../utils/memory-opfs'
 
 const bytes = (n: number, fill: number) => new Uint8Array(n).fill(fill)
 
-/** the three methods this backend uses on a directory: walk into it, open a file for reading, and list it */
-const fakeFolder = (files: Record<string, Uint8Array>) => {
-  const make = (prefix: string): FileSystemDirectoryHandle => ({
-    keys: () => ({ next: async () => ({ done: true, value: undefined }) }),
-    getDirectoryHandle: async (name: string) => {
-      const under = prefix + name + '/'
-      if (!Object.keys(files).some((p) => p.startsWith(under))) throw new DOMException('NotFoundError: ' + under, 'NotFoundError')
-      return make(under)
-    },
-    getFileHandle: async (name: string) => {
-      const data = files[prefix + name]
-      if (!data) throw new DOMException('NotFoundError: ' + prefix + name, 'NotFoundError')
-      return {
-        getFile: async () => ({
-          size: data.length,
-          slice: (start: number, end: number) => ({ arrayBuffer: async () => data.slice(start, end).buffer }),
-        }),
-      }
-    },
-  } as unknown as FileSystemDirectoryHandle)
-  return make('')
-}
-
 const fakeOpfs = () => ({
   usageOf: vi.fn(async () => 1234),
   usageOfStorage: vi.fn(async () => 4321),
@@ -63,9 +41,11 @@ const fakeOpfs = () => ({
 
 const mounted = (files: Record<string, Uint8Array>, meta: Array<{ path: string, size: number }>) => {
   const opfs = fakeOpfs()
-  const storage = createHybridStorage(opfs, () => fakeFolder(files))
+  const folder = personFolder(files)
+  const absent = vi.fn(() => false)
+  const storage = createHybridStorage(opfs, () => [folder.handle], undefined, undefined, undefined, absent)
   storage.onNewStorage(1, nativeSavePathFor('abc'), meta)
-  return { opfs, storage }
+  return { opfs, storage, folder, absent }
 }
 
 describe('telling the two storages apart', () => {
@@ -80,7 +60,7 @@ describe('telling the two storages apart', () => {
 
   it('passes an OPFS torrent through untouched', async () => {
     const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
+    const storage = createHybridStorage(opfs, () => [])
     storage.onNewStorage(7, '/dl/abc', [{ path: 'a.bin', size: 4 }])
     await storage.read(7, 0, 0, 4)
     expect(opfs.onNewStorage).toHaveBeenCalled()
@@ -107,20 +87,61 @@ describe('reading out of the user folder', () => {
    * torrent describes, and zero-filling it hands a peer bytes that fail its hash check.
    */
   it('errors on a short read rather than padding it with zeros', async () => {
-    const { storage } = mounted({ 'a.bin': bytes(500, 5) }, [{ path: 'a.bin', size: 1000 }])
+    const { storage, folder, absent } = mounted({ 'a.bin': data }, [{ path: 'a.bin', size: 1000 }])
+    await storage.read(1, 0, 400, 200)
+    folder.files.set('a.bin', bytes(500, 5))
     await expect(storage.read(1, 0, 400, 200)).rejects.toThrow(/ended early/)
+    expect(absent.mock.calls).toEqual([[nativeSavePathFor('abc'), 0, 400, 200]])
   })
 
   it('errors when the file is gone, rather than creating an empty one', async () => {
-    const { storage } = mounted({}, [{ path: 'a.bin', size: 1000 }])
-    await expect(storage.read(1, 0, 0, 16)).rejects.toThrow(/NotFoundError/)
+    const { storage, folder } = mounted({}, [{ path: 'a.bin', size: 1000 }])
+    await expect(storage.read(1, 0, 0, 16)).rejects.toThrow(/is gone/)
+    expect(folder.files.size).toBe(0)
   })
 
-  it('errors while the grant is missing, which is an ordinary state after a reload', async () => {
-    const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
-    storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'a.bin', size: 4 }])
-    await expect(storage.read(1, 0, 0, 4)).rejects.toThrow(/no folder granted/)
+  it('errors while the grant is missing, which is an ordinary state after a reload, and reads once it is back', async () => {
+    const folders: FileSystemDirectoryHandle[] = []
+    const storage = createHybridStorage(fakeOpfs(), () => folders)
+    storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'a.bin', size: 1000 }])
+    await expect(storage.read(1, 0, 0, 4)).rejects.toThrow(/is gone/)
+    folders.push(personFolder({ 'a.bin': data }).handle)
+    expect(await storage.read(1, 0, 0, 4)).toEqual(bytes(4, 5))
+  })
+
+  // a refused read says nothing of the file, so nothing is told that it is gone
+  it('errors as the folder does when it refuses the read', async () => {
+    const { storage, folder, absent } = mounted({ 'a.bin': data }, [{ path: 'a.bin', size: 1000 }])
+    folder.refuses = () => 'NotAllowedError'
+    await expect(storage.read(1, 0, 0, 4)).rejects.toMatchObject({ name: 'NotAllowedError' })
+    expect(absent).not.toHaveBeenCalled()
+  })
+
+  it('opens the file once for each read, and no other file once that one is gone', async () => {
+    const { storage, folder, absent } = mounted({ 'pack/a.bin': data }, [{ path: 'pack/a.bin', size: 1000 }])
+    await storage.read(1, 0, 0, 16)
+    folder.opened.length = 0
+    await storage.read(1, 0, 16, 16)
+    await storage.read(1, 0, 32, 16)
+    expect(folder.opened).toEqual(['pack/a.bin', 'pack/a.bin'])
+    folder.rename('pack/a.bin', 'a.bin')
+    await expect(storage.read(1, 0, 0, 16)).rejects.toThrow(/is gone/)
+    expect(absent.mock.calls).toEqual([[nativeSavePathFor('abc'), 0, 0, 16]])
+  })
+
+  it('reads a file where it was found, whatever is at its path', async () => {
+    const folder = personFolder({ 'a.bin': bytes(1000, 1), 'New/a.bin': data })
+    const place = await (await folder.handle.getDirectoryHandle('New')).getFileHandle('a.bin')
+    const storage = createHybridStorage(fakeOpfs(), () => [folder.handle], undefined, undefined, (savePath) => (savePath === nativeSavePathFor('abc') ? { 0: place } : undefined))
+    storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'a.bin', size: 1000 }])
+    storage.onNewStorage(2, nativeSavePathFor('def'), [{ path: 'a.bin', size: 1000 }])
+    expect([await storage.read(1, 0, 0, 4), await storage.read(2, 0, 0, 4)]).toEqual([bytes(4, 5), bytes(4, 1)])
+  })
+
+  it('reads as zeros only a file that is gone and that the torrent does without', async () => {
+    const { storage, absent } = mounted({ 'a.bin': data }, [{ path: 'a.bin', size: 1000 }, { path: 'b.bin', size: 1000 }])
+    absent.mockReturnValue(true)
+    expect([await storage.read(1, 0, 0, 4), await storage.read(1, 1, 0, 4)]).toEqual([bytes(4, 5), bytes(4, 0)])
   })
 
   it('rejects a file index the torrent does not have', () => {
@@ -147,7 +168,7 @@ describe('what must never happen to the user files', () => {
 
   it('still deletes an ordinary OPFS torrent', async () => {
     const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
+    const storage = createHybridStorage(opfs, () => [])
     storage.onNewStorage(2, '/dl/abc', [{ path: 'a.bin', size: 4 }])
     await storage.deleteFiles!(2, 0)
     expect(opfs.deleteFiles).toHaveBeenCalledWith(2, 0)
@@ -161,7 +182,7 @@ describe('what must never happen to the user files', () => {
 
   it('still writes an ordinary OPFS torrent', () => {
     const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
+    const storage = createHybridStorage(opfs, () => [])
     storage.onNewStorage(2, '/dl/abc', [{ path: 'a.bin', size: 4 }])
     storage.write(2, 0, 0, bytes(4, 1))
     expect(opfs.write).toHaveBeenCalled()
@@ -192,7 +213,7 @@ describe('the quota the origin is charged', () => {
   it('measures a storage by its id, in the browser storage holding it, and none in a folder', async () => {
     const opfs = fakeOpfs()
     const cache = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null, () => null, cache)
+    const storage = createHybridStorage(opfs, () => [], () => null, cache)
     await storage.onNewStorage(1, nativeSavePathFor('abc'), [])
     await storage.onNewStorage(2, sourceSavePathFor('def'), [])
     await storage.onNewStorage(3, '/dl', [])
@@ -206,94 +227,28 @@ describe('the quota the origin is charged', () => {
 })
 
 /**
- * `no_error` here means "there is nothing to verify", not "everything is fine", and getting that
+ * The other answer, `no_error`, means "there is nothing to verify", not "everything is fine", and getting that
  * backwards is silent: the torrent starts with an EMPTY have-set, believes it holds nothing, and
  * seeds nothing. A torrent is pointed at this backend precisely because the files ARE there, and it
  * arrives with no resume data, so hashing them is the only way it learns what it has.
  */
 describe('the check on startup', () => {
-  it('asks for a full check when the files are there, which is what builds the have-set', async () => {
-    const { storage } = mounted({ 'a.bin': bytes(1000, 5), 'b.bin': bytes(20, 5) }, [
-      { path: 'a.bin', size: 1000 },
-      { path: 'b.bin', size: 20 },
-    ])
-    expect(await storage.check!(1)).toBe(2)
-  })
-
-  it('asks for one when only some of the files are there', async () => {
-    const { storage } = mounted({ 'a.bin': bytes(1000, 5) }, [
-      { path: 'a.bin', size: 1000 },
-      { path: 'b.bin', size: 20 },
-    ])
-    expect(await storage.check!(1)).toBe(2)
-  })
-
-  it('reports an empty folder as nothing to check', async () => {
-    const { storage } = mounted({}, [{ path: 'a.bin', size: 1000 }])
-    expect(await storage.check!(1)).toBe(0)
-  })
-
-  it('asks for a full check when the grant is missing, rather than claiming emptiness', async () => {
-    const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
-    storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'a.bin', size: 4 }])
-    expect(await storage.check!(1)).toBe(2)
-  })
-
-  // a refused read says nothing about the file, and `no_error` would have the torrent believe it holds nothing
-  it('asks for a full check when the folder refuses a read, rather than claiming emptiness', async () => {
-    const refusing = { getFileHandle: async () => { throw new DOMException('refused', 'NotAllowedError') } }
-    const storage = createHybridStorage(fakeOpfs(), () => refusing as unknown as FileSystemDirectoryHandle)
-    storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'a.bin', size: 4 }])
-    expect(await storage.check!(1)).toBe(2)
-  })
-
-  // a handle whose own directory was removed answers NotFoundError to every call, listing included, and listing an
-  // empty one resolves (Chromium 156, OPFS, 2026-11-16)
-  it('asks for a full check when the folder itself is gone, as an unplugged drive leaves it', async () => {
-    const gone = (): never => { throw new DOMException('gone', 'NotFoundError') }
-    const folder = { getDirectoryHandle: async () => gone(), getFileHandle: async () => gone(), keys: () => ({ next: async () => gone() }) }
-    const storage = createHybridStorage(fakeOpfs(), () => folder as unknown as FileSystemDirectoryHandle)
-    storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'a.bin', size: 4 }, { path: 'sub/b.bin', size: 4 }])
-    expect(await storage.check!(1)).toBe(2)
+  it('is always a full one, also where the files are not to be seen, and a file that is not there stops it', async () => {
+    const { storage, folder } = mounted({ 'a.bin': bytes(1000, 5) }, [{ path: 'a.bin', size: 1000 }])
+    expect(await storage.check!(1)).toBe(STORAGE_NEED_FULL_CHECK)
+    folder.refuses = () => 'NotAllowedError'
+    expect(await storage.check!(1)).toBe(STORAGE_NEED_FULL_CHECK)
+    folder.refuses = () => undefined
+    folder.files.clear()
+    expect(await storage.check!(1)).toBe(STORAGE_NEED_FULL_CHECK)
   })
 
   it('still asks OPFS about an OPFS torrent', async () => {
     const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
+    const storage = createHybridStorage(opfs, () => [])
     storage.onNewStorage(2, '/dl/abc', [])
     await storage.check!(2)
     expect(opfs.check).toHaveBeenCalledWith(2)
-  })
-})
-
-/**
- * The look a restored folder torrent gets once its folder is allowed: any file gone or cut short is Files missing,
- * since a folder takes no writes and the rest could never come back there. Only a folder that was read may say so.
- */
-describe('a folder lacking some of a torrent', () => {
-  const layout = [
-    { path: 'Pack/a.bin', size: 1000 },
-    { path: 'Pack/.pad/24', size: 24, pad: true },
-    { path: 'Pack/b.bin', size: 20 },
-    { path: 'Pack/empty', size: 0 },
-  ]
-
-  it('lacks nothing with every file there at its size, looking for no pad and no empty file', async () => {
-    expect(await folderLacks(fakeFolder({ 'Pack/a.bin': bytes(1000, 5), 'Pack/b.bin': bytes(20, 5) }), layout)).toBe(false)
-  })
-
-  it('lacks a file that is gone, or shorter than its size', async () => {
-    expect(await folderLacks(fakeFolder({ 'Pack/a.bin': bytes(1000, 5) }), layout)).toBe(true)
-    expect(await folderLacks(fakeFolder({ 'Pack/a.bin': bytes(999, 5), 'Pack/b.bin': bytes(20, 5) }), layout)).toBe(true)
-  })
-
-  it('says nothing of a folder that refuses the read, or is itself gone', async () => {
-    const refusing = { getDirectoryHandle: async () => { throw new DOMException('refused', 'NotAllowedError') } }
-    expect(await folderLacks(refusing as unknown as FileSystemDirectoryHandle, layout)).toBe(false)
-    const gone = (): never => { throw new DOMException('gone', 'NotFoundError') }
-    const folder = { getDirectoryHandle: async () => gone(), getFileHandle: async () => gone(), keys: () => ({ next: async () => gone() }) }
-    expect(await folderLacks(folder as unknown as FileSystemDirectoryHandle, layout)).toBe(false)
   })
 })
 
@@ -309,7 +264,7 @@ describe('unmounting', () => {
 
   it('passes an OPFS unmount down', async () => {
     const opfs = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null)
+    const storage = createHybridStorage(opfs, () => [])
     storage.onNewStorage(3, '/dl/abc', [])
     await storage.onRemoveStorage(3)
     expect(opfs.onRemoveStorage).toHaveBeenCalledWith(3)
@@ -320,7 +275,7 @@ describe('the cache root', () => {
   it('hands a /cache torrent to the chunked storage and every other browser path to OPFS', async () => {
     const opfs = fakeOpfs()
     const cache = fakeOpfs()
-    const storage = createHybridStorage(opfs, () => null, () => null, cache)
+    const storage = createHybridStorage(opfs, () => [], () => null, cache)
     const cached = '/cache/' + 'a'.repeat(40)
     const plain = '/dl/' + 'b'.repeat(40)
     await storage.onNewStorage(1, cached, [{ path: 'a.mkv', size: 10 }])
@@ -359,7 +314,7 @@ describe('the reserve downloads the person keeps leave for a temporary film', ()
     installOpfs(memoryDir(''))
     const asked: number[] = []
     const refuseAll: Admit = (id) => { asked.push(id); return false }
-    const storage = createHybridStorage(createResilientStorage(refuseAll), () => fakeFolder({ 'film.mkv': bytes(1000, 5) }), undefined, createChunkedStorage(1024, refuseAll))
+    const storage = createHybridStorage(createResilientStorage(refuseAll), () => [personFolder({ 'film.mkv': bytes(1000, 5) }).handle], undefined, createChunkedStorage(1024, refuseAll))
     storage.onNewStorage(1, nativeSavePathFor('abc'), [{ path: 'film.mkv', size: 1000 }])
     await storage.onNewStorage(2, '/dl/' + 'b'.repeat(40), [{ path: 'own.mkv', size: 1000 }])
 

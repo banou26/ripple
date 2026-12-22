@@ -161,33 +161,41 @@ describe('a command caught by an engine handover', () => {
   it('hands over a folder offered before the engine listed anything, or across a handover', async () => {
     const folder = { kind: 'directory', name: 'Downloads' } as FileSystemDirectoryHandle
     const mounting = makeRig()
-    mounting.client.setFolder(folder)
+    mounting.client.setFolders([folder], false)
     mounting.say({ type: 'ready' })
     await Promise.resolve()
-    expect(mounting.posted, 'folder torrents could not read their files').toContainEqual({ type: 'set-folder', folder })
+    expect(mounting.posted, 'folder torrents could not read their files').toContainEqual({ type: 'set-folders', folders: [folder], waiting: false })
 
     const handedOver = makeRig()
-    handedOver.client.setFolder(folder)
+    handedOver.client.setFolders([folder], false)
     handedOver.swap()
     handedOver.say({ type: 'ready' })
     await Promise.resolve()
-    expect(handedOver.posted).toContainEqual({ type: 'set-folder', folder })
+    expect(handedOver.posted).toContainEqual({ type: 'set-folders', folders: [folder], waiting: false })
   })
 
-  // every page offers null on its first render, before it has read its stored folder, and the newest offer wins
+  // every page offers none on its first render, before it has read its stored folder, and the newest offer wins
   it('offers no folder from a page that never had one, so a tab opening cannot take the folder away', async () => {
     const rig = makeRig()
     running(rig)
-    rig.client.setFolder(null)
+    rig.client.setFolders([], true)
     await Promise.resolve()
-    expect(types(rig)).not.toContain('set-folder')
+    expect(types(rig)).not.toContain('set-folders')
 
     const folder = { kind: 'directory', name: 'Downloads' } as FileSystemDirectoryHandle
-    rig.client.setFolder(folder)
-    rig.client.setFolder(null)
+    rig.client.setFolders([folder], false)
+    rig.client.setFolders([], true)
     await Promise.resolve()
-    expect(rig.posted.filter((m) => m.type === 'set-folder'), 'a grant that goes must still reach the engine')
-      .toEqual([{ type: 'set-folder', folder }, { type: 'set-folder', folder: null }])
+    expect(rig.posted.filter((m) => m.type === 'set-folders'), 'a grant that goes must still reach the engine')
+      .toEqual([{ type: 'set-folders', folders: [folder], waiting: false }, { type: 'set-folders', folders: [], waiting: true }])
+  })
+
+  it('says so from any page when there is no folder and none to wait for, so films in one read Files missing', async () => {
+    const rig = makeRig()
+    running(rig)
+    rig.client.setFolders([], false)
+    await Promise.resolve()
+    expect(rig.posted).toEqual([{ type: 'set-folders', folders: [], waiting: false }])
   })
 })
 

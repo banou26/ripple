@@ -2,13 +2,13 @@ import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
 
-import { LIST_KEY, copiedKey, resumeKey, thumbnailKey, torrentKey } from '../../src/torrent/library'
+import { LIST_KEY, copiedKey, placesKey, resumeKey, thumbnailKey, torrentKey } from '../../src/torrent/library'
 import { installWorkerGlobals } from '../utils/worker-rig'
 
 /** A torrent removed from the library leaves nothing of its own in the browser, so one added again starts afresh. */
 
 const HASH = 'a'.repeat(40)
-const KEYS = [resumeKey(HASH), torrentKey(HASH), thumbnailKey(HASH), copiedKey(HASH), 'ripple:source:' + HASH, 'ripple:trackers:' + HASH]
+const KEYS = [resumeKey(HASH), torrentKey(HASH), thumbnailKey(HASH), copiedKey(HASH), placesKey(HASH), 'ripple:source:' + HASH, 'ripple:trackers:' + HASH]
 const store = vi.hoisted(() => new Map<string, unknown>())
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }) })

@@ -10,6 +10,7 @@ import type { Admit, MeasurableStorage } from './opfs-storage'
 import type { EvictionCandidate, StorageFull, Verdict } from './storage-budget'
 import type { FileGeometry, Range, WindowPlan } from './window-plan'
 import type { Persisted, Removal, SaveLocation } from './library'
+import type { Film, Places } from './moved-files'
 
 import { hexInfoHash, magnetInfoHash, sameInfoHash } from './magnet'
 import { pickVideoFile } from './pick-video'
@@ -30,9 +31,10 @@ import { storage as originStorage } from '@banou/ponyfill'
 import { sweepProbes, sweepSaveRoot } from './opfs-sweep'
 import { ASKS } from './engine-protocol'
 import { DEMO_SAVE_PATH } from './constants'
-import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, keptChoice, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
-import { createHybridStorage, folderLacks, isGrantedSavePath, isNativeSavePath, isSourceSavePath, sourceSavePathFor } from './hybrid-storage'
+import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, keptChoice, mergeEntry, mergeRemovals, ownsItsDirectory, placesKey, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
+import { createHybridStorage, isGrantedSavePath, isNativeSavePath, isSourceSavePath, nativeSavePathFor, sourceSavePathFor } from './hybrid-storage'
 import { hasPiece } from './downloaded-ranges'
+import { findFilms } from './moved-files'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import { buildTorrentFile, infoFromResume, magnetExtras, resumeHasPrivateInfo } from './torrent-export'
 import { isPrivateTorrent, readTorrentFile } from './torrent-file'
@@ -56,7 +58,7 @@ import { FKN_SERVERS, relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'close-sockets'])
 
 export type TorrentSnapshot = {
   handle: number
@@ -163,19 +165,23 @@ const admit: Admit = (id, growth) => {
 // a build-time knob, for the end to end test of a file bigger than a small room
 const cache = createChunkedStorage(Number(import.meta.env.VITE_RIPPLE_CHUNK_BYTES) || CHUNK_BYTES, admit)
 /**
- * The directory the user granted, as handed over by a page.
+ * The directories the user granted, as handed over by a page, the one new films go to first.
  *
- * The engine reads a folder-backed torrent's files through this, so it has to live where the engine
+ * The engine reads a folder-backed torrent's files through these, so they have to live where the engine
  * does. A File System Access grant belongs to a realm, and the tab that owns the engine is not
- * necessarily the tab the user clicked Allow in, so this is pushed IN by whichever page has a
- * permitted handle rather than restored here. Absent is an ordinary state, not a fault: a grant is
+ * necessarily the tab the user clicked Allow in, so they are pushed IN by whichever page has
+ * permitted handles rather than restored here. None is an ordinary state, not a fault: a grant is
  * per session and comes back needing a gesture after every reload.
  */
-let folderHandle: FileSystemDirectoryHandle | null = null
+let folders: readonly FileSystemDirectoryHandle[] = []
+/** While the browser has yet to allow a folder or a found file again: a file that is in none of `folders` may be there. */
+let waiting = true
+/** The files found elsewhere than at their path in a folder, by the torrent's save path. */
+const placesByPath = new Map<string, Places>()
 /**
  * The files each created torrent is served from, keyed by its save path, one handle per fileIndex.
  *
- * Kept here rather than in the storage backend for the same reason `folderHandle` is: a handle
+ * Kept here rather than in the storage backend for the same reason `folders` is: a handle
  * arrives in a message and the backend is built once, before any of them exist. `hybrid-storage.ts`
  * explains at length why these are indexed rather than resolved by path.
  *
@@ -371,6 +377,14 @@ const touchUsed = (h: number) => {
   const ih = infoHashByHandle.get(h)
   if (ih) void patchList(ih, { lastUsedAt: Date.now() }, true).catch(() => {})
 }
+const keepPlaces = async (ih: string, places: Places) => {
+  placesByPath.set(nativeSavePathFor(ih), places)
+  await set(placesKey(ih), places).catch(() => {})
+}
+const forgetPlaces = async (ih: string) => {
+  placesByPath.delete(nativeSavePathFor(ih))
+  await del(placesKey(ih)).catch(() => {})
+}
 const forgetStored = async (ih: string) => {
   await del(resumeKey(ih)).catch(() => {})
   await del(torrentKey(ih)).catch(() => {})
@@ -379,6 +393,7 @@ const forgetStored = async (ih: string) => {
   // the page drops it on a Remove too, but a row taken by another device's removal has no page action
   await del(thumbnailKey(ih)).catch(() => {})
   await del(copiedKey(ih)).catch(() => {})
+  await forgetPlaces(ih)
 }
 const removeFromList = async (ih: string) => {
   let list: Persisted[] = []
@@ -540,7 +555,7 @@ const untrack = (h: number) => {
   prepareCap.delete(h)
   windows.delete(h); roomByHandle.delete(h); tooBig.delete(h); giving.delete(h); trickling.delete(h); dropsRunning.delete(h); dropsAgain.delete(h)
   deleting.delete(h); deletesRunning.delete(h); deletesAgain.delete(h)
-  exporting.delete(h); noPeersSince.delete(h); unavailableSince.delete(h); folderUnchecked.delete(h)
+  exporting.delete(h); noPeersSince.delete(h); unavailableSince.delete(h); folderUnchecked.delete(h); lost.delete(h); nextLook.delete(h)
   resumingCommands.delete(h)
 }
 
@@ -571,13 +586,20 @@ const releaseHold = (h: number) => {
   if (holdingUpload.delete(h)) session?.setFlags(h, 0, TORRENT_FLAG.uploadMode)
 }
 /*
- * Folder torrents restored or checked again, whose files nothing has looked for yet. The engine trusts a saved
- * state without asking the storage (`no_verify_files`), so one whose files were deleted outside Ripple came back
- * seeding at progress 1 (libtorrent-wasm 0.3.28, node, 2026-11-16), and a check stops at a file it cannot read.
- * Looked for once, on the first pump with a folder offered: before that a file that is gone and a folder not
- * allowed yet read the same.
+ * Folder torrents whose files are to be looked for: restored, checked again, or with a read that found no file. The
+ * engine trusts a saved state without asking the storage (`no_verify_files`), so one whose files were deleted outside
+ * Ripple came back seeding at progress 1 (libtorrent-wasm 0.3.28, node, 2026-11-16), a check stops at a file it cannot
+ * read, and a running one stays at 100% while each request of a peer is refused (0.3.37, node, 2026-12-23).
  */
 const folderUnchecked = new Set<number>()
+/** Those with a read that found no file, checked whole again even when it is back: another may have taken its name. */
+const lost = new Set<number>()
+/**
+ * When a read may have a torrent looked for again that was left as it was, as a folder refused to be read. A peer asks for
+ * it many times a second, and each look goes through every file of the other folders.
+ */
+const nextLook = new Map<number, number>()
+const LOOK_AGAIN_MS = 10 * 60_000
 
 /**
  * What each torrent's piece priorities should be when nobody is watching it.
@@ -599,7 +621,7 @@ const planByHandle = new Map<number, { wanted?: number[], firstLast?: boolean }>
  *
  * Owned by the WORKER rather than pushed down by a page, and that is what makes it survive. The
  * engine moves between tabs, and a setting a page pushes down reaches only the engine running at
- * the time, so every page would have to offer it again to each new engine, as `setFolder` is
+ * the time, so every page would have to offer it again to each new engine, as `setFolders` is
  * offered. Reading this out of IndexedDB in the worker ties its lifetime to the session's by
  * construction, so there is no window in which an engine is running without the limits the user
  * chose, whichever tab happens to be hosting it and whether or not that tab has a settings screen at
@@ -1965,6 +1987,7 @@ const releaseStorage = async (live: Session, h: number, ih: string, reason: Said
   await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
   // downloaded again, it is copied to the person's folder again
   await del(copiedKey(ih)).catch(() => {})
+  await forgetPlaces(ih)
   if (pendingResume) {
     void pendingResume.then(() => {
       if (!handles.some((x) => infoHashByHandle.get(x) === ih)) void withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
@@ -1982,20 +2005,67 @@ const releaseStorage = async (live: Session, h: number, ih: string, reason: Said
 const evict = (live: Session, h: number, ih: string) =>
   releaseStorage(live, h, ih, forPage.formatMessage({ id: 'torrent removed to make room', defaultMessage: 'torrent removed to make room' }))
 
+/** The files a torrent has to have in a folder: pads and empty files are not there, and those left out may not be. */
+const needed = (files: (Film['files'][number] & { pad?: boolean })[], wanted?: number[]): Film['files'] =>
+  files.filter(({ index, size, pad }) => !pad && size > 0 && (!wanted || wanted.includes(index)))
+const neededHere = (h: number) =>
+  needed(session?.files(h)?.files.map((file, index) => ({ ...file, index })) ?? [], planByHandle.get(h)?.wanted)
+
 /**
- * Files missing for a folder torrent whose folder lacks any of its files, and never for one whose folder refuses the
- * read. Its Download fetches into browser storage, as a folder takes no writes, and the move into the folder follows
- * when it finishes.
+ * What the storage asks when it finds no file for a read in a folder, or one too short: whether the torrent does without it.
+ *
+ * One the person left out then reads as zeroes, which no piece of it passes, and a check goes on past it. Never for bytes
+ * the torrent says it holds, as those go to a peer. Any other file is looked for.
  */
-const releaseIfGone = async (live: Session, h: number, folder: FileSystemDirectoryHandle, files: TorrentFiles) => {
-  if (!(await folderLacks(folder, files.files))) return
-  const ih = infoHashByHandle.get(h)
-  if (!ih || !isNativeSavePath(savePathByHandle.get(h))) return
-  await releaseStorage(live, h, ih, forPage.formatMessage({ id: 'Files missing', defaultMessage: 'Files missing' }), { savePath: savePathFor(ih) })
+const doesWithout = (savePath: string, fileIndex: number, offset: number, len: number): boolean => {
+  const h = handles.find((x) => savePathByHandle.get(x) === savePath)
+  // the next read says it again, once the browser has allowed every place it may be in
+  if (h === undefined || waiting) return false
+  const wanted = planByHandle.get(h)?.wanted
+  if (wanted && !wanted.includes(fileIndex)) return !hasBytes(h, fileIndex, offset, len)
+  if (Date.now() >= (nextLook.get(h) ?? 0)) { folderUnchecked.add(h); lost.add(h) }
+  return false
 }
 
 /**
- * Point a torrent at the other storage, with its files already there.
+ * Files missing for a folder torrent with a file that is nowhere. Its Download fetches into browser storage,
+ * as a folder takes no writes, and the move into the folder follows when it finishes.
+ */
+const releaseMissing = (live: Session, h: number, ih: string) =>
+  releaseStorage(live, h, ih, forPage.formatMessage({ id: 'Files missing', defaultMessage: 'Files missing' }))
+
+let looking = false
+/**
+ * Looks for the files of the torrents in `folderUnchecked`, without holding up the commands. One whose files were found
+ * elsewhere, or that a read found gone, is checked whole before it is shared again, and one with a file nowhere is Files
+ * missing.
+ */
+const lookForFiles = async (live: Session) => {
+  const films = [...folderUnchecked].flatMap((h) => {
+    const ih = infoHashByHandle.get(h)
+    return ih && live.files(h) ? [{ h, ih, files: neededHere(h), places: placesByPath.get(nativeSavePathFor(ih)) }] : []
+  })
+  for (const { h } of films) folderUnchecked.delete(h)
+  const asked = folders
+  const answers = await findFilms(asked, films)
+  for (const [i, { h, ih, places }] of films.entries()) {
+    const found = answers[i] ?? 'unknown'
+    await inLane(async () => {
+      if (!isNativeSavePath(savePathByHandle.get(h))) return
+      if (typeof found === 'object') {
+        const moved = Object.keys(found).length > 0
+        if (moved) await keepPlaces(ih, { ...places, ...found })
+        if (moved || lost.has(h)) await relocate(live, h, ih, 'folder')
+      // a folder offered since the walk began may have it
+      } else if (folders !== asked) folderUnchecked.add(h)
+      else if (found === 'missing') await releaseMissing(live, h, ih)
+      else nextLook.set(h, Date.now() + LOOK_AGAIN_MS)
+    })
+  }
+}
+
+/**
+ * Point a torrent at the other storage, with its files already there, or at the folder again, where they moved.
  *
  * The COPY is not done here. A page does it, because the mirror that writes into the user's folder
  * already exists there, already verifies content, and already has the directory handle. By the time
@@ -2012,7 +2082,6 @@ const releaseIfGone = async (live: Session, h: number, folder: FileSystemDirecto
  */
 const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) => {
   const from = currentLocation(savePathByHandle.get(h))
-  if (from === to) return
   const magnet = magnetByHandle.get(h) ?? ''
   const savePath = savePathIn(to, ih)
   // Carried across the re-add for the same reason `wasPaused` is. `track` defaults it to false, so
@@ -2027,6 +2096,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   const wasSeedBypass = prevCtrl?.seedBypass === true
   const wasEphemeral = ephemeralHandles.has(h)
   const entry = (await loadList()).find((e) => e.infoHash === ih)
+  const saveTo = from === to ? entry?.saveTo : to
   const isPriv = isPrivateEntry(h, entry, live)
 
   // A private torrent must never fall back to a bare magnet (which announces its infohash on the
@@ -2045,6 +2115,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   live.removeTorrent(h, from === 'browser')
   untrack(h)
   await del(resumeKey(ih)).catch(() => {})
+  if (from !== to) await forgetPlaces(ih)
 
   dropReader(live, ih)
   // from the kept .torrent when there is one, as the restore does: `isPriv` already returned above if absent.
@@ -2053,7 +2124,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
     : addMagnet(live, magnet, savePath)
   if (addFailed(next)) {
     post({ type: 'add-failed', message: forPage.formatMessage({ id: 'Moving the files left the torrent unaddable', defaultMessage: 'Moving the files left the torrent unaddable' }) })
-    await patchList(ih, { savePath, saveTo: to, started: false })
+    await patchList(ih, { savePath, saveTo, started: false })
     return
   }
   track(next, magnet, ih, savePath, wasEphemeral)
@@ -2072,7 +2143,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   recovery.hold(next, Date.now())
   // no message of its own: patchList broadcasts the list, and the next state tick carries the new
   // handle, so every tab learns about the move through the two channels it already watches
-  await patchList(ih, { savePath, saveTo: to, started: true })
+  await patchList(ih, { savePath, saveTo, started: true })
 }
 
 /**
@@ -2086,7 +2157,7 @@ const moveUnread = async (live: Session) => {
     const h = handles.find((x) => infoHashByHandle.get(x) === ih)
     if (h !== undefined && viewers.has(h)) continue
     movesDue.delete(ih)
-    if (h !== undefined) await relocate(live, h, ih, to)
+    if (h !== undefined && currentLocation(savePathByHandle.get(h)) !== to) await relocate(live, h, ih, to)
   }
 }
 
@@ -2450,7 +2521,7 @@ const init = async () => {
   ])
 
   // persistent storage is asked for on the main thread, in use-storage-usage.ts: a worker's StorageManager has no persist
-  storage = createHybridStorage(createResilientStorage(admit), () => folderHandle, (savePath) => sourceHandles.get(savePath) ?? null, cache)
+  storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout)
   session = await createSession(relay
     // the relay looks names up: with no `dnsLookup` the engine asks 1.1.1.1 itself, from the person's own address
     ? { net: relay.net, dgram: relay.dgram, dnsLookup: (name, options) => lookup(name, { ...options, ...FKN_SERVERS }), storage, utpReceiveBufferBytes: 4_194_304 }
@@ -2503,6 +2574,8 @@ const init = async () => {
       if (isPriv && resume?.byteLength && !safeResume) {
         await del(resumeKey(e.infoHash)).catch(() => {})
       }
+      const places = isNativeSavePath(savePath) && await get<Places>(placesKey(e.infoHash)).catch(() => undefined)
+      if (places) placesByPath.set(savePath, places)
       dropReader(session, e.infoHash)
       const h = safeResume
         ? session.addTorrentWithResume(safeResume, savePath)
@@ -2521,7 +2594,11 @@ const init = async () => {
         continue
       }
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
-      if (isNativeSavePath(savePath)) folderUnchecked.add(h)
+      if (isNativeSavePath(savePath)) {
+        folderUnchecked.add(h)
+        // a saved state brings it back, and with none the torrent would fetch into a folder that takes no writes
+        session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
+      }
       // the resume blob carries the limit in force when it was saved, a window's trickle included,
       // so the entry decides, and an entry with no limit gets 0, which is none
       applyEntry(h, { ...e, downloadLimit: e.downloadLimit ?? 0 })
@@ -2552,8 +2629,8 @@ const init = async () => {
       // Held like a page's add until the pump at its layout, or past its check, which parks it or, for one the person
       // started, only releases it: it comes back running, with no saved state or one saved while it ran, and asked a
       // web source for up to 16 MiB before that pump (swarm rig, 2026-11-14). A saved state only under
-      // /cache, as releasing the hold would clear the upload mode a folder's blob carries.
-      if (e.ephemeral && (!resume?.byteLength || isCacheSavePath(savePath))) {
+      // /cache, and none in a folder, as releasing the hold would clear its upload mode.
+      if (e.ephemeral && !isNativeSavePath(savePath) && (!resume?.byteLength || isCacheSavePath(savePath))) {
         holdingUpload.add(h)
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
       }
@@ -2597,13 +2674,9 @@ const init = async () => {
       // hold was asked for.
       if (!activeViewers(h).length) applyViewing(h)
     }
-    if (folderHandle) {
-      for (const h of [...folderUnchecked]) {
-        const files = session.files(h)
-        if (!files) continue
-        folderUnchecked.delete(h)
-        void releaseIfGone(session, h, folderHandle, files)
-      }
+    if (folderUnchecked.size && !waiting && !looking) {
+      looking = true
+      void lookForFiles(session).finally(() => { looking = false })
     }
     for (const [h] of viewers) {
       const files = session.files(h)
@@ -3528,12 +3601,14 @@ const handleMessage = async (session: Session, m: any) => {
         seedStopped: false,
         seedBypass: false,
       })
-    } else if (m.type === 'set-folder') {
-      // A page with a permitted handle offers it; a page that lost the grant offers null. Last one
-      // wins, deliberately, because the newest offer is the one whose grant was checked most recently.
-      folderHandle = (m.folder as FileSystemDirectoryHandle | null) ?? null
-      // what stopped for want of the folder goes on at once
-      if (folderHandle) recovery.retryNow(Date.now())
+    } else if (m.type === 'set-folders' || m.type === 'set-folder') {
+      // A page offers the folders it may read. Last one wins, deliberately, because the newest offer is the one whose
+      // grants were checked most recently. A page of an older version offers one or null, and knows of no film elsewhere.
+      folders = m.folders ?? (m.folder ? [m.folder] : [])
+      waiting = m.waiting !== false
+      nextLook.clear()
+      // what stopped for want of a folder goes on at once
+      if (folders.length) recovery.retryNow(Date.now())
     } else if (m.type === 'set-temporary') {
       /**
        * The one place a PERSON changes this, and the only writer that has to move both halves.
@@ -3934,6 +4009,9 @@ const handleMessage = async (session: Session, m: any) => {
 // read-magnet too, which waits minutes for a magnet nobody shares
 const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet'])
 let commands: Promise<void> = Promise.resolve()
+/** A step of the engine's own in the commands' lane. */
+const inLane = (step: () => Promise<void>) =>
+  (commands = commands.then(step).catch((err) => console.error('[worker] a step of the engine failed', err)))
 // Queued resume/force-start (and any trailing watch on that handle) that an unqueued `read` must wait behind.
 const resumingCommands = new Map<number, Promise<void>>()
 // Read ids currently parked awaiting `resumingCommands`, so `cancel-read` can drop them before `readsByHandle` is populated.

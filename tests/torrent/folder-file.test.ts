@@ -5,8 +5,9 @@ import type { Torrent } from '../../src/torrent/types'
 import { STORAGE_NEED_FULL_CHECK } from 'libtorrent-wasm/opfs'
 import { expect, it } from 'vitest'
 
-import { createHybridStorage, folderLacks, nativeSavePathFor } from '../../src/torrent/hybrid-storage'
+import { createHybridStorage, nativeSavePathFor } from '../../src/torrent/hybrid-storage'
 import { copyFolderIntoBrowserStorage } from '../../src/torrent/move-files'
+import { findFilms } from '../../src/torrent/moved-files'
 import { syncTorrentToDirectory } from '../../src/torrent/sync'
 
 /** A directory and what it holds, by path. With `refuses`, a name it says so of gets Chrome's answer to one. */
@@ -56,8 +57,8 @@ it('saves a pack with names Chrome refuses in the folder, finds, reads and check
   expect(await syncTorrentToDirectory(client, pack, folder, false)).toBe(0)
 
   const layout = NAMES.map((path) => ({ path, size: SIZE }))
-  expect(await folderLacks(folder, layout)).toBe(false)
-  const engine = createHybridStorage({} as MeasurableStorage, () => folder)
+  expect(await findFilms([folder], [{ files: layout.map((file, index) => ({ ...file, index })) }])).toEqual([{}])
+  const engine = createHybridStorage({} as MeasurableStorage, () => [folder])
   engine.onNewStorage(1, nativeSavePathFor('abc'), layout)
   expect(await engine.check!(1)).toBe(STORAGE_NEED_FULL_CHECK)
   for (const index of NAMES.keys()) expect(await engine.read(1, index, 0, 4)).toEqual(new Uint8Array(4).fill(index + 1))
