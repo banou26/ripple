@@ -21,7 +21,7 @@ let holdListWrite: Promise<void> | undefined
 let listWriteHeld = false
 let groupsReads = 0
 let cleared = 0
-const listeners = new Set<(list: Persisted[]) => void>()
+const listeners = new Set<(list: Persisted[], synced?: boolean) => void>()
 
 vi.mock('@fkn/lib', () => ({
   account: {
@@ -64,7 +64,7 @@ const client = {
   onOwnership: (cb: (owned: boolean) => void) => { cb(true); return () => {} },
   onList: (cb: (list: Persisted[]) => void) => { listeners.add(cb); return () => { listeners.delete(cb) } },
   importList: () => {},
-  clearList: () => { cleared++ },
+  clearList: () => { cleared++; setTimeout(() => { for (const listener of listeners) listener([], true) }) },
 }
 vi.mock('../../src/torrent/client', () => ({ getTorrentClient: () => client }))
 

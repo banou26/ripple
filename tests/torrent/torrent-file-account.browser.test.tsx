@@ -12,7 +12,7 @@ const HASH = 'a'.repeat(40)
 const entry = (infoHash: string): Persisted => ({ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt: 1_000 })
 
 const cloudText = new Map<string, string>([['ripple/torrents.json', JSON.stringify([])]])
-const listeners = new Set<(list: Persisted[]) => void>()
+const listeners = new Set<(list: Persisted[], synced?: boolean) => void>()
 const checks: (() => boolean)[] = []
 const synced: string[][] = []
 let accountName = 'someone'
@@ -44,7 +44,7 @@ const client = {
   onOwnership: (cb: (owned: boolean) => void) => { cb(true); return () => {} },
   onList: (cb: (list: Persisted[]) => void) => { listeners.add(cb); return () => { listeners.delete(cb) } },
   importList: () => {},
-  clearList: () => {},
+  clearList: () => { setTimeout(() => { for (const listener of listeners) listener([], true) }) },
 }
 vi.mock('../../src/torrent/client', () => ({ getTorrentClient: () => client }))
 

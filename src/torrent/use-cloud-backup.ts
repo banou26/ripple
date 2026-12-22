@@ -1,4 +1,4 @@
-import type { Persisted } from './client'
+import type { Persisted, TorrentClient } from './client'
 import type { Removal } from './library'
 
 import { useEffect, useState } from 'react'
@@ -170,6 +170,11 @@ const bounded = <T>(work: Promise<T>, fallback: T, ms = BROKER_TIMEOUT): Promise
 // read from the store: a page whose engine is still starting has not been handed its list yet
 const listIsThisAccounts = async (): Promise<boolean> =>
   syncedWithAccount((await get<Persisted[]>(LIST_KEY) ?? []).map((e) => e.infoHash))
+
+/** Resolves at the engine's next empty list, its answer to a clear. The last list, given to a new listener, is not `synced`. */
+const emptied = (client: TorrentClient): Promise<true> => new Promise((resolve) => {
+  const off = client.onList((list, synced) => { if (synced && !list.length) { off(); resolve(true) } })
+})
 
 const accountName = (): Promise<string | null> =>
   bounded(account.info().then((a) => a?.name ?? null), null, 4_000).catch(() => null)
@@ -597,7 +602,14 @@ export const useCloudBackup = (): SyncState => {
         retryLater(attempt)
         return
       }
-      if (switched) { client.clearList(); latest = [] }
+      if (switched) {
+        client.clearList()
+        latest = []
+        // the name goes down only once the list is gone: a page closed before that must find the switch still to do
+        const cleared = await bounded<boolean>(emptied(client), false)
+        if (stale()) return
+        if (!cleared) { setStatus('error', 'switch-unverified'); retryLater(attempt); return }
+      }
       if (name) { try { localStorage.setItem(SYNC_ACCOUNT_KEY, name) } catch {} }
       writesFor = name
       // this pass's account, read or known empty: the torrent files follow it until the next restore begins

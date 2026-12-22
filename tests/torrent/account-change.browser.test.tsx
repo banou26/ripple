@@ -6,7 +6,8 @@ import type { Persisted } from '../../src/torrent/library'
 
 /**
  * An FKN account can be renamed, and its name is all the page is told about it. A new name must not cost this device its
- * downloads, while another account's list must still be cleared before the next one's arrives.
+ * downloads, while another account's list must still be cleared before the next one's arrives, however often the page
+ * is closed on the way.
  */
 
 const HASH = 'a'.repeat(40)
@@ -16,10 +17,11 @@ const entry: Persisted = { infoHash: HASH, magnet: 'magnet:?xt=urn:btih:' + HASH
 let cloud = new Map<string, string | Uint8Array>()
 let accountName = 'someone'
 let keyReadFails = false
+let engineStarts = true
 let cleared = 0
 let accountChanged: (() => void) | undefined
 const statuses: string[] = []
-const listeners = new Set<(list: Persisted[]) => void>()
+const listeners = new Set<(list: Persisted[], synced?: boolean) => void>()
 
 const notFound = () => Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
 
@@ -50,7 +52,10 @@ const client = {
   onOwnership: (cb: (owned: boolean) => void) => { cb(true); return () => {} },
   onList: (cb: (list: Persisted[]) => void) => { listeners.add(cb); return () => { listeners.delete(cb) } },
   importList: () => {},
-  clearList: () => { cleared++ },
+  clearList: () => {
+    cleared++
+    if (engineStarts) setTimeout(() => { for (const listener of listeners) listener([], true) })
+  },
 }
 vi.mock('../../src/torrent/client', () => ({ getTorrentClient: () => client }))
 
@@ -68,6 +73,7 @@ beforeEach(async () => {
   cloud = new Map([['ripple/torrents.json', '[]']])
   accountName = 'someone'
   keyReadFails = false
+  engineStarts = true
   cleared = 0
   statuses.length = 0
   await set(LIST_KEY, [entry])
@@ -124,4 +130,22 @@ it('clears nothing while the account\'s key cannot be read, and decides once it 
   keyReadFails = false
   await expect.poll(signedInAs, { timeout: 15_000 }).toBe('someone new')
   expect(cleared).toBe(0)
+}, 60_000)
+
+it('clears the list at the next visit when Ripple was closed before its engine did', async () => {
+  const before = await syncOnce()
+
+  engineStarts = false
+  cloud = new Map([['ripple/torrents.json', '[]']])
+  accountName = 'someone else'
+  accountChanged!()
+  await expect.poll(() => cleared, { timeout: 15_000 }).toBe(1)
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  await before.unmount()
+  expect(signedInAs(), 'the last account\'s list already counted as the new one\'s').toBe('someone')
+
+  engineStarts = true
+  await render(<Harness/>)
+  await expect.poll(signedInAs, { timeout: 15_000 }).toBe('someone else')
+  expect(cleared).toBe(2)
 }, 60_000)
