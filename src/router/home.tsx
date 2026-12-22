@@ -2868,12 +2868,11 @@ const Home = () => {
    * a friend ended up with the torrent in their own list. Reading the input in the page gives the
    * same link and leaves the library alone.
    */
-  const shareMagnet = useCallback((raw: string): boolean => {
+  const shareMagnet = useCallback((raw: string) => {
     const subject = readMagnet(raw)
-    if (!subject) return false
+    if (!subject) { showToast(intl.formatMessage({ id: 'Not a magnet link', defaultMessage: 'Not a magnet link' })); return }
     setShareSubject(subject)
-    return true
-  }, [])
+  }, [showToast, intl])
 
   const shareFiles = useCallback((files: Iterable<File>) => {
     const torrent = [...files].find((file) => /\.torrent$/i.test(file.name))
@@ -2906,10 +2905,7 @@ const Home = () => {
     }
     const text = data?.getData('text') ?? ''
     if (!text.trim()) return
-    if (forShareDialog) {
-      if (!shareMagnet(text)) showToast(intl.formatMessage({ id: 'Not a magnet link', defaultMessage: 'Not a magnet link' }))
-      return
-    }
+    if (forShareDialog) { shareMagnet(text); return }
     if (!commitMagnet(text)) showToast(intl.formatMessage({ id: 'Not a magnet link', defaultMessage: 'Not a magnet link' }))
   }, [addTorrentFiles, commitMagnet, embedOpen, shareSubject, shareFiles, shareMagnet, showToast, intl])
 

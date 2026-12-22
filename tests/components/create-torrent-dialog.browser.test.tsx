@@ -180,7 +180,7 @@ describe('the create dialog\'s share link', () => {
     }
     await expect.poll(() => shared.map((subject) => subject?.private)).toEqual([true, false])
     expect(shared.map((subject) => subject?.magnet)).toEqual([BUILT.magnet, BUILT.magnet])
-    // with its files, or the panel says 0 bytes and waits for them for good
+    // with its files, or the panel says 0 bytes and offers no choice of them
     expect(shared.map((subject) => [subject?.size, subject?.files])).toEqual(Array(2).fill([5, [{ name: 'Holiday', size: 5, index: 0 }]]))
   })
 })

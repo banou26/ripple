@@ -43,9 +43,8 @@ import { Modal } from './modal'
  * arrives in: a magnet link pasted in, or a .torrent dropped or picked. Opened from a row's options
  * instead, it is handed the torrent and goes straight to the link.
  *
- * It does not add anything itself. Both inputs go back to the library's own add path, and the
- * torrent reappears here through the same claim the page-wide drop uses, so there is one way in
- * regardless of which surface caught it.
+ * It reads neither itself. Both go to the page, as a drop anywhere on it does, which hands back the
+ * torrent to link and adds nothing to the library.
  */
 
 const style = css`
@@ -183,11 +182,6 @@ const style = css`
     }
   }
 
-  .waiting {
-    font-size: 0.85rem;
-    color: ${TEXT_MUTED};
-  }
-
   .subject {
     display: flex;
     align-items: baseline;
@@ -283,13 +277,6 @@ const style = css`
         color: ${TEXT};
       }
     }
-  }
-
-  .note {
-    flex: 1;
-    min-width: 160px;
-    font-size: 0.75rem;
-    color: ${TEXT_MUTED};
   }
 
   .files {
@@ -416,9 +403,7 @@ const style = css`
 
   /*
    * The two blocking conditions: no magnet to link, or no file picked. Warm is the one hue this
-   * design still spends, and it is spent here because these sit in the same column and the same
-   * size class as the .note captions above them, so a neutral would file an "there is no link"
-   * message alongside the explanations of a link that exists.
+   * design still spends, and it is spent here because these stand where the link does otherwise.
    */
   .warn {
     font-size: 0.8rem;
@@ -488,9 +473,9 @@ type Props = {
   torrent: ShareSubject | null
   /** True while a drag carrying something addable is over the window. */
   dragging: boolean
-  /** Hand a magnet to the library's add path. False means it was not a magnet. */
-  onMagnet: (text: string) => boolean
-  /** Hand .torrent files to the library's add path. */
+  /** Make the link of a magnet, or say that this is not one. */
+  onMagnet: (text: string) => void
+  /** Make the link of a .torrent, or say that it could not be read. */
   onFiles: (files: Iterable<File>) => void
   /** Forget the current subject and ask for another. */
   onClear: () => void
@@ -509,14 +494,6 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
    */
   const [mode, setMode] = useState<EmbedMode>('download')
   const [input, setInput] = useState('')
-  /**
-   * Something was handed over and the torrent it becomes has not arrived yet.
-   *
-   * The add is asynchronous and lands through the library's claim, so between the two there is a
-   * moment with no subject and no explanation. Without this the dialog would sit on the empty state
-   * looking like the submit did nothing.
-   */
-  const [handedOver, setHandedOver] = useState(false)
   const fieldRef = useRef<HTMLInputElement>(null)
 
   const files = torrent?.files
@@ -545,7 +522,7 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
   useEffect(() => { setPicked(null); setWatchIndex(null) }, [torrent?.magnet])
 
   // the subject arrived, so the field has done its job and the empty state is behind us
-  useEffect(() => { if (torrent) { setHandedOver(false); setInput('') } }, [torrent])
+  useEffect(() => { if (torrent) setInput('') }, [torrent])
 
   // the player's own default, shown in the picker while nothing is chosen. The link leaves it to the
   // player, which picks the same file, and does so even when the list here has not arrived yet.
@@ -605,18 +582,8 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
   const submitMagnet = (event: React.FormEvent) => {
     event.preventDefault()
     const text = input.trim()
-    if (!text) return
-    // the add path reports a non-magnet itself, so the dialog only has to not claim one
-    if (onMagnet(text)) setHandedOver(true)
+    if (text) onMagnet(text)
   }
-
-  const chooseFiles = (list: FileList | null) => {
-    if (!list?.length) return
-    setHandedOver(true)
-    onFiles(list)
-  }
-
-  const back = () => { setHandedOver(false); setInput(''); onClear() }
 
   const subject = torrent && (
     <div className="subject">
@@ -670,12 +637,10 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
                         type="file"
                         accept=".torrent,application/x-bittorrent"
                         multiple
-                        onChange={(e) => { chooseFiles(e.currentTarget.files); e.currentTarget.value = '' }}
+                        onChange={(e) => { if (e.currentTarget.files?.length) onFiles(e.currentTarget.files); e.currentTarget.value = '' }}
                       />
                     </label>
                   </div>
-
-                  {handedOver && <p className="waiting">{intl.formatMessage({ id: 'Reading the torrent...', defaultMessage: 'Reading the torrent...' })}</p>}
                 </>
               )
               : torrent.private
@@ -701,7 +666,8 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
                   )}
 
                   {/*
-                    * Nothing to choose between with a single file, so nothing is offered.
+                    * Nothing to choose between with a single file, or with a list that is not known, so
+                    * nothing is offered.
                     *
                     * The link is byte for byte the same either way, which is what makes this purely
                     * a matter of not asking a question with one answer: `compileFileSelection`
@@ -710,9 +676,7 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
                     * whether the controls are on screen or not. The subject line above already
                     * says the name and "1 file".
                     */}
-                  {fileCount === 0
-                    ? <span className="note">{intl.formatMessage({ id: 'Loading the file list...', defaultMessage: 'Loading the file list...' })}</span>
-                    : fileCount === 1
+                  {fileCount < 2
                     ? null
                     : mode === 'watch'
                       ? (
@@ -801,7 +765,7 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
           </div>
 
           <footer>
-            {torrent && <button type="button" onClick={back}>{intl.formatMessage({ id: 'Use a different torrent', defaultMessage: 'Use a different torrent' })}</button>}
+            {torrent && <button type="button" onClick={onClear}>{intl.formatMessage({ id: 'Use a different torrent', defaultMessage: 'Use a different torrent' })}</button>}
             <span className="spacer"/>
             <button type="button" onClick={onClose}>{intl.formatMessage({ id: 'Close', defaultMessage: 'Close' })}</button>
           </footer>

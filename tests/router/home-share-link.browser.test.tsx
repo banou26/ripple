@@ -68,3 +68,19 @@ it.each([['that is not on this device', false], ['still starting', true]])('shar
   expect(dialog().querySelector('details.files')).toBeNull()
   expect(link().get('files')).toBeNull()
 })
+
+it('goes on asking after a .torrent it cannot read or a text that is no magnet link, and says which', async () => {
+  engine.double.start([entry(HASH, { name: 'Pack', started: false })])
+  await share()
+  await press('[role="dialog"] footer button', 'Use a different torrent')
+  const words = () => dialog().querySelector('.body')!.textContent
+  const said = () => document.querySelector('.toast')?.textContent
+  const asking = words()
+  await userEvent.upload(dialog().querySelector<HTMLInputElement>('input[type="file"]')!, new File(['not one'], 'broken.torrent'))
+  await expect.poll(said).toBe('That .torrent could not be read')
+  expect(words()).toBe(asking)
+  await userEvent.fill(dialog().querySelector('form input')!, 'not a magnet')
+  await press('[role="dialog"] form button')
+  await expect.poll(said).toBe('Not a magnet link')
+  expect(words()).toBe(asking)
+})

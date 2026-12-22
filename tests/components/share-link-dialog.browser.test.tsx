@@ -62,7 +62,7 @@ const SINTEL: ShareSubject = {
 const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement
 
 const mount = async (torrent: ShareSubject | null, dragging = false) => {
-  const onMagnet = vi.fn<(text: string) => boolean>(() => true)
+  const onMagnet = vi.fn()
   const onFiles = vi.fn()
   const onClear = vi.fn()
   const onClose = vi.fn()
@@ -117,15 +117,6 @@ describe('the share link dialog, before it has a torrent', () => {
     const submit = dialog().querySelector('button[type="submit"]') as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     expect(onMagnet).not.toHaveBeenCalled()
-  })
-
-  it('says it is working once something has been handed over, so the submit does not read as a no-op', async () => {
-    const { onMagnet } = await mount(null)
-    const field = dialog().querySelector('input[aria-label="Magnet link"]') as HTMLInputElement
-    await userEvent.fill(field, SINTEL.magnet)
-    await userEvent.click(dialog().querySelector('button[type="submit"]') as HTMLElement)
-    expect(onMagnet).toHaveReturnedWith(true)
-    await expect.poll(() => dialog().textContent).toContain('Reading the torrent')
   })
 
   /**
@@ -399,10 +390,6 @@ const everyState = async () => {
 
   const empty = await mount(null)
   read('empty')
-  await userEvent.fill(dialog().querySelector('form input') as HTMLElement, SINTEL.magnet)
-  await press('form button')
-  await expect.poll(() => dialog().querySelector('.waiting')).not.toBeNull()
-  read('handed over')
   await empty.unmount()
 
   const sintel = await mount(SINTEL)
@@ -445,7 +432,6 @@ describe('the share link dialog in English, as it read before its text was trans
     expect(await everyState()).toEqual({
       shown: {
         empty: [...asking, 'Close'],
-        'handed over': [...asking, 'Reading the torrent...', 'Close'],
         download: ['Share link', 'Sintel', '129.3 MB · 4 files', ...mode, 'All 4 files', ...files, ...link, ...footer],
         'some files': ['Share link', 'Sintel', '129.3 MB · 4 files', ...mode, '3 of 4 files', ...files, ...link, ...footer],
         'no file': ['Share link', 'Sintel', '129.3 MB · 4 files', ...mode, '0 of 4 files', ...files, 'Pick at least one file.', ...footer],
@@ -454,7 +440,7 @@ describe('the share link dialog in English, as it read before its text was trans
           'Sintel.mp4 · 129.2 MB', ...link, ...footer,
         ],
         'no magnet': ['Share link', 'Sintel', '129.3 MB · 4 files', ...mode, 'All 4 files', ...files, 'No magnet link yet.', ...footer],
-        'no file list': ['Share link', 'Sintel', '129.3 MB', ...mode, 'Loading the file list...', ...link, ...footer],
+        'no file list': ['Share link', 'Sintel', '129.3 MB', ...mode, ...link, ...footer],
         private: ['Share link', 'Sintel', '129.3 MB · 4 files', 'No share link for a private torrent.', ...footer],
       },
       toasts: ['Link copied', 'Frame copied', 'Could not copy the link. Select it and copy by hand.', 'Could not copy the frame. Select it and copy by hand.'],
@@ -473,7 +459,6 @@ describe('the share link dialog in German', () => {
     expect(await everyState()).toEqual({
       shown: {
         empty: [...asking, 'Schließen'],
-        'handed over': [...asking, 'Torrent wird gelesen...', 'Schließen'],
         download: ['Freigabelink', 'Sintel', '129,3 MB · 4 Dateien', ...mode, 'Alle 4 Dateien', ...files, ...link, ...footer],
         'some files': ['Freigabelink', 'Sintel', '129,3 MB · 4 Dateien', ...mode, '3 von 4 Dateien', ...files, ...link, ...footer],
         'no file': ['Freigabelink', 'Sintel', '129,3 MB · 4 Dateien', ...mode, '0 von 4 Dateien', ...files, 'Wähle mindestens eine Datei.', ...footer],
@@ -482,7 +467,7 @@ describe('the share link dialog in German', () => {
           'Sintel.es.srt · 1,6 kB', 'Sintel.mp4 · 129,2 MB', ...link, ...footer,
         ],
         'no magnet': ['Freigabelink', 'Sintel', '129,3 MB · 4 Dateien', ...mode, 'Alle 4 Dateien', ...files, 'Noch kein Magnet-Link.', ...footer],
-        'no file list': ['Freigabelink', 'Sintel', '129,3 MB', ...mode, 'Dateiliste wird geladen...', ...link, ...footer],
+        'no file list': ['Freigabelink', 'Sintel', '129,3 MB', ...mode, ...link, ...footer],
         private: ['Freigabelink', 'Sintel', '129,3 MB · 4 Dateien', 'Kein Freigabelink für einen privaten Torrent.', ...footer],
       },
       toasts: [

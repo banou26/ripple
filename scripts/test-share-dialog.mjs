@@ -173,12 +173,10 @@ try {
   // generous, because an add would show up on the next engine tick rather than instantly
   await drop.waitForTimeout(5_000)
   const after = await fixtureInLibrary()
-  const stillWaiting = await drop.evaluate(() => /Reading the torrent/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''))
 
-  console.log(`drop into the dialog: linkedTheRightTorrent=${linked} fixtureInLibrary ${before} -> ${after} stillWaiting=${stillWaiting} errors=${dropErrors.length}`)
+  console.log(`drop into the dialog: linkedTheRightTorrent=${linked} fixtureInLibrary ${before} -> ${after} errors=${dropErrors.length}`)
   const dropBad = []
   if (!linked) dropBad.push(`no link naming the fixture (${fixtureHash})`)
-  if (stillWaiting) dropBad.push('still sitting on "Reading the torrent..."')
   if (after) dropBad.push('it also added the torrent to the library, which is the whole complaint')
   if (dropErrors.length) dropBad.push(`page errors: ${dropErrors.slice(0, 2).join(' | ')}`)
   if (dropBad.length) { console.log(`  FAIL: ${dropBad.join('; ')}`); code = 1 }
