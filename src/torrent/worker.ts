@@ -2814,8 +2814,8 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
     // the entry of one deleted for room or cleared by the browser still carries `resumed`.
     track(h, e.magnet, e.infoHash, savePath, false)
     totalsStored.set(h, storedTotals(e))
-    // the entry is already in hand, so the ceiling it carries comes back with it. The piece plan
-    // is NOT seeded here, which is a live bug of its own rather than a precedent to copy.
+    planByHandle.set(h, { wanted: e.wantedFiles, firstLast: e.firstLast })
+    needsPriorityReset.add(h)
     wantLimits(h, { down: e.downloadLimit, up: e.uploadLimit })
     recovery.hold(h, Date.now())
     patches.set(e.infoHash, {

@@ -1,4 +1,5 @@
-// A torrent made from the person's own files keeps the files they left out through a reload, as a download does.
+// A torrent made from the person's own files keeps the files they left out through a reload, as a download does, and so
+// does one downloaded again after its files were deleted.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -8,9 +9,10 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 const MiB = 1024 * 1024
 const SOURCE = 'd'.repeat(40)
 const PLAIN = 'a'.repeat(40)
+const DELETED = 'b'.repeat(40)
 
 // the handle each save path was added under, and each map the engine was given, by handle
-const engine = vi.hoisted(() => ({ ids: new Map<string, number>(), plans: [] as string[] }))
+const engine = vi.hoisted(() => ({ ids: new Map<string, number>(), plans: [] as string[], paused: [] as number[] }))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }) })
@@ -38,6 +40,7 @@ vi.mock('libtorrent-wasm', async () => {
       clearStreamWindow: () => {},
       saveResumeData: async () => new Uint8Array([1]),
       prioritizePieces: (h: number, map: Uint8Array) => { engine.plans.push(`${h}: ${[...new Set(map)].join(' ')}`) },
+      pauseTorrent: (h: number) => { engine.paused.push(h) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
     TORRENT_FLAG: { uploadMode: 1 },
@@ -50,6 +53,7 @@ vi.mock('idb-keyval', () => {
   store.set('ripple:torrents', [
     entry(PLAIN, { wantedFiles: [1] }),
     entry(SOURCE, { wantedFiles: [0], firstLast: true, saveTo: 'source', savePath: '/source/' + SOURCE }),
+    entry(DELETED, { wantedFiles: [1], started: false }),
   ])
   store.set('ripple:torrent:' + SOURCE, new Uint8Array([1]))
   return {
@@ -71,5 +75,14 @@ it('writes a created torrent\'s stored file selection to the engine when the pag
   await vi.waitFor(() => expect(engine.ids.get('/source/' + SOURCE)).toBeDefined())
   const source = engine.ids.get('/source/' + SOURCE)!
   await vi.waitFor(() => expect(engine.plans, 'the reload forgot the file selection').toContain(`${source}: 7 4 0`), { timeout: 3_000 })
+  expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
+})
+
+it('downloads only the chosen files of a pack downloaded again, with nobody watching it', async () => {
+  rig.send({ type: 'start', infoHash: DELETED })
+  await vi.waitFor(() => expect(engine.ids.get('magnet:?xt=urn:btih:' + DELETED)).toBeDefined())
+  const again = engine.ids.get('magnet:?xt=urn:btih:' + DELETED)!
+  await vi.waitFor(() => expect(engine.plans, 'the whole pack is downloaded again').toContain(`${again}: 0 4`), { timeout: 3_000 })
+  expect(engine.paused).toEqual([])
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 })
