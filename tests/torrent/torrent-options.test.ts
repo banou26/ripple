@@ -305,11 +305,6 @@ describe('the torrent option list', () => {
     })
   })
 
-  /**
-   * A library ghost is a torrent this device knows about and has not added to the session. It has
-   * no engine handle, so every setter would be aimed at nothing, and its `flags` of 0 would
-   * otherwise read as "every option deliberately off".
-   */
   /** With it off only WebSocket trackers are in reach, and its "Reannouncing" would ask none of them. */
   it('offers Force reannounce only while the VPN is on', () => {
     const offered = (transport?: TorrentOptionContext['transport']) =>
@@ -317,6 +312,11 @@ describe('the torrent option list', () => {
     expect([offered(), offered('relay'), offered('direct')]).toEqual([true, true, false])
   })
 
+  /**
+   * A library ghost is a torrent this device knows about and has not added to the session. It has
+   * no engine handle, so every setter would be aimed at nothing, and its `flags` of 0 would
+   * otherwise read as "every option deliberately off".
+   */
   describe('a torrent that is not running here', () => {
     const ghost = torrent({ state: 'missing', flags: 0, queuePosition: -1 })
 

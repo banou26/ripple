@@ -1,6 +1,7 @@
 import type { TorrentSnapshot } from '../../src/torrent/client'
 import type { TransportHost } from '../../src/torrent/engine-protocol'
 import type { Persisted } from '../../src/torrent/library'
+import type { EngineTransport } from '../../src/torrent/vpn-config'
 
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -42,7 +43,7 @@ let client: ReturnType<typeof createTorrentClient>
 let done: string[]
 
 /** An engine takes the place of any before it, tells the page of its torrents, and reads each as its name's digit. */
-const startEngine = (torrents: Record<number, string>) => {
+const startEngine = (torrents: Record<number, string>, transport: EngineTransport = 'relay') => {
   let host!: TransportHost
   let gone = false
   client.useTransport((next) => {
@@ -59,7 +60,7 @@ const startEngine = (torrents: Record<number, string>) => {
   }, true)
   host.message({ type: 'ready' })
   host.message({ type: 'list', list: Object.values(torrents).map(entry) })
-  host.message({ type: 'state', torrents: Object.entries(torrents).map(([handle, name]) => film(Number(handle), name)) })
+  host.message({ type: 'state', transport, torrents: Object.entries(torrents).map(([handle, name]) => film(Number(handle), name)) })
 }
 
 /** Presses the last `selector` whose words start with `text`, which is in the dialog opened last. */
@@ -117,6 +118,15 @@ it('takes no other torrent once the one it was asked about is gone', async () =>
   // time for a command to go out, for a test that expects none
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(done).toEqual([])
+})
+
+it('stops offering Force reannounce once the VPN is off', async () => {
+  await open('/dl/')
+  document.querySelector<HTMLElement>('button[aria-label="Options for Film2"]')!.click()
+  const offered = () => [...document.querySelectorAll('[role="dialog"] button')].some((button) => button.textContent?.startsWith('Force reannounce'))
+  await expect.poll(offered).toBe(true)
+  startEngine({ 1: 'Film2', 2: 'Film3' }, 'direct')
+  await expect.poll(offered).toBe(false)
 })
 
 it('says a save failed rather than finish it with another torrent\'s bytes', async () => {
