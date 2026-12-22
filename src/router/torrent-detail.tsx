@@ -1020,7 +1020,7 @@ export const TorrentDetailDock = ({
   handle: number | null
   saving: Record<number, number>
   onSave: (index: number) => void
-  /** Asks the person whether to delete the `bytes` of `file` only it holds, and says whether they agreed. */
+  /** Deletes the `bytes` of `file` only it holds, once the person agrees, and says whether it did. */
   onDelete?: (file: TorrentFile, bytes: number) => Promise<boolean>
   onClose: () => void
 }) => {
@@ -1119,11 +1119,7 @@ export const TorrentDetailDock = ({
             saving={saving}
             onSave={handle == null ? null : onSave}
             onWanted={onWanted}
-            onDelete={handle == null || !onWanted || !onDelete || !reclaimable(t) ? null : async (f, bytes) => {
-              if (!await onDelete(f, bytes)) return false
-              client.deleteFile(handle, f.index)
-              return true
-            }}
+            onDelete={handle == null || !onWanted || !onDelete || !reclaimable(t) ? null : onDelete}
           />
         )}
         {tab === 'peers' && <Peers peers={detail.peers} loaded={detail.loaded}/>}

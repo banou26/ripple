@@ -3041,29 +3041,39 @@ const Home = () => {
 
   const onStart = useCallback((t: Torrent) => { if (t.infoHash) start(t.infoHash) }, [start])
 
+  /**
+   * The row somebody was asked about, as the page shows it once they answered: an engine replaced meanwhile gave every
+   * row a new handle, and in it the old one may name another torrent. Undefined once it is gone.
+   */
+  const rowNow = (t: Torrent) => torrentsRef.current.find((row) => pickable(row) && row.infoHash === t.infoHash)
+
   const onRemove = async (t: Torrent) => {
     // A torrent whose files are already gone has nothing to destroy, so asking would be noise.
-    const missing = t.state === 'missing'
-    if (!missing) {
-      const ok = await confirm({
-        title: intl.formatMessage({ id: 'Remove {name}?', defaultMessage: 'Remove {name}?' }, { name: t.name }),
-        ...removalWords([t], inFolder),
-        tone: 'danger',
-      })
-      if (!ok) return
-    }
-    removeWithFiles(t)
+    if (t.state === 'missing') { removeRow(t); return }
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'Remove {name}?', defaultMessage: 'Remove {name}?' }, { name: t.name }),
+      ...removalWords([t], inFolder),
+      tone: 'danger',
+    })
+    const now = ok && rowNow(t)
+    if (now) removeRow(now)
   }
 
   // asked every time, never remembered: a click meant for Save beside it must not delete a file unasked
-  const onDeleteFile = (t: Torrent, f: TorrentFile, bytes: number) => confirm({
-    title: intl.formatMessage({ id: 'Delete {name}?', defaultMessage: 'Delete {name}?' }, { name: isolated(f.name.split('/').pop() ?? f.name) }),
-    body: (!t.wantedFiles || t.wantedFiles.includes(f.index)) && inFolder(t)
-      ? intl.formatMessage({ id: 'The files stay in your folder.', defaultMessage: 'The files stay in your folder.' })
-      : intl.formatMessage({ id: 'This deletes the {size} already downloaded.', defaultMessage: 'This deletes the {size} already downloaded.' }, { size: getHumanReadableByteString(bytes, true) }),
-    confirmLabel: intl.formatMessage({ id: 'Delete', defaultMessage: 'Delete' }),
-    tone: 'danger',
-  })
+  const onDeleteFile = async (t: Torrent, f: TorrentFile, bytes: number) => {
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'Delete {name}?', defaultMessage: 'Delete {name}?' }, { name: isolated(f.name.split('/').pop() ?? f.name) }),
+      body: (!t.wantedFiles || t.wantedFiles.includes(f.index)) && inFolder(t)
+        ? intl.formatMessage({ id: 'The files stay in your folder.', defaultMessage: 'The files stay in your folder.' })
+        : intl.formatMessage({ id: 'This deletes the {size} already downloaded.', defaultMessage: 'This deletes the {size} already downloaded.' }, { size: getHumanReadableByteString(bytes, true) }),
+      confirmLabel: intl.formatMessage({ id: 'Delete', defaultMessage: 'Delete' }),
+      tone: 'danger',
+    })
+    const now = ok && rowNow(t)
+    if (!now) return false
+    client.deleteFile(Number(now.id), f.index)
+    return true
+  }
 
   const onDownloadAllFiles = (t: Torrent) => {
     const handle = Number(t.id)
@@ -3075,8 +3085,7 @@ const Home = () => {
 
   // asked every time, never remembered: deleting all local bytes is destructive
   const onDeleteLocalFiles = async (t: Torrent) => {
-    const handle = Number(t.id)
-    if (!Number.isFinite(handle)) return
+    if (!Number.isFinite(Number(t.id))) return
     const ok = await confirm({
       title: intl.formatMessage({ id: 'Delete local files for {name}?', defaultMessage: 'Delete local files for {name}?' }, { name: t.name }),
       body: inFolder(t)
@@ -3085,11 +3094,11 @@ const Home = () => {
       confirmLabel: intl.formatMessage({ id: 'Delete local files', defaultMessage: 'Delete local files' }),
       tone: 'danger',
     })
-    if (!ok) return
-    client.deleteLocalFiles(handle)
+    const now = ok && rowNow(t)
+    if (now) client.deleteLocalFiles(Number(now.id))
   }
 
-  const removeWithFiles = (t: Torrent, pruneOrder = true) => {
+  const removeRow = (t: Torrent, deleteFiles = true, pruneOrder = true) => {
     // Nothing else would ever collect it: the worker deletes its own three key shapes on removal and
     // never clears the store, so a picture left behind here outlives the torrent it belongs to.
     if (t.infoHash) {
@@ -3097,7 +3106,7 @@ const Home = () => {
       if (pruneOrder) void removeFromListOrder({ hashes: [t.infoHash] })
     }
     if (t.state === 'missing') { if (t.infoHash) removeMissing(t.infoHash) }
-    else remove(Number(t.id), true)
+    else remove(Number(t.id), deleteFiles)
   }
 
   const onRecheck = (t: Torrent) => {
@@ -3113,20 +3122,14 @@ const Home = () => {
    * remembered, unlike the destructive one.
    */
   const onRemoveKeepingFiles = async (t: Torrent) => {
-    if (t.state !== 'missing') {
-      const ok = await confirm({
-        title: intl.formatMessage({ id: 'Remove {name} from the library?', defaultMessage: 'Remove {name} from the library?' }, { name: t.name }),
-        body: intl.formatMessage({ id: 'The downloaded files stay, but its progress is forgotten.', defaultMessage: 'The downloaded files stay, but its progress is forgotten.' }),
-        confirmLabel: intl.formatMessage({ id: 'Remove', defaultMessage: 'Remove' }),
-      })
-      if (!ok) return
-    }
-    if (t.infoHash) {
-      void forgetThumbnail(t.infoHash)
-      void removeFromListOrder({ hashes: [t.infoHash] })
-    }
-    if (t.state === 'missing') { if (t.infoHash) removeMissing(t.infoHash) }
-    else remove(Number(t.id), false)
+    if (t.state === 'missing') { removeRow(t); return }
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'Remove {name} from the library?', defaultMessage: 'Remove {name} from the library?' }, { name: t.name }),
+      body: intl.formatMessage({ id: 'The downloaded files stay, but its progress is forgotten.', defaultMessage: 'The downloaded files stay, but its progress is forgotten.' }),
+      confirmLabel: intl.formatMessage({ id: 'Remove', defaultMessage: 'Remove' }),
+    })
+    const now = ok && rowNow(t)
+    if (now) removeRow(now, false)
   }
 
 
@@ -3736,7 +3739,7 @@ const Home = () => {
     const pickedHashesToPrune: string[] = []
     for (const t of pickedNow()) {
       if (t.infoHash) pickedHashesToPrune.push(t.infoHash)
-      removeWithFiles(t, false)
+      removeRow(t, true, false)
       bulk.toggle(t)
     }
     if (pickedHashesToPrune.length) void removeFromListOrder({ hashes: pickedHashesToPrune })

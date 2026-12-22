@@ -20,7 +20,6 @@ import { render } from 'vitest-browser-react'
 const inspected: (number | null)[] = []
 const planned: [number, { wanted?: number[], firstLast?: boolean }][] = []
 const trackersAdded: [number, string[]][] = []
-const deleted: [number, number][] = []
 // what the engine answers an add of trackers with: the urls it refused
 let refusing: (urls: string[]) => Promise<string[]> = async () => []
 let detailCb: ((detail: any) => void) | null = null
@@ -31,7 +30,6 @@ vi.mock('../../src/torrent/client', () => {
     inspect: (handle: number | null) => { inspected.push(handle) },
     onDetail: (cb: (d: any) => void) => { detailCb = cb; return () => { detailCb = null } },
     setPlan: (handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push([handle, plan]) },
-    deleteFile: (handle: number, fileIndex: number) => { deleted.push([handle, fileIndex]) },
     addTrackers: (handle: number, urls: string[]) => { trackersAdded.push([handle, urls]); return refusing(urls) },
   }
   return { getTorrentClient: () => client, runningTorrentClient: () => null }
@@ -1037,7 +1035,6 @@ describe('the docked torrent details', () => {
     let answer = true
     const content = async (t: Torrent, handle: number | null = 7, saving: Record<number, number> = {}) => {
       planned.length = 0
-      deleted.length = 0
       asked.length = 0
       const screen = await render(
         <TorrentDetailDock
@@ -1058,18 +1055,18 @@ describe('the docked torrent details', () => {
       .map((row) => [...row.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Delete'))
     const shown = (screen: Screen) => deletes(screen).map((button) => !!button && getComputedStyle(button).visibility === 'visible')
 
-    it('asks with the bytes only the file holds, and deletes it on yes alone', async () => {
+    it('asks with the bytes only the file holds, and leaves it out on yes alone', async () => {
       const screen = await content(abc())
+      const ticked = () => [...screen.container.querySelectorAll<HTMLInputElement>('.row.file input')].map((box) => box.checked)
       expect(shown(screen)).toEqual([true, true, true])
       answer = false
       deletes(screen)[1]!.click()
       await expect.poll(() => asked).toEqual([['P/b.bin', 8]])
-      expect(deleted).toEqual([])
+      expect(ticked()).toEqual([true, true, true])
       answer = true
       deletes(screen)[1]!.click()
-      await expect.poll(() => deleted).toEqual([[7, 1]])
-      // left out at once, before the engine reports it
-      await expect.poll(() => [...screen.container.querySelectorAll<HTMLInputElement>('.row.file input')].map((box) => box.checked)).toEqual([true, false, true])
+      // at once, before the engine reports it
+      await expect.poll(ticked).toEqual([true, false, true])
     })
 
     it('keeps the button out of sight where every byte held is shared, and on the last file chosen', async () => {
