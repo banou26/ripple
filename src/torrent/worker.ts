@@ -2927,6 +2927,8 @@ const handleMessage = async (session: Session, m: any) => {
         }
         track(h, magnet, ih, savePath, ephemeral)
         applyEntry(h, known)
+        // the pass writes the files the person chose; it never parks a library torrent
+        if (known && !ephemeral) needsPriorityReset.add(h)
         /**
          * A hold settles this torrent's priorities the moment its layout lands.
          *
@@ -3180,6 +3182,7 @@ const handleMessage = async (session: Session, m: any) => {
       applyEntry(h, { ...known, wantedFiles: wanted ?? known?.wantedFiles, firstLast: firstLast || known?.firstLast })
       // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends, over by now
       if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
+      if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)
       await set(torrentKey(ih), bytes)
       const addedAt = Date.now()
       // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a

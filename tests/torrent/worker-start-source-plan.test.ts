@@ -3,7 +3,7 @@
 // after its files were deleted.
 import type { Persisted } from '../../src/torrent/library'
 
-import { expect, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals, sessions } from '../utils/worker-rig'
 
@@ -75,8 +75,8 @@ vi.mock('idb-keyval', () => {
     entry(PLAIN, { wantedFiles: [1] }),
     entry(SOURCE, { wantedFiles: [0], firstLast: true, saveTo: 'source', savePath: '/source/' + SOURCE }),
     entry(DELETED, { wantedFiles: [1], started: false }),
-    entry(MAGNET, { started: false }),
-    entry(FILE, { started: false }),
+    entry(MAGNET, { wantedFiles: [1], started: false }),
+    entry(FILE, { wantedFiles: [1], started: false }),
     entry(LINKED, { saveTo: 'source', savePath: '/source/' + LINKED }),
   ])
   for (const infoHash of [SOURCE, LINKED]) store.set('ripple:torrent:' + infoHash, new Uint8Array([1]))
@@ -89,39 +89,29 @@ vi.mock('idb-keyval', () => {
   }
 })
 
-it('writes a created torrent\'s stored file selection to the engine when the page starts it again', async () => {
+beforeAll(async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
-  // THE CONTROL: a download restored with a file left out has it skipped
-  await vi.waitFor(() => expect(engine.plans).toContain(`${engine.ids.get(PLAIN)}: 0 4`))
-
-  rig.send({ type: 'start-source', infoHash: SOURCE, handles: [{ name: 'E01.mkv' }, { name: 'E02.mkv' }] })
-  await vi.waitFor(() => expect(engine.ids.get(SOURCE)).toBeDefined())
-  await vi.waitFor(() => expect(engine.plans, 'the reload forgot the file selection').toContain(`${engine.ids.get(SOURCE)}: 7 4 0`), { timeout: 3_000 })
-  expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
-})
-
-it('downloads only the chosen files of a pack downloaded again, with nobody watching it', async () => {
-  rig.send({ type: 'start', infoHash: DELETED })
-  await vi.waitFor(() => expect(engine.ids.get(DELETED)).toBeDefined())
-  await vi.waitFor(() => expect(engine.plans, 'the whole pack is downloaded again').toContain(`${engine.ids.get(DELETED)}: 0 4`), { timeout: 3_000 })
-  expect(engine.paused).toEqual([])
-  expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 })
 
 it.each([
-  ['a reload', PLAIN],
-  ['its files allowed again', SOURCE],
-  ['its Download', DELETED],
-  ['its magnet added again', MAGNET, { type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + MAGNET }],
-  ['its .torrent added again', FILE, { type: 'add-torrent-file', bytes: new Uint8Array([1]), savePath: '/dl/' + FILE }],
-] as [string, string, object?][])('has its speed limits, its switches and its added tracker after %s', async (_way, infoHash, message) => {
+  ['a reload', PLAIN, '0 4'],
+  ['a reload, once its files are allowed again', SOURCE, '7 4 0', { type: 'start-source', infoHash: SOURCE, handles: [{ name: 'E01.mkv' }, { name: 'E02.mkv' }] }],
+  ['its Download', DELETED, '0 4', { type: 'start', infoHash: DELETED }],
+  ['its magnet added again', MAGNET, '0 4', { type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + MAGNET }],
+  ['its .torrent added again', FILE, '0 4', { type: 'add-torrent-file', bytes: new Uint8Array([1]), savePath: '/dl/' + FILE }],
+] as [string, string, string, object?][])('keeps what the person chose for it through %s', async (_way, infoHash, plan, message) => {
   if (message) rig.send(message)
-  await vi.waitFor(() => expect(engine.trackers.get(engine.ids.get(infoHash)!)).toEqual([TRACKER]))
-  expect(engine.limits.get(engine.ids.get(infoHash)!)).toEqual({ down: 200, up: 100 })
+  await vi.waitFor(() => expect(engine.ids.get(infoHash)).toBeDefined())
+  const h = engine.ids.get(infoHash)!
+  await vi.waitFor(() => expect(engine.plans, 'every file is downloaded').toContain(`${h}: ${plan}`), { timeout: 3_000 })
+  expect(engine.limits.get(h), 'its speed limits').toEqual({ down: 200, up: 100 })
   // a .torrent's check is over once its hash is known, and with it the one moment libtorrent takes super seeding off a
   // torrent that is not all there
-  expect(engine.flags.get(engine.ids.get(infoHash)!)! & SWITCHES).toBe(infoHash === FILE ? SWITCHES & ~SUPER_SEEDING : SWITCHES)
+  expect(engine.flags.get(h)! & SWITCHES, 'its switches').toBe(infoHash === FILE ? SWITCHES & ~SUPER_SEEDING : SWITCHES)
+  expect(engine.trackers.get(h), 'its added trackers').toEqual([TRACKER])
+  expect(engine.paused, 'nobody watches it, and it runs').toEqual([])
+  expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 })
 
 it('shares a torrent made here once its files are allowed, though its own link was opened before', async () => {

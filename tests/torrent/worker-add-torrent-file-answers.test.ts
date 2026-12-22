@@ -57,6 +57,8 @@ const entry = (hash: string) => (store.get('ripple:torrents') as Persisted[] | u
 const told = (handle: number) => log.filter((line) => line.startsWith(`${handle} `)).map((line) => line.slice(2))
 
 it('skips the files left out, in order, paused and first in the queue, as stored with its entry', async () => {
+  // listed with another choice, and not on this device: the answers win over it
+  store.set('ripple:torrents', [{ infoHash: ASKED, magnet: 'magnet:?xt=urn:btih:' + ASKED, savePath: '/dl', addedAt: 1, started: false, wantedFiles: [1] }] satisfies Persisted[])
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
 
