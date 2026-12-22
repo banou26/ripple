@@ -14,13 +14,13 @@ export type DownloadTorrent = {
   /** The id every read of this export travels under, so the engine plans the swarm around it. */
   viewer: string
   /**
-   * Ask the engine for bytes, naming the file the export is about to start at.
+   * Ask the engine for bytes, naming the files the export is about to read, in its order.
    *
    * Nothing is transferred until this is called. Reads carry the same viewer and re-anchor the
    * window themselves, so this only has to point the swarm at the right place; it exists so the
    * planning starts on the click rather than one sink handshake later.
    */
-  claim: (fileIndex: number) => void
+  claim: (toRead: number[]) => void
   /**
    * Stop asking for bytes, while staying on screen.
    *
@@ -143,17 +143,18 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
    * it, and the handle sits in `pendingViewing` being retried on every pump for the life of the
    * session.
    */
-  const claim = useCallback((fileIndex: number) => {
+  const claim = useCallback((toRead: number[]) => {
     if (handle == null || files === 0) return
+    const first = toRead[0] ?? -1
     // BULK, and this is the whole reason the flag exists. An export has no clock: it writes bytes to
     // disk as fast as they arrive and nothing is waiting on any particular one. Claiming it as
     // playback instead put a deadline on every piece of every 8 MiB read, which enlists libtorrent's
     // time-critical rescue to race peers for the same block and bin the loser. MEASURED on a 1446 MB
     // torrent: 2325 MB fetched and 879 MB wasted as a timed claim, 1454 MB and 8 MB as a bulk one.
-    // (viewer, handle, fileIndex, fromOffset, readLen, held, bulk). The trailing slots are easy to
+    // (viewer, handle, fileIndex, fromOffset, readLen, held, bulk, needs). The trailing slots are easy to
     // miscount: putting `true` one place to the left registers a HELD claim instead of a bulk one,
     // which downloads correctly and silently keeps every deadline. The test pins the whole list.
-    client.watch(viewerRef.current, handle, fileIndex >= 0 && fileIndex < files ? fileIndex : 0, undefined, undefined, false, true)
+    client.watch(viewerRef.current, handle, first >= 0 && first < files ? first : 0, undefined, undefined, false, true, toRead)
   }, [client, handle, files])
 
   /* The same registration the state subscription makes, which is what makes it a hold again. */

@@ -952,7 +952,11 @@ const filePieceRange = (h: number, fileIndex: number) => {
  * once every active player holds its remaining bytes (`playersHeld()`). A prepare inside a playing
  * torrent still waits for `playersHeld()` before adding bands alongside it.
  */
-type Viewer = { fileIndex: number, fromOffset: number, held?: boolean, bulk?: boolean, prepare?: boolean }
+/**
+ * `needs` names the files a save has yet to read, in its order. It reads each once, so one it has written may give its
+ * room to those to come; a bulk claim without it keeps the whole torrent.
+ */
+type Viewer = { fileIndex: number, fromOffset: number, held?: boolean, bulk?: boolean, prepare?: boolean, needs?: number[] }
 const viewers = new Map<number, Map<string, Viewer>>()
 let preparing = false
 const playerHeld = (h: number, v: Viewer): boolean => {
@@ -1119,21 +1123,26 @@ const keepSlackMissing = (h: number) => {
   if (held.length && w.slack.end - w.slack.start - held.length < 2) session?.forgetPieces(h, held)
 }
 
-// a cache torrent only players and prepared files are on, so nothing writes a file none of them is on: a held or bulk
-// claim, or a stored plan, is a download page still wanting the others
+const claimsOn = (h: number) => [...viewers.get(h)?.values() ?? []]
+
+const claimedFiles = (h: number) => new Set(claimsOn(h).flatMap((v) => [v.fileIndex, ...v.needs ?? []]))
+
+// a cache torrent nothing writes a file of but the claimed ones: a held claim, a bulk one that names no files, or a
+// stored plan no save is at, is a download page still wanting the others
 const onlyViewed = (h: number) => isCacheSavePath(savePathByHandle.get(h)) && ephemeralHandles.has(h)
-  && ![...viewers.get(h)?.values() ?? []].some((v) => v.held || v.bulk) && planIsDefault(planByHandle.get(h) ?? {})
+  && claimsOn(h).every((v) => !v.held && (!v.bulk || v.needs))
+  && (claimsOn(h).some((v) => v.needs) || planIsDefault(planByHandle.get(h) ?? {}))
 
 /**
- * The chunks of a watched cache torrent's files that no claim is on, as an episode left for the next one in a batch.
+ * The chunks of a watched cache torrent's files that no claim is on, as an episode left for the next one in a batch, or
+ * one already in the zip being saved.
  * A piece can span two files, so a chunk with a piece reaching into a claimed file or a read in flight stays.
  */
 const leftBehind = (h: number) => {
-  const claims = [...viewers.get(h)?.values() ?? []]
   const files = session?.files(h)
   const savePath = savePathByHandle.get(h)
-  if (!files || savePath === undefined || !onlyViewed(h) || !claims.some((v) => !v.prepare) || !bounded() || exported(h)) return []
-  const claimed = new Set(claims.map((v) => v.fileIndex))
+  if (!files || savePath === undefined || !onlyViewed(h) || !claimsOn(h).some((v) => !v.prepare) || !bounded() || exported(h)) return []
+  const claimed = claimedFiles(h)
   const chunkBytes = cache.chunkBytesOf(savePath)
   const geometry = ({ offset, size }: { offset: number, size: number }) => ({ offset, size, pieceLength: files.pieceLength })
   const guarded = files.files.flatMap((f, i) => (claimed.has(i) ? [piecesOf(geometry(f), 0, f.size)] : pinnedOf(h, i, geometry(f))))
@@ -1595,7 +1604,7 @@ const replan = (h: number) => {
   if (!next && giving.has(h)) void dropOutside(h)
 }
 
-const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number, held = false, bulk?: boolean, prepare = false) => {
+const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number, held = false, bulk?: boolean, prepare = false, needs?: number[]) => {
   // A read is dispatched without waiting on the command queue, so one issued against a torrent the
   // budget pass has just evicted arrives here afterwards. Recreating the entry would resurrect a
   // dead handle, and the engine reuses a handle number for the same infohash, so the entry would
@@ -1613,6 +1622,8 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
   // it was bulk would put the deadlines straight back and take the waste with them.
   const was = watching.get(viewer)
   const kind = bulk ?? was?.bulk
+  // its reads moving on to a file say that the ones before it are done
+  const toRead = needs ?? was?.needs?.slice(Math.max(0, was.needs.indexOf(resolvedIndex)))
   // `held: undefined` rather than `false`, so the entry a real claim writes is shaped exactly as it
   // was before holds existed and nothing downstream has to know the difference
   watching.set(viewer, {
@@ -1621,6 +1632,7 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
     ...(held ? { held } : {}),
     ...(kind ? { bulk: kind } : {}),
     ...(prepare ? { prepare } : {}),
+    ...(toRead ? { needs: toRead } : {}),
   })
   if (first) { touchUsed(h); newlyWatched.add(h); headFirst.add(h) }
   // a seek, or a second viewer, is planned whole at once
@@ -1763,8 +1775,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
     }
     const refusal = live.refusedFile(files.storageIndex)
     // the record outlives the claim, and a file left behind owes nothing for a write nothing makes
-    const unwritten = onlyViewed(h) && ![...watching.values()].some((v) => v.fileIndex === refusal)
-    if (refusal !== undefined && !unwritten) refused.push(await measure(refusal))
+    if (refusal !== undefined && !(onlyViewed(h) && !claimedFiles(h).has(refusal))) refused.push(await measure(refusal))
     const gone = leftBehind(h)
     let spare = 0
     // a chunk that stays is counted whole, so this is never more than the drop gives back
@@ -3799,7 +3810,7 @@ const handleMessage = async (session: Session, m: any) => {
       // a move carrying a read length is a reader advancing, so it takes the same re-anchor test a read
       // takes; without one it is a user seek, which moves the anchor unconditionally
       if (m.readLen != null) anchorSequential(m.viewer, m.handle, m.fileIndex, m.fromOffset ?? 0, m.readLen)
-      else watch(m.viewer, m.handle, typeof m.fileIndex === 'number' ? m.fileIndex : (m.prepare === true ? -1 : 0), m.fromOffset ?? 0, m.held === true, m.bulk === true ? true : undefined, m.prepare === true)
+      else watch(m.viewer, m.handle, typeof m.fileIndex === 'number' ? m.fileIndex : (m.prepare === true ? -1 : 0), m.fromOffset ?? 0, m.held === true, m.bulk === true ? true : undefined, m.prepare === true, Array.isArray(m.needs) ? m.needs : undefined)
       pumpWhileWaiting()
     } else if (m.type === 'unwatch') {
       unwatch((viewer) => viewer === m.viewer)

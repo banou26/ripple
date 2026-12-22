@@ -31,7 +31,8 @@ const FILES = [
 ]
 
 /** Every file index the page has asked the engine to fetch, in order. Empty means nothing is moving. */
-const claimed: number[] = []
+/** The files each claim names, the one the save starts at first. */
+const claimed: number[][] = []
 /** Every plan the page has sent the engine, which is what decides what the swarm is asked for. */
 const planned: { wanted?: number[], firstLast?: boolean }[] = []
 /** How many times the page has handed its claim back, which is what stops the fetching. */
@@ -69,7 +70,7 @@ const torrent = (over: Partial<DownloadTorrent> = {}): DownloadTorrent => ({
     setPlan: (_handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push(plan) },
     resume: (handle: number) => { resumed.push(handle) },
   } as unknown as DownloadTorrent['client'],
-  claim: (fileIndex: number) => { claimed.push(fileIndex) },
+  claim: (toRead: number[]) => { claimed.push(toRead) },
   release: () => { released.count++ },
   snapshot: {
     handle: 7,
@@ -473,13 +474,13 @@ describe('the download route', () => {
     await screen.getByRole('button', { name: 'Download' }).click()
 
     // the ENGINE index of the chosen file, not its position in the selection
-    expect(claimed).toEqual([2])
+    expect(claimed).toEqual([[2]])
   })
 
-  it('claims the first file of a zip, which is where the archive starts writing', async () => {
+  it('claims the files of a zip, the first one first, which is where the archive starts writing', async () => {
     const screen = await mount('&files=1-2')
     await screen.getByRole('button', { name: /Download 2 files as .zip/ }).click()
-    expect(claimed).toEqual([1])
+    expect(claimed).toEqual([[1, 2]])
   })
 
   /**
@@ -568,7 +569,7 @@ describe('the download route', () => {
 
     expect(saved.file.map((f) => f.index)).toEqual([0, 2])
     // and the engine was pointed at each in turn, rather than left anchored on the first
-    expect(claimed).toEqual([0, 2])
+    expect(claimed).toEqual([[0], [2]])
   })
 
   it('says which files have already landed, so somebody coming back knows what is left', async () => {
@@ -730,7 +731,7 @@ describe('the download route', () => {
     const screen = await mount()
     await expect.element(screen.getByRole('button', { name: /Download 4 files/ })).toBeInTheDocument()
     await screen.getByRole('button', { name: 'Download E03.mkv', exact: true }).click()
-    expect(claimed).toEqual([2])
+    expect(claimed).toEqual([[2]])
   })
 
   it('resumes a user-paused torrent before starting a download when chosen bytes are missing', async () => {

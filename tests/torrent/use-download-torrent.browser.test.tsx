@@ -69,7 +69,7 @@ const snapshot = () => ({
 } as unknown as TorrentSnapshot)
 
 /** Exposes the hook's own functions to the test, since a hook cannot be called outside a render. */
-const Harness = ({ onReady }: { onReady: (api: { claim: (i: number) => void, release: () => void }) => void }) => {
+const Harness = ({ onReady }: { onReady: (api: { claim: (toRead: number[]) => void, release: () => void }) => void }) => {
   const { useDownloadTorrent } = api
   const { claim, release, handle } = useDownloadTorrent(MAGNET)
   if (handle != null) onReady({ claim, release })
@@ -89,7 +89,7 @@ describe('the download page hook', () => {
 
   /** Renders the hook, gives the engine a handle, and hands back what the page would be holding. */
   const mounted = async () => {
-    const held: { current: { claim: (i: number) => void, release: () => void } | null } = { current: null }
+    const held: { current: { claim: (toRead: number[]) => void, release: () => void } | null } = { current: null }
     render(<Harness onReady={(a) => { held.current = a }}/>)
     // the subscription is made in an effect, so it exists a turn after the render returns
     await expect.poll(() => typeof emit).toBe('function')
@@ -109,12 +109,13 @@ describe('the download page hook', () => {
      */
     expect(watched[0]).toEqual(['viewer-1', 7, 0, 0, undefined, true])
 
-    page.claim(1)
+    page.claim([1, 3])
     // an ACTIVE claim: held false, which is what makes the engine plan the swarm around this file,
     // and BULK true, which is what keeps piece deadlines off an export. The whole argument list is
     // asserted rather than a prefix: the two flags are adjacent booleans, and swapping them still
     // downloads the file correctly while quietly restoring every deadline and 61% of extra traffic.
-    expect(watched[1]).toEqual(['viewer-1', 7, 1, undefined, undefined, false, true])
+    // Last, the files it is to read: the engine may give up any other where the browser has no more room.
+    expect(watched[1]).toEqual(['viewer-1', 7, 1, undefined, undefined, false, true, [1, 3]])
 
     page.release()
     expect(watched[2], 'release must hand back a HELD claim, not re-claim file 0').toEqual(
@@ -170,8 +171,8 @@ describe('the download page hook', () => {
   /** An index the torrent does not have plans NOTHING in the engine, so it is clamped rather than sent. */
   it('clamps a claim to a file the torrent actually has', async () => {
     const page = await mounted()
-    page.claim(9)
-    expect(watched[1]).toEqual(['viewer-1', 7, 0, undefined, undefined, false, true])
+    page.claim([9])
+    expect(watched[1]).toEqual(['viewer-1', 7, 0, undefined, undefined, false, true, [9]])
   })
 })
 

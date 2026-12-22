@@ -273,7 +273,11 @@ export type TorrentClient = {
    * makes, so it is passed once when the claim is taken. See the note on `Viewer` in worker.ts for
    * what it is worth (measured 1.617x the payload fetched without it, 1.011x with).
    */
-  watch: (viewer: string, handle: number, fileIndex: number, fromOffset?: number, readLen?: number, held?: boolean, bulk?: boolean) => void
+  /**
+   * `needs` names the files a save is to read, in its order: where the browser runs short of room, the ones it has read
+   * give theirs to the ones to come.
+   */
+  watch: (viewer: string, handle: number, fileIndex: number, fromOffset?: number, readLen?: number, held?: boolean, bulk?: boolean, needs?: number[]) => void
   /**
    * Claim a file's head and tail ahead of playing it. Separate torrents start under a download cap
    * until active players finish their remaining bytes; same-torrent packs wait until then. Omitting
@@ -897,7 +901,7 @@ export const createTorrentClient = (): EngineClient => {
     importStart: (infoHash, magnet) => ask({ type: 'import-start', infoHash, magnet }, IMPORT_START_TIMEOUT),
     importTorrent: (infoHash, magnet, resume) => send({ type: 'import', infoHash, magnet, resume }, [resume.buffer]),
     newViewerId: () => `${docId}:${++viewerId}`,
-    watch: (viewer, handle, fileIndex, fromOffset = 0, readLen, held, bulk) => send({ type: 'watch', viewer, handle, fileIndex, fromOffset, readLen, held: held === true, bulk: bulk === true }),
+    watch: (viewer, handle, fileIndex, fromOffset = 0, readLen, held, bulk, needs) => send({ type: 'watch', viewer, handle, fileIndex, fromOffset, readLen, held: held === true, bulk: bulk === true, needs }),
     prepare: (viewer, handle, fileIndex) => send({ type: 'watch', viewer, handle, ...(fileIndex === undefined ? {} : { fileIndex }), fromOffset: 0, prepare: true }),
     unwatch: (viewer) => send({ type: 'unwatch', viewer }),
     destroy: () => {

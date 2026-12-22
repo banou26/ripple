@@ -960,7 +960,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
      * are not always the same set: a row's own Download button can name a file nobody ticked.
      */
     plan(chosen.map((file) => file.index))
-    claim(chosen[0]!.index)
+    claim(chosen.map((file) => file.index))
     const controller = new AbortController()
     abortRef.current = controller
     setFailure(null)
