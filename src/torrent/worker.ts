@@ -3224,7 +3224,10 @@ const handleMessage = async (session: Session, m: any) => {
       }
       // ephemeral is passed through: the first-run sample belongs in the cache the budget pass may
       // reclaim rather than in the library for good
-      track(h, '', null, savePath, m.ephemeral === true)
+      // Its hashes alone, which are what its file's magnet starts with. Known from the first state on, since the page
+      // draws a torrent without them beside its own entry, as two.
+      let made = file?.magnet.replace(/&dn=.*/, '') ?? ''
+      track(h, made, named, savePath, m.ephemeral === true)
       // The add dialog's answers, as a restore applies an entry's: nothing could be sent for this handle before it existed.
       // Held in upload mode until the pump writes the plan, as a page's magnet is: a .torrent has its layout from the
       // add, so libtorrent would ask for pieces before that pump, which is also where the pause lands.
@@ -3238,9 +3241,12 @@ const handleMessage = async (session: Session, m: any) => {
       if (m.paused === true) { setStopReason(h, 'user'); wantPause(h) }
       if (m.top === true) session.moveInQueue(h, 'top')
       recovery.hold(h, Date.now())
-      // the infohash lands with the add alert, popped by the 500ms loop
-      let hash: string | null = null
-      for (let i = 0; i < 40 && !(hash = session.infohash(h)); i++) await new Promise((r) => setTimeout(r, 250))
+      // a tick brings its add alert, and with that its files, so its row has its name at once
+      session.tick()
+      session.popAlerts()
+      // the alert has the infohash too, for a file only the engine can read
+      let hash = named
+      for (let i = 0; i < 40 && !hash && !(hash = session.infohash(h)); i++) await new Promise((r) => setTimeout(r, 250))
       // read before the check below, as nothing may wait between that check and the track
       const known = (await loadList()).find((e) => sameInfoHash(e.infoHash, hash))
       // a remove or an account switch during the poll already tore this handle down, and re-tracking would resurrect a torrent with no persisted entry
@@ -3271,19 +3277,21 @@ const handleMessage = async (session: Session, m: any) => {
        * The v1 form is left EXACTLY as it was, because every entry already in somebody's library
        * carries that string and it is compared, not re-derived.
        */
-      const v2 = session.infohashV2(h)
-      const made = 'magnet:?' + [
-        ...(hash.length === 40 ? [`xt=urn:btih:${hash}`] : []),
-        // `1220` is the multihash prefix, sha2-256 of 32 bytes: part of the urn, never of the id
-        ...(v2 ? [`xt=urn:btmh:1220${v2}`] : []),
-      ].join('&')
+      if (!made) {
+        const v2 = session.infohashV2(h)
+        made = 'magnet:?' + [
+          ...(hash.length === 40 ? [`xt=urn:btih:${hash}`] : []),
+          // `1220` is the multihash prefix, sha2-256 of 32 bytes: part of the urn, never of the id
+          ...(v2 ? [`xt=urn:btmh:1220${v2}`] : []),
+        ].join('&')
+      }
       const magnet = [asked && m.magnet, known?.magnet].find((given) => given && magnetInfoHash(given) === ih) ?? made
       track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
       // the add's own answers over what the entry had, as the upsert below merges them
       applyEntry(h, { ...known, ...(answered
         ? { wantedFiles: wanted, firstLast, switches: (known?.switches ?? 0) & ~TORRENT_FLAG.sequentialDownload }
         : { wantedFiles: wanted ?? known?.wantedFiles }) })
-      // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends, over by now
+      // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends
       if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
       if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)
       await set(torrentKey(ih), bytes)
@@ -3299,6 +3307,8 @@ const handleMessage = async (session: Session, m: any) => {
           ...saveTo,
         },
       )
+      // the row its entry stands for, or the page draws it as one still starting until the next state
+      postState()
       if (m.top === true) await keepQueueOrder(session)
       /*
        * Released HERE and not by the page, because the gap is between the two.

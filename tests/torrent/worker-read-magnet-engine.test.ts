@@ -1,4 +1,5 @@
 // The real engine reads a magnet's .torrent off a peer without asking it for a piece, and the torrent can be added after.
+// A .torrent added is one row on the page from the start.
 import type { Session } from 'libtorrent-wasm'
 import type { Persisted } from '../../src/torrent/library'
 
@@ -8,8 +9,10 @@ import { duplexPair } from 'node:stream'
 import { expect, it, vi } from 'vitest'
 
 import { LIST_KEY } from '../../src/torrent/library'
+import { magnetInfoHash } from '../../src/torrent/magnet'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { REFERENCE_CASES } from './reference-torrents'
 
 const SINTEL = readFileSync(new URL('../../src/assets/sintel.torrent', import.meta.url))
 const HASH = '08ada5a7a6183aae1e09d831df6748d566095a10'
@@ -21,6 +24,8 @@ const engine = vi.hoisted(() => ({
   written: 0,
 }))
 const store = vi.hoisted(() => new Map<string, unknown>())
+/** How long the library's list takes to read. */
+const disk = vi.hoisted(() => ({ ms: 0 }))
 /** Files kept in memory, counting what is written: a reader writes nothing. */
 const memory = vi.hoisted(() => () => ({
   onNewStorage: () => {},
@@ -57,7 +62,10 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => memory(),
 }))
 vi.mock('idb-keyval', () => ({
-  get: async (key: string) => store.get(key),
+  get: async (key: string) => {
+    if (disk.ms && key === 'ripple:torrents') await new Promise((resolve) => setTimeout(resolve, disk.ms))
+    return store.get(key)
+  },
   set: async (key: string, value: unknown) => { store.set(key, value) },
   del: async (key: string) => { store.delete(key) },
   update: async (key: string, fn: (prev: unknown) => unknown) => { store.set(key, fn(store.get(key))) },
@@ -105,3 +113,24 @@ it('has a torrent added while its magnet is read run as any other', async () => 
     expect(status!.flags & 1).toBe(0)
   }, { timeout: 5_000 })
 }, 15_000)
+
+it.each([
+  ['v1', 0],
+  // longer than the worker waits between two states
+  ['hybrid', 1_200],
+] as const)('has a %s .torrent just added as one row, with its files, when the list takes %i ms to read', async (format, ms) => {
+  const bytes = new Uint8Array(Buffer.from(REFERENCE_CASES[0]!.torrents[format], 'base64'))
+  const hash = magnetInfoHash((await readTorrentFile(bytes))!.magnet)!
+  const others = engine.worker!.torrents().length
+  const from = rig.posted.length
+  disk.ms = ms
+  rig.send({ type: 'add-torrent-file', bytes, savePath: `/dl/${hash}` })
+  const listed = () => rig.posted.findIndex((m, i) => i >= from && m.type === 'list' && (m.list as Persisted[]).some((e) => e.infoHash === hash))
+  await vi.waitFor(() => expect(listed()).toBeGreaterThan(0), { timeout: 10_000 })
+  disk.ms = 0
+  // the page joins the engine's row to its entry by the hash in the magnet
+  const rows = rig.posted.slice(from).filter((m) => m.type === 'state').map((m) => (m.torrents as { magnet: string, files: unknown }[])[others]).filter(Boolean)
+  expect(rows.map((row) => magnetInfoHash(row!.magnet))).toEqual(rows.map(() => hash))
+  expect(rig.posted[listed() + 1]).toMatchObject({ type: 'state' })
+  expect(rows.at(-1)?.files).toMatchObject({ files: expect.any(Array) })
+}, 20_000)
