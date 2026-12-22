@@ -3042,8 +3042,8 @@ const Home = () => {
       } catch { return false }
     }
 
-    // Protocol-handler launches arrive as /?magnet=... in the address bar.
-    addFromLaunchUrl(window.location.href)
+    // Protocol-handler launches arrive as /?magnet=... in the address bar, and never in a frame, whose page wrote the address.
+    if (!isFramed()) addFromLaunchUrl(window.location.href)
     // Left in place, a torrent the user removed comes back on the next reload and the list sync pushes that resurrection to every other device
     if (window.location.search.includes('magnet=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.hash)
