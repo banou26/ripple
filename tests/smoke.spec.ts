@@ -82,7 +82,6 @@ test('the library boots, the engine reports in, and a first run offers the sampl
 
   await page.goto('/')
 
-  await expect(page.getByText('Ripple is open in another tab.')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Ripple', exact: true })).toBeVisible()
   await engineReady(page)
 

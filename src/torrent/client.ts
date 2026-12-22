@@ -942,6 +942,7 @@ export const getTorrentClient = (): TorrentClient => {
   const follow = followVpn
   stopFollowingVpn = onVpnStored(() => { void follow() })
 
+  // a page without Web Locks has no storage for the engine either: it starts only to say so
   if (!hasWebLocks()) {
     startEngine()
     return client

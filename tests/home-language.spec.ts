@@ -1239,7 +1239,7 @@ test.describe('in each language', () => {
         await expectAllTranslated(page, language, await groupSurfaces(page, width, browserName))
       })
 
-      test(`${language} at ${width} px: a tab another took over, and an update on its way, fit, in the language`, async ({ page }) => {
+      test(`${language} at ${width} px: an update on its way fits, in the language`, async ({ page }) => {
         const { words, cut, read } = walk(page, width)
         await opening(page, language)
         await page.setViewportSize({ width, height: 844 })
@@ -1250,24 +1250,6 @@ test.describe('in each language', () => {
         await expect(page.locator('body > [role=status]')).toBeVisible()
         await read('updating')
         await expectAllTranslated(page, language, { words, cut })
-
-        // with no Web Locks only one tab runs, the first
-        const noLocks = () => { delete (Navigator.prototype as unknown as { locks?: LockManager }).locks }
-        const context = page.context()
-        const pages = [await context.newPage(), await context.newPage()]
-        for (const tab of pages) {
-          await prepare(tab)
-          await opening(tab, language)
-          await tab.setViewportSize({ width, height: 844 })
-          await tab.addInitScript(noLocks)
-        }
-        await pages[0]!.goto(origin)
-        await pages[0]!.locator('footer').waitFor()
-        await pages[1]!.goto(origin)
-        await expect(pages[1]!.getByRole('button')).toHaveCount(1)
-        const taken = walk(pages[1]!, width)
-        await taken.read('another tab')
-        await expectAllTranslated(pages[1]!, language, taken)
       })
     }
   }

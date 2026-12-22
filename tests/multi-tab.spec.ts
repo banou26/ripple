@@ -59,8 +59,6 @@ test('a second tab borrows the first tab\'s engine, then takes it over when that
 
   const b = await openTab(context)
 
-  await expect(b.getByText('Ripple is open in another tab.')).toHaveCount(0)
-
   // only the tab running the engine decides, so a first visit open twice is offered the sample once.
   // Past DEMO_GRACE (8 s), which a borrowing tab that decided would wait out from its first state.
   await b.waitForTimeout(12_000)
