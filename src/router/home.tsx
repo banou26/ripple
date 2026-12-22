@@ -2843,7 +2843,10 @@ const Home = () => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const read = await readTorrentFile(bytes)
       const ih = read && magnetInfoHash(read.magnet)
-      if (isKept(ih)) {
+      const entry = entryOf(ih)
+      // a private torrent that is not on this device needs this file, and its Download asks for it. One made here has no Download
+      const wantsFile = entry?.private && entry.started === false && entry.saveTo !== 'source'
+      if (isKept(ih) && !wantsFile) {
         showToast(intl.formatMessage({ id: 'Already in your list', defaultMessage: 'Already in your list' }))
         continue
       }
@@ -2855,7 +2858,7 @@ const Home = () => {
       showToast(intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: file.name }))
     }
     if (!pendingRef.current) askNext()
-  }, [addTorrentFile, showToast, addDialog, askNext, isKept, intl])
+  }, [addTorrentFile, showToast, addDialog, askNext, entryOf, isKept, intl])
 
   /**
    * The share dialog's two inputs. Neither adds anything to the library.
