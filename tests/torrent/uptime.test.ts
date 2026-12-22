@@ -3,51 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Totals } from '../../src/torrent/uptime'
 
 import { startLanguage } from '../../src/i18n'
-import { NO_UPTIME, WRITE_EVERY_SECONDS, accumulate, formatDuration, mergeTotals, sessionTotals, totalUptime, worthWriting, writeDuration } from '../../src/torrent/uptime'
+import { WRITE_EVERY_SECONDS, accumulate, formatDuration, mergeTotals, sessionTotals, worthWriting, writeDuration } from '../../src/torrent/uptime'
 
 const at = (activeSeconds: number, seedingSeconds = 0) => ({ activeSeconds, seedingSeconds })
-
-describe('accumulating across sessions', () => {
-  it('adds this session onto what was stored', () => {
-    expect(totalUptime(at(900, 300), at(0, 0), at(60, 20))).toEqual(at(960, 320))
-  })
-
-  /**
-   * THE CASE THE DELTA EXISTS FOR. A resume blob restores libtorrent's own counters, so the engine
-   * begins this session already reading 900 seconds, and the stored total already contains those
-   * same 900. Adding the engine's reading rather than the delta would count them twice, and the
-   * figure would roughly double on every reload: a torrent seeded for a day would claim a week
-   * inside a week.
-   */
-  it('does not count time twice when the engine restored its own counters', () => {
-    expect(totalUptime(at(900, 300), at(900, 300), at(960, 320))).toEqual(at(960, 320))
-  })
-
-  it('starts from nothing for a torrent that has never been recorded', () => {
-    expect(totalUptime(undefined, at(0, 0), at(45, 5))).toEqual(at(45, 5))
-    expect(totalUptime(NO_UPTIME, at(0, 0), at(45, 5))).toEqual(at(45, 5))
-  })
-
-  /**
-   * A recheck resets libtorrent's timers, and so does re-adding a torrent whose blob was deleted.
-   * Time already counted is not something to give back, so the delta floors at zero rather than
-   * subtracting: without this the total would fall, and a number that goes backwards reads as a bug
-   * whichever way it is explained.
-   */
-  it('never subtracts when the engine restarts its own clock', () => {
-    expect(totalUptime(at(900, 300), at(900, 300), at(0, 0))).toEqual(at(900, 300))
-    expect(totalUptime(at(900, 300), at(900, 300), at(10, 2))).toEqual(at(900, 300))
-  })
-
-  it('ignores a stored value that is not a usable number', () => {
-    expect(totalUptime({ activeSeconds: NaN, seedingSeconds: -5 }, at(0, 0), at(30, 10))).toEqual(at(30, 10))
-  })
-
-  it('tracks the two clocks independently', () => {
-    // running the whole time, seeding for only part of it
-    expect(totalUptime(at(100, 0), at(0, 0), at(50, 10))).toEqual(at(150, 10))
-  })
-})
 
 describe('when it is worth writing to disk', () => {
   it('waits until enough has accumulated to be worth a transaction', () => {
@@ -167,6 +125,17 @@ describe('accumulating every counter, not just the seconds', () => {
     expect(accumulate(stored, atAdd, now)).toEqual({
       activeSeconds: 500, seedingSeconds: 0, downloaded: 0, uploaded: 9_000, wasted: 0,
     })
+  })
+
+  // a resume blob restores the engine's own counters, which the stored total already holds
+  it('does not count twice what the engine restored', () => {
+    const before = engine({ activeSeconds: 900, uploaded: 300 })
+    expect(accumulate(before, before, engine({ activeSeconds: 960, uploaded: 320 }))).toEqual(engine({ activeSeconds: 960, uploaded: 320 }))
+  })
+
+  it('starts from nothing where what was stored is absent or not a usable number', () => {
+    expect(accumulate(undefined, engine(), engine({ activeSeconds: 45 }))).toEqual(engine({ activeSeconds: 45 }))
+    expect(accumulate(engine({ activeSeconds: NaN, uploaded: -5 }), engine(), engine({ activeSeconds: 30, uploaded: 10 }))).toEqual(engine({ activeSeconds: 30, uploaded: 10 }))
   })
 
   it('reports the session delta on its own, which is what sits beside the total', () => {

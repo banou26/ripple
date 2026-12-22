@@ -77,10 +77,7 @@ export type Persisted = {
    * torrent created from the user's own files has no blob by design. `uptime.ts` has the detail and
    * the rule that stops the two mechanisms counting the same seconds twice.
    *
-   * Device-local, like `started` and `paused`. Time spent running is a fact about this browser, not
-   * about the torrent, so it has no business being mirrored to another machine. The cloud backup
-   * builds an explicit projection of seven named fields rather than sending an entry whole, so these
-   * stay out of it by construction rather than by anyone remembering to exclude them.
+   * Synced between devices with the bytes below, by the highest of each.
    */
   activeSeconds?: number, seedingSeconds?: number,
   /**
@@ -91,7 +88,7 @@ export type Persisted = {
    * never again, so a library left seeding reports whatever it had uploaded seconds after it
    * finished. That reads as the upload total resetting on every reload.
    *
-   * Unlike the seconds, these DO travel between devices. The owner asked for stats that agree across
+   * These travel between devices. The owner asked for stats that agree across
    * their machines, and the merge is a maximum rather than a sum: a laptop on 3 GB and a desktop on
    * 2 GB both end on 3 GB. See `mergeTotals` in uptime.ts for why a maximum is the one merge that can
    * be run in any order, any number of times, without moving a number backwards.

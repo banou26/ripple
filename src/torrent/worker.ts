@@ -21,7 +21,7 @@ import { hasMissingWantedPiece } from './missing-pieces'
 import { NO_INBOUND, countInbound } from './inbound'
 import type { Totals, Uptime } from './uptime'
 
-import { NO_TOTALS, NO_UPTIME, TOTAL_KEYS, accumulate, mergeTotals, sessionUptime, totalUptime, worthWriting } from './uptime'
+import { NO_TOTALS, NO_UPTIME, TOTAL_KEYS, accumulate, mergeTotals, sessionUptime, worthWriting } from './uptime'
 import { MARGIN_BYTES, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
 import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND, chunksReached, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
 // aliased: `storage` at module scope here is the hybrid backend, and the ponyfill's is
@@ -278,6 +278,7 @@ const post = (msg: any, transfer?: Transferable[]) => (self as any).postMessage(
 const snapshot = (): TorrentSnapshot[] =>
   handles.map((h) => {
     const bf = session!.bitfield(h)
+    const totals = totalsOf(h)
     return {
       handle: h,
       magnet: magnetByHandle.get(h) ?? '',
@@ -292,29 +293,14 @@ const snapshot = (): TorrentSnapshot[] =>
       ...(noPeersSince.has(h) ? { noPeersSince: noPeersSince.get(h) } : {}),
       ...(unavailableSince.has(h) ? { unavailableSince: unavailableSince.get(h) } : {}),
       swarmDownloads: Math.max(-1, ...(session?.lastTrackers(h).map((t) => t.downloaded) ?? [])),
-      // the ACCUMULATED totals, not the engine's session-only counters; see uptime.ts
-      uptime: uptimeOf(h),
+      uptime: totals,
       // and what this session put into them, so the panel can read "total (x this session)"
       sessionUptime: sessionUptimeOf(h),
       // the accumulated byte counters, for the same reason the seconds are accumulated: libtorrent's
       // own survive only in a resume blob a finished torrent stops being given
-      totals: totalsOf(h),
+      totals,
     }
   })
-
-/**
- * This torrent's run time across every session: what was stored, plus what this session has added.
- *
- * Computed on every broadcast rather than kept as a counter, because the engine's reading is the one
- * moving part and reading it is free. Written back to the library on a much slower cadence, since
- * the number on screen comes from here and only a crash can lose the difference.
- */
-const uptimeOf = (h: number) => {
-  const now = session?.status(h)
-  const atAdd = uptimeAtAdd.get(h)
-  if (!now || !atAdd) return uptimeStored.get(h) ?? NO_UPTIME
-  return totalUptime(uptimeStored.get(h), atAdd, now)
-}
 
 /*
  * What this session has added, sent alongside the total so the panel can show both.
@@ -525,8 +511,7 @@ const untrack = (h: number) => {
   wantPaused.delete(h); wantStarted.delete(h); resumeRetry.delete(h)
   viewers.delete(h); newlyWatched.delete(h); pendingViewing.delete(h); needsPriorityReset.delete(h); planByHandle.delete(h)
   limitsByHandle.delete(h)
-  uptimeAtAdd.delete(h); uptimeStored.delete(h)
-  totalsAtAdd.delete(h); totalsStored.delete(h)
+  uptimeAtAdd.delete(h); totalsAtWrite.delete(h); totalsStored.delete(h)
   ephemeralHandles.delete(h); lastReadAt.delete(h); wokenByRead.delete(h); needsRootEntry.delete(h); holdingUpload.delete(h)
   headFirst.delete(h)
   prepareCap.delete(h)
@@ -600,13 +585,6 @@ const PREPARE_BYTES_PER_SECOND = 128 * 1024
 const prepareCap = new Map<number, number>()
 
 /**
- * What the engine's own run timers read when each torrent was added, and the totals last written.
- *
- * The first is what makes the accumulation a DELTA rather than a sum: a torrent restored from a
- * resume blob starts this session with libtorrent's counters already advanced, and the stored total
- * already contains those seconds. `uptime.ts` carries the argument.
- */
-/**
  * How often the accumulated counters are allowed to reach the cloud.
  *
  * Not a display cadence: the numbers on screen come from the snapshot twice a second either way.
@@ -616,19 +594,11 @@ const prepareCap = new Map<number, number>()
 const COUNTER_BROADCAST_MS = 5 * 60_000
 let lastCounterBroadcast = 0
 
-const uptimeAtAdd = new Map<number, { activeSeconds: number, seedingSeconds: number }>()
-const uptimeStored = new Map<number, { activeSeconds: number, seedingSeconds: number }>()
-
-/*
- * The same two maps for the BYTE counters, kept apart from the seconds only because the seconds were
- * here first and are read by more places.
- *
- * `readingOf` is what makes the two comparable: libtorrent names these `allTimeDownload` and
- * `allTimeUpload` on its status, and the accumulator wants them under the names the library entry
- * uses, so the rename happens once here rather than at each of the four call sites.
- */
-const totalsAtAdd = new Map<number, Totals>()
+/** What the engine's run timers read as each torrent joined, which is where its time this session is counted from. */
+const uptimeAtAdd = new Map<number, Uptime>()
+/** The lifetime totals last written for each torrent, and what the engine read then: a total is the first plus what came since. */
 const totalsStored = new Map<number, Totals>()
+const totalsAtWrite = new Map<number, Totals>()
 
 const readingOf = (st: {
   activeSeconds: number, seedingSeconds: number, allTimeDownload: number, allTimeUpload: number, wasted: number,
@@ -651,9 +621,9 @@ const storedTotals = (e: Partial<Persisted> | undefined): Totals => ({
 
 const totalsOf = (h: number): Totals => {
   const now = session?.status(h)
-  const atAdd = totalsAtAdd.get(h)
-  if (!now || !atAdd) return totalsStored.get(h) ?? NO_TOTALS
-  return accumulate(totalsStored.get(h), atAdd, readingOf(now))
+  const atWrite = totalsAtWrite.get(h)
+  if (!now || !atWrite) return totalsStored.get(h) ?? NO_TOTALS
+  return accumulate(totalsStored.get(h), atWrite, readingOf(now))
 }
 
 /**
@@ -1327,15 +1297,7 @@ const policyWantsStop = (h: number, files: TorrentFiles | null): boolean => {
   if (!hasSeedingLimit(seedingPolicy) || !session) return false
   const st = session.status(h)
   if (!st || !COMPLETE_STATES.has(st.state)) return false
-  const totals = totalsOf(h)
-  const uptime = uptimeOf(h)
-  const size = files?.contentSize ?? files?.totalSize ?? 0
-  return shouldStopSeeding(seedingPolicy, {
-    uploaded: totals.uploaded,
-    downloaded: totals.downloaded,
-    size,
-    seedingSeconds: uptime.seedingSeconds,
-  })
+  return shouldStopSeeding(seedingPolicy, { ...totalsOf(h), size: files?.contentSize ?? files?.totalSize ?? 0 })
 }
 
 const stopForSeedingPolicy = (h: number) => {
@@ -1946,6 +1908,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
     return
   }
 
+  const totals = totalsOf(h)
   failReads(h, forPage.formatMessage({ id: 'files moved', defaultMessage: 'files moved' }))
   live.removeTorrent(h, from === 'browser')
   untrack(h)
@@ -1961,6 +1924,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
     return
   }
   track(next, magnet, ih, savePath, wasEphemeral)
+  totalsStored.set(next, totals)
   if (plan) planByHandle.set(next, plan)
   needsPriorityReset.add(next)
   // Upload only, for a folder. There is no way to write there that is safe for the user's own files,
@@ -2412,7 +2376,6 @@ const init = async () => {
       // the resume blob carries the limit in force when it was saved, a window's trickle included,
       // so the entry decides, and an entry with no limit gets 0, which is none
       wantLimits(h, { down: e.downloadLimit ?? 0, up: e.uploadLimit })
-      uptimeStored.set(h, { activeSeconds: e.activeSeconds ?? 0, seedingSeconds: e.seedingSeconds ?? 0 })
       totalsStored.set(h, storedTotals(e))
       /*
        * The ENTRY decides, both ways.
@@ -2522,10 +2485,8 @@ const init = async () => {
       if (uptimeAtAdd.has(h)) continue
       const st = session.status(h)
       if (!st) continue
-      uptimeAtAdd.set(h, { activeSeconds: st.activeSeconds, seedingSeconds: st.seedingSeconds })
-      // the byte counters rebase on the same pump and for the same reason: without a reading from
-      // the moment this torrent joined, everything it moves before the first persist is lost
-      totalsAtAdd.set(h, readingOf(st))
+      uptimeAtAdd.set(h, readingOf(st))
+      totalsAtWrite.set(h, readingOf(st))
     }
 
     /*
@@ -2725,29 +2686,15 @@ const init = async () => {
     for (const h of handles) {
       const st = session.status(h)
       const ih = infoHashByHandle.get(h)
-      const atAdd = uptimeAtAdd.get(h)
-      if (!st || !ih || !atAdd) continue
+      const atWrite = totalsAtWrite.get(h)
+      if (!st || !ih || !atWrite) continue
       wroteCounters = true
-      const total = totalUptime(uptimeStored.get(h), atAdd, st)
-      if (!worthWriting(uptimeStored.get(h), total)) continue
-      uptimeStored.set(h, total)
-      uptimeAtAdd.set(h, { activeSeconds: st.activeSeconds, seedingSeconds: st.seedingSeconds })
-      /*
-       * The bytes ride the SAME gate, which is why there is no second threshold to pick.
-       * `worthWriting` asks whether thirty seconds of running have gone by, and a torrent that is not
-       * accumulating seconds is not moving bytes either, so one question answers both.
-       */
       const reading = readingOf(st)
-      const totals = accumulate(totalsStored.get(h), totalsAtAdd.get(h) ?? reading, reading)
+      const totals = accumulate(totalsStored.get(h), atWrite, reading)
+      if (!worthWriting(totalsStored.get(h), totals)) continue
       totalsStored.set(h, totals)
-      totalsAtAdd.set(h, reading)
-      void patchList(ih, {
-        activeSeconds: total.activeSeconds,
-        seedingSeconds: total.seedingSeconds,
-        downloaded: totals.downloaded,
-        uploaded: totals.uploaded,
-        wasted: totals.wasted,
-      }, true).catch(() => {})
+      totalsAtWrite.set(h, reading)
+      void patchList(ih, totals, true).catch(() => {})
     }
 
     /*
@@ -2834,6 +2781,7 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
     // and the button spends the user's metered quota in a loop. A Start it had as cache goes too:
     // the entry of one deleted for room or cleared by the browser still carries `resumed`.
     track(h, e.magnet, e.infoHash, savePath, false)
+    totalsStored.set(h, storedTotals(e))
     // the entry is already in hand, so the ceiling it carries comes back with it. The piece plan
     // is NOT seeded here, which is a live bug of its own rather than a precedent to copy.
     wantLimits(h, { down: e.downloadLimit, up: e.uploadLimit })
@@ -2954,7 +2902,6 @@ const handleMessage = async (session: Session, m: any) => {
         // a re-add of something this device already knows keeps the ceiling it was given, matching
         // mergeEntry, which carries the limit forward rather than letting an add quietly uncap it
         wantLimits(h, { down: known?.downloadLimit, up: known?.uploadLimit })
-        uptimeStored.set(h, { activeSeconds: known?.activeSeconds ?? 0, seedingSeconds: known?.seedingSeconds ?? 0 })
         totalsStored.set(h, storedTotals(known))
         recovery.hold(h, Date.now())
         const at = Date.now()
@@ -3079,7 +3026,6 @@ const handleMessage = async (session: Session, m: any) => {
       needsPriorityReset.add(h)
       if (entry?.forced && !entry.paused) { setCtrlFlag(h, 'forced', true); run(h) }
       if (entry?.seedBypass && !entry.paused && !entry.seedStopped) setCtrlFlag(h, 'seedBypass', true)
-      uptimeStored.set(h, { activeSeconds: entry?.activeSeconds ?? 0, seedingSeconds: entry?.seedingSeconds ?? 0 })
       totalsStored.set(h, storedTotals(entry))
       await patchList(ih, { started: true, lastUsedAt: Date.now() })
       post({ type: 'added', handle: h, magnet: entry?.magnet ?? '' })
@@ -3179,6 +3125,7 @@ const handleMessage = async (session: Session, m: any) => {
         ...(v2 ? [`xt=urn:btmh:1220${v2}`] : []),
       ].join('&')
       track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
+      totalsStored.set(h, storedTotals(known))
       await set(torrentKey(ih), bytes)
       const addedAt = Date.now()
       // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a
@@ -3543,6 +3490,13 @@ const handleMessage = async (session: Session, m: any) => {
              * a write lost to a race is republished in full by the next one. See uptime.ts.
              */
             const merged = mergeTotals(storedTotals(mine), storedTotals(e))
+            // or the next write puts a running torrent's lower totals back
+            const running = handles.find((h) => infoHashByHandle.get(h) === mine.infoHash)
+            if (running !== undefined) {
+              totalsStored.set(running, mergeTotals(totalsOf(running), merged))
+              const st = session.status(running)
+              if (st) totalsAtWrite.set(running, readingOf(st))
+            }
             for (const key of TOTAL_KEYS) {
               if ((mine[key] ?? 0) === merged[key]) continue
               mine[key] = merged[key]

@@ -91,14 +91,6 @@ export const sessionUptime = (atAdd: Uptime, now: Uptime): Uptime => ({
   seedingSeconds: Math.max(0, clamp(now.seedingSeconds) - clamp(atAdd.seedingSeconds)),
 })
 
-export const totalUptime = (stored: Uptime | undefined, atAdd: Uptime, now: Uptime): Uptime => {
-  const session = sessionUptime(atAdd, now)
-  return {
-    activeSeconds: clamp(stored?.activeSeconds) + session.activeSeconds,
-    seedingSeconds: clamp(stored?.seedingSeconds) + session.seedingSeconds,
-  }
-}
-
 /** Every counter's delta for this session, the same subtraction as `sessionUptime` over more keys. */
 export const sessionTotals = (atAdd: Partial<Totals>, now: Partial<Totals>): Totals =>
   Object.fromEntries(TOTAL_KEYS.map((key) =>
