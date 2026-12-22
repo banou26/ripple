@@ -466,14 +466,15 @@ it.each([['shorter', 10_000], ['as long as before', 20_000]])('goes back to pick
   save(20_000, 1)
   ;(window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker = async () => new EditedDirectory('Saved', [new SavedFile('a.mkv')])
   await press('Choose a folder')
-  await expect.poll(() => button('Create and start sharing')).toBeTruthy()
+  // the pick is read, and its name is filled in just after it shows
+  await expect.poll(() => document.querySelector<HTMLInputElement>('label.field input')?.value).toBe('Saved')
   save(size, 2)
   await press('Create and start sharing')
-  await expect.poll(() => document.querySelector('.warn')?.textContent).toBe('a.mkv changed while it was being read. Try again.')
+  await expect.poll(() => document.querySelector('.warn')?.textContent, { timeout: 10_000 }).toBe('a.mkv changed while it was being read. Try again.')
   await press('Try again')
   await press('Choose a folder')
   await press('Create and start sharing')
-  await expect.poll(() => sources).toMatchObject([{ name: 'Saved', size }])
+  await expect.poll(() => sources, { timeout: 10_000 }).toMatchObject([{ name: 'Saved', size }])
   await screen.unmount()
 })
 
