@@ -30,7 +30,7 @@ import { storage as originStorage } from '@banou/ponyfill'
 import { sweepProbes, sweepSaveRoot } from './opfs-sweep'
 import { ASKS } from './engine-protocol'
 import { DEMO_SAVE_PATH } from './constants'
-import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
+import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, keptChoice, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
 import { createHybridStorage, folderLacks, isGrantedSavePath, isNativeSavePath, isSourceSavePath, sourceSavePathFor } from './hybrid-storage'
 import { hasPiece } from './downloaded-ranges'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
@@ -1328,6 +1328,9 @@ const setPlan = async (h: number, plan: { wanted?: number[], firstLast?: boolean
   const ih = infoHashByHandle.get(h)
   if (ih) await patchList(ih, { wantedFiles: plan.wanted, firstLast: plan.firstLast })
 }
+
+/** For a temporary torrent the person adds themselves, without saying which files: see {@link keptChoice}. */
+const wantAll = (h: number) => setPlan(h, { firstLast: planByHandle.get(h)?.firstLast })
 
 /**
  * The claims that are actually asking for bytes.
@@ -2929,11 +2932,12 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
     // and the button spends the user's metered quota in a loop. A Start it had as cache goes too:
     // the entry of one deleted for room or cleared by the browser still carries `resumed`.
     track(h, e.magnet, e.infoHash, savePath, false)
-    applyEntry(h, e)
+    const wantedFiles = keptChoice(e, false)
+    applyEntry(h, { ...e, wantedFiles })
     needsPriorityReset.add(h)
     recovery.hold(h, Date.now())
     patches.set(e.infoHash, {
-      savePath, saveTo: keptSaveTo(e),
+      savePath, saveTo: keptSaveTo(e), wantedFiles,
       started: true, paused: false, resumed: false, forced: false, seedStopped: false, seedBypass: false, ephemeral: false, lastUsedAt: Date.now(),
     })
   }
@@ -2987,8 +2991,11 @@ const handleMessage = async (session: Session, m: any) => {
       if (running) {
         const [existing, ih] = running
         const already = !ephemeralHandles.has(existing)
-        if (!m.ephemeral) await keepInLibrary(existing, ih)
-        else touchUsed(existing)
+        if (m.ephemeral) touchUsed(existing)
+        else {
+          if (!already) await wantAll(existing)
+          await keepInLibrary(existing, ih)
+        }
         answerAdd(m, { type: 'added', handle: existing, magnet: magnetByHandle.get(existing) || m.magnet }, already)
       } else {
         // bytes already on disk stay where they were written, so a re-add never moves a torrent to
@@ -3021,7 +3028,7 @@ const handleMessage = async (session: Session, m: any) => {
           if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) }); return }
         }
         track(h, magnet, ih, savePath, ephemeral)
-        applyEntry(h, known)
+        applyEntry(h, known && { ...known, wantedFiles: keptChoice(known, ephemeral) })
         // the pass writes the files the person chose; it never parks a library torrent
         if (known && !ephemeral) needsPriorityReset.add(h)
         /**
@@ -3205,7 +3212,7 @@ const handleMessage = async (session: Session, m: any) => {
             await setPlan(h, { wanted, firstLast })
             setSwitches(h, m.sequential === true ? TORRENT_FLAG.sequentialDownload : 0, TORRENT_FLAG.sequentialDownload)
             if (m.paused !== true) wake(h, 'user')
-          }
+          } else await wantAll(h)
           if (m.top === true) session.moveInQueue(h, 'top')
           await keepInLibrary(h, cached, {
             paused: m.paused === true,
@@ -3293,7 +3300,7 @@ const handleMessage = async (session: Session, m: any) => {
       // the add's own answers over what the entry had, as the upsert below merges them
       applyEntry(h, { ...known, ...(answered
         ? { wantedFiles: wanted, firstLast, switches: (known?.switches ?? 0) & ~TORRENT_FLAG.sequentialDownload }
-        : { wantedFiles: wanted ?? known?.wantedFiles }) })
+        : { wantedFiles: wanted ?? keptChoice(known, m.ephemeral === true) }) })
       // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends
       if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
       if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)

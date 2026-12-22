@@ -7,9 +7,9 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 
 /**
  * Play and an opened link add a torrent rather than start it, and a synced row carries the other device's save path, which
- * takes no writes here. So the add fetches into browser storage as a Download does, keeping a folder choice, and writes
- * that path to the entry the next load restores from. A torrent this device made keeps its own path while it waits for its
- * files to be allowed again.
+ * takes no writes here. So the add fetches into browser storage, as a temporary torrent, keeping a folder choice, and
+ * writes that path to the entry the next load restores from. A torrent this device made keeps its own path while it waits
+ * for its files to be allowed again.
  */
 
 const FOLDER = 'a'.repeat(40)
@@ -60,18 +60,20 @@ vi.mock('libtorrent-wasm', async () => {
   }
 })
 // browser storage, which takes every write
+const browser = vi.hoisted(() => () => ({
+  onNewStorage: () => {},
+  onRemoveStorage: () => {},
+  read: (_id: number, _file: number, _offset: number, len: number) => new Uint8Array(len),
+  write: (id: number, _file: number, _offset: number, bytes: Uint8Array) => { engine.written.push(id); return bytes.length },
+  usageOf: async () => 0,
+  usageOfStorage: async () => 0,
+  refusedFile: () => undefined,
+}))
 vi.mock('../../src/torrent/opfs-storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/torrent/opfs-storage')>()),
-  createResilientStorage: () => ({
-    onNewStorage: () => {},
-    onRemoveStorage: () => {},
-    read: (_id: number, _file: number, _offset: number, len: number) => new Uint8Array(len),
-    write: (id: number, _file: number, _offset: number, bytes: Uint8Array) => { engine.written.push(id); return bytes.length },
-    usageOf: async () => 0,
-    usageOfStorage: async () => 0,
-    refusedFile: () => undefined,
-  }),
+  createResilientStorage: browser,
 }))
+vi.mock('../../src/torrent/chunked-storage', () => ({ createChunkedStorage: () => ({ ...browser(), footprint: () => 0 }) }))
 vi.mock('idb-keyval', () => {
   // as the list import writes a row from another device: its save path, no save location, not started here
   const synced = (infoHash: string, root: string): Persisted => ({
@@ -113,9 +115,9 @@ it('plays a synced folder torrent from browser storage, and keeps it meant for t
   play(FOLDER)
   await vi.waitFor(() => expect(entryOf(FOLDER)?.started).toBe(true))
   expect(await firstPiece(1)).toBe(true)
-  expect(engine.adds).toEqual(['/dl/' + FOLDER])
-  expect(entryOf(FOLDER)).toMatchObject({ savePath: '/dl/' + FOLDER, saveTo: 'folder', ephemeral: false })
-  expect(rig.of('list').slice(lists).at(-1)?.list).toContainEqual(expect.objectContaining({ infoHash: FOLDER, savePath: '/dl/' + FOLDER, saveTo: 'folder' }))
+  expect(engine.adds).toEqual(['/cache/' + FOLDER])
+  expect(entryOf(FOLDER)).toMatchObject({ savePath: '/cache/' + FOLDER, saveTo: 'folder', ephemeral: true })
+  expect(rig.of('list').slice(lists).at(-1)?.list).toContainEqual(expect.objectContaining({ infoHash: FOLDER, savePath: '/cache/' + FOLDER, saveTo: 'folder' }))
   expect([...rig.of('add-failed'), ...rig.of('worker-error')]).toEqual([])
 }, 20_000)
 
@@ -123,8 +125,8 @@ it('plays a torrent made from files picked on another device from browser storag
   play(PICKED)
   await vi.waitFor(() => expect(entryOf(PICKED)?.started).toBe(true))
   expect(await firstPiece(2)).toBe(true)
-  expect(engine.adds.at(-1)).toBe('/dl/' + PICKED)
-  expect(entryOf(PICKED)?.savePath).toBe('/dl/' + PICKED)
+  expect(engine.adds.at(-1)).toBe('/cache/' + PICKED)
+  expect(entryOf(PICKED)?.savePath).toBe('/cache/' + PICKED)
   expect(entryOf(PICKED)?.saveTo).toBeUndefined()
 }, 20_000)
 
@@ -159,8 +161,8 @@ it('keeps the browser choice of a torrent made here over the folder choice of th
 it('fetches a torrent made here whose files are out of reach as any other, once its link is opened', async () => {
   play(UNREACHABLE)
   await vi.waitFor(() => expect(entryOf(UNREACHABLE)?.started).toBe(true))
-  expect(engine.adds.at(-1)).toBe('/dl/' + UNREACHABLE)
-  expect(entryOf(UNREACHABLE)?.savePath).toBe('/dl/' + UNREACHABLE)
+  expect(engine.adds.at(-1)).toBe('/cache/' + UNREACHABLE)
+  expect(entryOf(UNREACHABLE)?.savePath).toBe('/cache/' + UNREACHABLE)
   expect(entryOf(UNREACHABLE)?.saveTo).toBeUndefined()
 }, 20_000)
 

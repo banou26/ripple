@@ -81,6 +81,13 @@ describe('mergeEntry', () => {
     expect(mergeEntry(mine, anAdd({ ephemeral: true })).ephemeral).toBe(false)
   })
 
+  it('takes a torrent that is not on this device as the page\'s own, whoever had it in the list', () => {
+    // as the person's own, one episode saved from a link would have the whole pack downloaded for good
+    const synced = entry({ started: false, ephemeral: false })
+    expect(mergeEntry(synced, anAdd({ ephemeral: true })).ephemeral).toBe(true)
+    expect(mergeEntry(synced, anAdd()).ephemeral).toBe(false)
+  })
+
   it('stays cache only while both sides agree', () => {
     const cached = entry({ ephemeral: true })
     expect(mergeEntry(cached, anAdd({ ephemeral: true })).ephemeral).toBe(true)
@@ -91,6 +98,15 @@ describe('mergeEntry', () => {
     // auto-deleted
     expect(mergeEntry(entry({ ephemeral: undefined }), anAdd({ ephemeral: true })).ephemeral).toBe(false)
     expect(mergeEntry(entry({ ephemeral: true }), anAdd({ ephemeral: undefined })).ephemeral).toBe(false)
+  })
+
+  it.each([
+    { was: 'temporary', by: 'the person', ephemeral: true, page: false, chosen: undefined },
+    { was: 'temporary', by: 'a page', ephemeral: true, page: true, chosen: [2] },
+    { was: 'their own', by: 'the person', ephemeral: false, page: false, chosen: [2] },
+    { was: 'their own', by: 'a page', ephemeral: false, page: true, chosen: [2] },
+  ])('goes on with $chosen of a $was torrent\'s chosen files, added by $by', ({ ephemeral, page, chosen }) => {
+    expect(mergeEntry(entry({ ephemeral, wantedFiles: [2] }), anAdd({ ephemeral: page })).wantedFiles).toEqual(chosen)
   })
 
   it('never moves a torrent that already has bytes somewhere', () => {

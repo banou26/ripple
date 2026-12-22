@@ -175,7 +175,7 @@ export const ownsItsDirectory = (savePath: string | undefined, infoHash: string 
  * - `savePath` comes from the OLD entry. Bytes already written stay where they are, so a re-add
  *   must never move a torrent to a fresh directory and strand the old one.
  * - `ephemeral` is an AND, so a deliberate add clears it for good and two player adds cannot put a
- *   torrent the user claimed back into the reclaimable cache.
+ *   torrent the user has on this device back into the reclaimable cache.
  * - `addedAt` keeps the earliest and `lastUsedAt` the latest, which is what each one means.
  * - the speed ceilings come from the OLD entry unless the add carries its own. Unlike a save
  *   location, a cap does not describe the copy on disk, it describes how hard the user is willing to
@@ -192,9 +192,19 @@ export const ownsItsDirectory = (savePath: string | undefined, infoHash: string 
  * `ephemeral: false`. Nothing reconciled them, and `applyViewing` reads the engine's set, so it
  * idle-parked a torrent out of the user's own library as soon as the player closed. It stopped
  * seeding, the row went on looking finished and healthy, and no message anywhere said why.
+ *
+ * An entry that is not on this device has no copy here to keep: as the person's own, a link to one episode of it
+ * would download the whole torrent for good.
  */
 export const staysEphemeral = (was: Persisted | null | undefined, adding: boolean): boolean =>
-  adding && (was ? was.ephemeral === true : true)
+  adding && (!was || was.ephemeral === true || was.started === false)
+
+/**
+ * The choice of files an add or a Download of `was` goes on with. A temporary torrent's is what its page asked for
+ * (one episode of a pack), so it ends once the person takes the torrent themselves; their own stays.
+ */
+export const keptChoice = (was: Persisted | null | undefined, ephemeral: boolean): number[] | undefined =>
+  was?.ephemeral === true && !ephemeral ? undefined : was?.wantedFiles
 
 export const mergeEntry = (was: Persisted | null | undefined, next: Persisted): Persisted => {
   const { private: nextPrivate, ...rest } = next
@@ -242,7 +252,7 @@ export const mergeEntry = (was: Persisted | null | undefined, next: Persisted): 
        * writes through `patchList` and states all of them.
        */
       saveTo: next.saveTo ?? was.saveTo,
-      wantedFiles: next.wantedFiles ?? was.wantedFiles,
+      wantedFiles: next.wantedFiles ?? keptChoice(was, next.ephemeral === true),
       firstLast: next.firstLast ?? was.firstLast,
       /*
        * And `created`, which is the same trap once more and the one with teeth.

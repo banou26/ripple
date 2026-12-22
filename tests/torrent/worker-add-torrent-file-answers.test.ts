@@ -7,10 +7,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, it, vi } from 'vitest'
 
-import { magnetInfoHash } from '../../src/torrent/magnet'
-import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { installWorkerGlobals } from '../utils/worker-rig'
-import { REFERENCE_CASES } from './reference-torrents'
 
 const MiB = 1024 * 1024
 const ASKED = 'a'.repeat(40)
@@ -149,23 +146,11 @@ it('lists a .torrent under the magnet it was asked about by, unless that names a
   expect(await listedAs('67'.repeat(16), 8, base32)).toBe(base32)
 })
 
-it('keeps the files chosen for a temporary one when its .torrent comes with no answers', async () => {
-  const bytes = new Uint8Array(Buffer.from(REFERENCE_CASES[0]!.torrents.v1, 'base64'))
-  const hash = magnetInfoHash((await readTorrentFile(bytes))!.magnet)!
-  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${hash}`, ephemeral: true })
-  await vi.waitFor(() => expect(entry(hash)?.ephemeral).toBe(true))
-  rig.send({ type: 'set-plan', handle: rig.of('added').at(-1)!.handle, wanted: [0], firstLast: false })
-  await vi.waitFor(() => expect(entry(hash)?.wantedFiles).toEqual([0]))
-  rig.send({ type: 'add-torrent-file', bytes })
-  await vi.waitFor(() => expect(entry(hash)?.ephemeral).toBe(false))
-  expect(entry(hash)?.wantedFiles).toEqual([0])
-})
-
 it('keeps a Pause pressed while the engine still reads the file', async () => {
-  rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([10]) })
-  await vi.waitFor(() => expect(rig.of('state').at(-1)?.torrents).toContainEqual(expect.objectContaining({ handle: 10 })))
-  rig.send({ type: 'pause', handle: 10 })
-  await vi.waitFor(() => expect(log).toContain('10 pause'))
+  rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([9]) })
+  await vi.waitFor(() => expect(rig.of('state').at(-1)?.torrents).toContainEqual(expect.objectContaining({ handle: 9 })))
+  rig.send({ type: 'pause', handle: 9 })
+  await vi.waitFor(() => expect(log).toContain('9 pause'))
   expect(entry(LATE)).toBeUndefined()
   read.hash = LATE
   await vi.waitFor(() => expect(entry(LATE)).toMatchObject({ paused: true }))
