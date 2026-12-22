@@ -563,10 +563,11 @@ const releaseHold = (h: number) => {
   if (holdingUpload.delete(h)) session?.setFlags(h, 0, TORRENT_FLAG.uploadMode)
 }
 /*
- * Folder torrents restored from a saved state, whose files nothing has looked for yet. The engine trusts a saved
+ * Folder torrents restored or checked again, whose files nothing has looked for yet. The engine trusts a saved
  * state without asking the storage (`no_verify_files`), so one whose files were deleted outside Ripple came back
- * seeding at progress 1 (libtorrent-wasm 0.3.28, node, 2026-11-16). Looked for once, on the first pump with a
- * folder offered: before that a file that is gone and a folder not allowed yet read the same.
+ * seeding at progress 1 (libtorrent-wasm 0.3.28, node, 2026-11-16), and a check stops at a file it cannot read.
+ * Looked for once, on the first pump with a folder offered: before that a file that is gone and a folder not
+ * allowed yet read the same.
  */
 const folderUnchecked = new Set<number>()
 
@@ -2434,7 +2435,7 @@ const init = async () => {
         continue
       }
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
-      if (resume?.byteLength && isNativeSavePath(savePath)) folderUnchecked.add(h)
+      if (isNativeSavePath(savePath)) folderUnchecked.add(h)
       // the resume blob carries the limit in force when it was saved, a window's trickle included,
       // so the entry decides, and an entry with no limit gets 0, which is none
       applyEntry(h, { ...e, downloadLimit: e.downloadLimit ?? 0 })
@@ -3411,6 +3412,8 @@ const handleMessage = async (session: Session, m: any) => {
       // A page with a permitted handle offers it; a page that lost the grant offers null. Last one
       // wins, deliberately, because the newest offer is the one whose grant was checked most recently.
       folderHandle = (m.folder as FileSystemDirectoryHandle | null) ?? null
+      // what stopped for want of the folder goes on at once
+      if (folderHandle) recovery.retryNow(Date.now())
     } else if (m.type === 'set-temporary') {
       /**
        * The one place a PERSON changes this, and the only writer that has to move both halves.
@@ -3665,6 +3668,7 @@ const handleMessage = async (session: Session, m: any) => {
       wokenByRead.delete(m.handle)
       setCtrlFlag(m.handle, 'seedBypass', false)
       recovery.forget(m.handle)
+      if (isNativeSavePath(savePathByHandle.get(m.handle))) folderUnchecked.add(m.handle)
       session.forceRecheck(m.handle)
       // forceRecheck turns auto-management on, as a resume does
       if (skipsQueue(m.handle)) session.setFlags(m.handle, 0, TORRENT_FLAG.autoManaged)

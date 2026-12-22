@@ -97,6 +97,13 @@ describe('recovery tracker', () => {
     expect(r.state(1)).toBeNull()
   })
 
+  it('retries a check that a file it could not read stopped, and says why', () => {
+    const r = createRecoveryTracker()
+    r.observe(1, { ...stopped, state: 1, error: 'I/O error' }, false, 0)
+    expect(r.state(1)).toMatchObject({ reason: 'stopped', message: 'I/O error' })
+    expect(r.due(5_000)).toEqual([{ handle: 1, reason: 'stopped' }])
+  })
+
   it('calls a torrent stalled only after two minutes of no peers and no bytes', () => {
     const r = createRecoveryTracker()
     r.observe(1, quiet(100), false, 0)

@@ -106,7 +106,8 @@ export const createRecoveryTracker = (stalls = true): RecoveryTracker => {
       if (!seen || status.totalDone > seen.totalDone) progress.set(handle, { totalDone: status.totalDone, at: now })
       const since = progress.get(handle)!.at
 
-      if (CHECKING_STATES.has(status.state)) return
+      // a check that could not read a file is paused with the error, and only a resume starts it again
+      if (CHECKING_STATES.has(status.state) && !(status.paused && status.error)) return
 
       const entry = entries.get(handle)
       // Recorded before the grace check so an explanation arriving mid-retry is not thrown away.
