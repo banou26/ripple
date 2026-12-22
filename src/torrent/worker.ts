@@ -3279,8 +3279,9 @@ const handleMessage = async (session: Session, m: any) => {
       const magnet = [asked && m.magnet, known?.magnet].find((given) => given && magnetInfoHash(given) === ih) ?? made
       track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
       // the add's own answers over what the entry had, as the upsert below merges them
-      applyEntry(h, { ...known, ...(answered ? { wantedFiles: wanted, firstLast } : { wantedFiles: wanted ?? known?.wantedFiles }) })
-      if (answered) setSwitches(h, m.sequential === true ? TORRENT_FLAG.sequentialDownload : 0, TORRENT_FLAG.sequentialDownload)
+      applyEntry(h, { ...known, ...(answered
+        ? { wantedFiles: wanted, firstLast, switches: (known?.switches ?? 0) & ~TORRENT_FLAG.sequentialDownload }
+        : { wantedFiles: wanted ?? known?.wantedFiles }) })
       // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends, over by now
       if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
       if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)
@@ -3292,8 +3293,9 @@ const handleMessage = async (session: Session, m: any) => {
         // what the merge would keep of an entry this device is not running, though the engine was told otherwise
         {
           savePath,
-          ...(known && fetchesToBrowser(known) ? { saveTo: keptSaveTo(known), ...saveTo } : {}),
-          ...(answered ? { wantedFiles: wanted, firstLast: firstLast || undefined } : {}),
+          ...(known && fetchesToBrowser(known) ? { saveTo: keptSaveTo(known) } : {}),
+          ...(answered ? { wantedFiles: wanted, firstLast: firstLast || undefined, switches: switchesByHandle.get(h), saveTo: undefined } : {}),
+          ...saveTo,
         },
       )
       if (m.top === true) await keepQueueOrder(session)

@@ -3615,7 +3615,7 @@ test('with Ask on, a picked .torrent is asked about from its own file list, and 
   const otherHash = createHash('sha1').update(other.buffer.subarray('d4:info'.length, -1)).digest('hex')
   expect((await sent()).map(answers)).toEqual([
     { type: 'add-torrent-file', bytes: other.buffer.byteLength, savePath: `/dl/${otherHash}`, saveTo: undefined, wanted: undefined, firstLast: undefined, sequential: false, paused: false, top: false },
-    { type: 'add-torrent-file', bytes: sintel.buffer.byteLength, savePath: '/dl/08ada5a7a6183aae1e09d831df6748d566095a10', saveTo: 'browser', wanted: [5], firstLast: true, sequential: true, paused: true, top: true },
+    { type: 'add-torrent-file', bytes: sintel.buffer.byteLength, savePath: '/dl/08ada5a7a6183aae1e09d831df6748d566095a10', saveTo: undefined, wanted: [5], firstLast: true, sequential: true, paused: true, top: true },
   ])
 })
 

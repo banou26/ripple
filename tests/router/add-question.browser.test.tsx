@@ -85,7 +85,7 @@ it('adds a link\'s torrent once Add is pressed, with every answer and the magnet
   await userEvent.click(button('Add torrent'))
   await expect.poll(dialog).toBeNull()
   expect(sent().filter((message) => message.type !== 'read-magnet')).toEqual([expect.objectContaining({
-    type: 'add-torrent-file', bytes: await bytes(), magnet: MAGNET, savePath: `/dl/${SINTEL}`, saveTo: 'browser', ephemeral: false,
+    type: 'add-torrent-file', bytes: await bytes(), magnet: MAGNET, savePath: `/dl/${SINTEL}`, saveTo: undefined, ephemeral: false,
     wanted: undefined, firstLast: false, sequential: false, paused: true, top: false,
   })])
   await screen.unmount()

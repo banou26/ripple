@@ -121,12 +121,15 @@ it('lists a row that was not on this device where the engine saves it, with ever
   const magnet = `magnet:?xt=urn:btih:${LISTED}&dn=Listed`
   store.set('ripple:torrents', [
     ...store.get('ripple:torrents') as Persisted[],
-    { infoHash: LISTED, magnet, savePath: `/cache/${LISTED}`, addedAt: 1, started: false, wantedFiles: [0], uploadLimit: 1000 },
+    { infoHash: LISTED, magnet, savePath: `/cache/${LISTED}`, saveTo: 'folder', addedAt: 1, started: false, wantedFiles: [0], switches: SEQUENTIAL, uploadLimit: 1000 },
   ])
   rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([5]), savePath: `/dl/${LISTED}`, firstLast: false })
   await vi.waitFor(() => expect(entry(LISTED)?.started).toBe(true))
   expect(entry(LISTED)).toMatchObject({ savePath: `/dl/${LISTED}`, magnet })
   expect(entry(LISTED)?.wantedFiles).toBeUndefined()
+  expect(entry(LISTED)?.saveTo, 'answered with the default place').toBeUndefined()
+  expect(entry(LISTED)?.switches, 'answered with no order').toBeFalsy()
+  expect(told(5)).not.toContain(`flags ${SEQUENTIAL} ${SEQUENTIAL}`)
   expect(told(5)).toContain('upload limit 1000')
 })
 

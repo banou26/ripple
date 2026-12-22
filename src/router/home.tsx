@@ -3553,7 +3553,9 @@ const Home = () => {
     if (!pendingAdd?.bytes || pendingRef.current !== pendingAdd) return
     // the engine has nothing of it yet, or has it for a player alone, so the answers go with the add
     addTorrentFile(pendingAdd.bytes, {
-      magnet: pendingAdd.magnet, savePath: savePathFor(pendingAdd.infoHash), saveTo: chosen.location, ...planFor(chosen, pendingFiles),
+      magnet: pendingAdd.magnet, savePath: savePathFor(pendingAdd.infoHash), ...planFor(chosen, pendingFiles),
+      // left at the default it is no choice, and follows a default chosen later
+      saveTo: chosen.location === defaultLocation ? undefined : chosen.location,
       sequential: chosen.sequential, paused: !chosen.start, top: chosen.topOfQueue,
     })
     showToast(chosen.start
