@@ -16,7 +16,7 @@ import type { SyncState } from '../torrent/use-cloud-backup'
 import { ChevronDown, ChevronRight, CircleDashed, CirclePlay, Clock, Download, Ellipsis, FilePlus, Folder, Github, Pause, Play, Plus, Search, Settings as Gear, Square, SquarePen, X } from 'lucide-react'
 
 import { hexInfoHash, magnetInfoHash, readMagnets, sameInfoHash } from '../torrent/magnet'
-import { useTorrents } from '../torrent/use-torrents'
+import { ghostToTorrent, useTorrents } from '../torrent/use-torrents'
 import { onSettingApplied, recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
 import { useFolder } from '../torrent/use-folder'
 import { useQuota } from '../torrent/use-quota'
@@ -742,6 +742,15 @@ export const style = css`
         background: ${CONTROL_HOVER_BG};
         border-color: ${BORDER_STRONG};
       }
+    }
+
+    /* a line for each torrent made here, its name wrapping inside its own button */
+    .source {
+      display: flex;
+      gap: 8px;
+
+      button:first-child { overflow-wrap: anywhere; text-align: start; }
+      button:last-child { flex: none; }
     }
 
     /* Recoverable on its own, so it reads as a notice rather than an alarm: the caution hue comes
@@ -4306,13 +4315,12 @@ const Home = () => {
           <strong>
             {intl.formatMessage({ id: '{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}', defaultMessage: '{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}' }, { count: waitingSources.length })}
           </strong>
-          <div className="actions">
-            {/* One button per source, and one press each. `requestPermission` consumes the transient
-                activation, so a loop over several folders shows one prompt and silently fails for the
-                rest, which reads as a button that does nothing. */}
-            {waitingSources.map(({ entry, name }) => (
+          {/* One button per source, and one press each. `requestPermission` consumes the transient
+              activation, so a loop over several folders shows one prompt and silently fails for the
+              rest, which reads as a button that does nothing. */}
+          {waitingSources.map(({ entry, name }) => (
+            <div className="source" role="group" aria-label={name} key={entry.infoHash}>
               <button
-                key={entry.infoHash}
                 type="button"
                 onClick={() => {
                   void allowSource(entry.infoHash).then((ok) => {
@@ -4323,8 +4331,12 @@ const Home = () => {
               >
                 {intl.formatMessage({ id: 'Allow {name}', defaultMessage: 'Allow {name}' }, { name })}
               </button>
-            ))}
-          </div>
+              {/* no row carries it, so this is the only way out once its files are gone */}
+              <button type="button" onClick={() => { void onRemove(ghostToTorrent(entry)) }}>
+                {intl.formatMessage({ id: 'Remove', defaultMessage: 'Remove' })}
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
