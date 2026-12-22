@@ -1951,6 +1951,21 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
 }
 
 /**
+ * The moves asked for, by info hash, until nobody watches or saves the torrent: a move ends every read of it, and the
+ * next ones wait for its pieces to be checked again, at about 40 MB/s in a folder.
+ */
+const movesDue = new Map<string, SaveLocation>()
+const moveUnread = async (live: Session) => {
+  for (const [ih, to] of [...movesDue]) {
+    // by hash, since a handle kept from before may name another torrent by now
+    const h = handles.find((x) => infoHashByHandle.get(x) === ih)
+    if (h !== undefined && viewers.has(h)) continue
+    movesDue.delete(ih)
+    if (h !== undefined) await relocate(live, h, ih, to)
+  }
+}
+
+/**
  * Add a torrent that is served from the user's own files, and make it upload only.
  *
  * The order matters in two places. The handles are registered BEFORE the add, because the engine
@@ -3444,17 +3459,8 @@ const handleMessage = async (session: Session, m: any) => {
       // whether the torrent has finished and whether the folder is reachable right now.
       if (typeof m.infoHash === 'string') await patchList(m.infoHash, { saveTo: m.to === 'folder' ? 'folder' : 'browser' })
     } else if (m.type === 'relocate') {
-      /*
-       * The lookup runs THIS WAY ROUND deliberately. It used to read the info hash out of the handle
-       * it was sent, which resolves a stale number to whatever torrent this session gave it, and
-       * then removed that torrent, deleted its resume blob and re-added it somewhere else. Resolving
-       * the handle from the hash instead cannot name the wrong torrent: an absent one means the
-       * torrent is not in this session, and doing nothing is the correct answer to that.
-       */
-      const ih = typeof m.infoHash === 'string' ? m.infoHash : null
-      const to: SaveLocation = m.to === 'folder' ? 'folder' : 'browser'
-      const h = ih ? handles.find((x) => infoHashByHandle.get(x) === ih) : undefined
-      if (ih && h !== undefined) await relocate(session, h, ih, to)
+      if (typeof m.infoHash === 'string') movesDue.set(m.infoHash, m.to === 'folder' ? 'folder' : 'browser')
+      await moveUnread(session)
     } else if (m.type === 'import-list') {
       let removals: Removal[] = []
       await update<Removal[]>(REMOVED_KEY, (prev) => (removals = mergeRemovals(prev, m.removed)))
@@ -3637,6 +3643,7 @@ const handleMessage = async (session: Session, m: any) => {
       pumpWhileWaiting()
     } else if (m.type === 'unwatch') {
       unwatch((viewer) => viewer === m.viewer)
+      await moveUnread(session)
     } else if (m.type === 'set-flags') {
       // The engine owns the result, not the caller: some combinations are refused and `paused` is
       // also driven by auto-management, so nothing is echoed back here. The next status broadcast
@@ -3720,6 +3727,7 @@ const handleMessage = async (session: Session, m: any) => {
     } else if (m.type === 'unwatch-owner') {
       // viewer ids are prefixed with the id of the tab that handed them out
       unwatch((viewer) => viewer.startsWith(m.owner + ':'))
+      await moveUnread(session)
     }
   } catch (err: any) {
     if (m.type === 'read') post({ type: 'read-error', id: m.id, error: String(err?.stack ?? err) })

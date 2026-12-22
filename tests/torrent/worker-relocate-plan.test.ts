@@ -68,3 +68,16 @@ it('writes the stored file selection to the engine after a move to the folder an
   await vi.waitFor(() => expect(engine.plans, 'the move back forgot the file selection').toContain('3: 0 4'), { timeout: 3_000 })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 })
+
+it('moves a torrent only once nobody watches it', async () => {
+  const stored = () => (store.get('ripple:torrents') as Persisted[])[0]!
+  rig.send({ type: 'watch', viewer: 'player', handle: engine.added, fileIndex: 1, fromOffset: 0 })
+  rig.send({ type: 'relocate', infoHash: MOVED, to: 'folder' })
+  // commands run in turn, so the move has been looked at once this one is done
+  rig.send({ type: 'set-location', infoHash: MOVED, to: 'folder' })
+  await vi.waitFor(() => expect(stored().saveTo).toBe('folder'))
+  expect(stored().savePath, 'moved under its player').toBe('/dl/' + MOVED)
+
+  rig.send({ type: 'unwatch', viewer: 'player' })
+  await vi.waitFor(() => expect(stored().savePath).toBe('/native/' + MOVED))
+})
