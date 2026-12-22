@@ -47,6 +47,7 @@ vi.mock('libtorrent-wasm', async () => {
         status: (h: number) => statuses.get(h) ?? null,
         files: () => layout,
         clearStreamWindow: () => {},
+        prioritizePieces: () => {},
         saveResumeData: async () => new Uint8Array(0),
         pauseTorrent: () => {},
         resumeTorrent: () => {},

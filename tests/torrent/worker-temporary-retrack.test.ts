@@ -95,19 +95,19 @@ it('gives a torrent the engine tracks again the temporary mark of its list entry
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(4))
   rig.send({ type: 'start-source', infoHash: KEPT_SOURCE, handles: [{ name: 'film.mkv' }] })
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(5))
-  // a temporary add of a torrent the list keeps
+  // a temporary add of a torrent the list keeps, of which this device has nothing
   rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([5]), ephemeral: true })
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(6))
-  expect(entryOf(LISTED)).toMatchObject({ ephemeral: false })
+  expect(entryOf(LISTED)).toMatchObject({ ephemeral: true })
   leave(4)
   leave(5)
   leave(6)
+  await vi.waitFor(() => expect(engine.log, 'the temporary add of a listed torrent was not parked').toContain(`pause ${LISTED}`), { timeout: 2_000 })
   // THE CONTROL: the kept ones are never parked
   await new Promise((resolve) => setTimeout(resolve, 1_100))
   expect(engine.log).not.toContain(`pause ${KEPT}`)
   expect(engine.log).not.toContain(`pause ${MADE}`)
   expect(engine.log).not.toContain(`pause ${KEPT_SOURCE}`)
-  expect(engine.log).not.toContain(`pause ${LISTED}`)
   expect(entryOf(SOURCE)).toMatchObject({ ephemeral: true })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 15_000)
