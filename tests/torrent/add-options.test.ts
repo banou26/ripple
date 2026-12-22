@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { TORRENT_FLAG } from 'libtorrent-wasm'
-
 import {
   ADD_DIALOG_KEY,
   choicesProblem,
   defaultChoices,
   dialogEnabled,
   planFor,
-  flagsFor,
   selectAll,
   selectNone,
   selectedBytes,
@@ -86,10 +83,10 @@ describe('turning choices into a download plan', () => {
 })
 
 describe('a v2 or hybrid torrent, whose pads are nobody\'s files', () => {
-  // the engine's list, with the pad that pushes the last file onto a piece boundary
-  const padded = [{ size: 100, index: 0 }, { size: 924, index: 1, pad: true }, { size: 300, index: 2 }]
+  // the pad at index 1, which pushes the last file onto a piece boundary, is left out of a .torrent's list
+  const padded = [{ size: 100, index: 0 }, { size: 300, index: 2 }]
 
-  it('picks every file but the pad', () => {
+  it('picks every file by its engine index', () => {
     expect(defaultChoices({ files: padded, location: 'browser' }).files).toEqual([0, 2])
     expect(selectAll(selectNone(base), padded).files).toEqual([0, 2])
   })
@@ -97,13 +94,6 @@ describe('a v2 or hybrid torrent, whose pads are nobody\'s files', () => {
   it('leaves the selection out when every file but the pad is wanted', () => {
     expect(planFor({ ...base, files: [0, 2] }, padded).wanted).toBeUndefined()
     expect(planFor({ ...base, files: [2] }, padded).wanted).toEqual([2])
-  })
-})
-
-describe('turning choices into flags', () => {
-  it('names the sequential bit in the mask whether it is on or off, or it can never be turned OFF', () => {
-    expect(flagsFor({ ...base, sequential: true })).toEqual([TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload])
-    expect(flagsFor({ ...base, sequential: false })).toEqual([0, TORRENT_FLAG.sequentialDownload])
   })
 })
 

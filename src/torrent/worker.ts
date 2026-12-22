@@ -11,7 +11,7 @@ import type { EvictionCandidate, StorageFull, Verdict } from './storage-budget'
 import type { FileGeometry, Range, WindowPlan } from './window-plan'
 import type { Persisted, Removal, SaveLocation } from './library'
 
-import { magnetInfoHash, sameInfoHash } from './magnet'
+import { hexInfoHash, magnetInfoHash, sameInfoHash } from './magnet'
 import { pickVideoFile } from './pick-video'
 import { READ_SIZE, deadlineStepMsFor, shouldReanchor, windowBytes, windowPiecesFor } from './stream-plan'
 import { createResilientStorage, createSyncAccessHandle } from './opfs-storage'
@@ -34,7 +34,7 @@ import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyR
 import { createHybridStorage, folderLacks, isGrantedSavePath, isNativeSavePath, isSourceSavePath, sourceSavePathFor } from './hybrid-storage'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import { buildTorrentFile, infoFromResume, magnetExtras, resumeHasPrivateInfo } from './torrent-export'
-import { isPrivateTorrent } from './torrent-file'
+import { isPrivateTorrent, readTorrentFile } from './torrent-file'
 import { currentLocation, savePathIn } from './save-location'
 import { RATE_LIMITS_KEY, isLimit, normalizeLimits } from './rate-limits'
 import type { RateLimits } from './rate-limits'
@@ -55,7 +55,7 @@ import { relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folder', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'close-sockets'])
 
 export type TorrentSnapshot = {
   handle: number
@@ -504,7 +504,7 @@ const postState = () => {
 
 /** Looks for WebRTC peers once a torrent is to run. Behind the relay that takes a 1 MB file, a socket and a connection. */
 const findWebrtcPeers = () => {
-  if (!WEBRTC_PEERS || webrtc || closing || !session || !handles.some((h) => !isStoppedOnPurpose(h))) return
+  if (!WEBRTC_PEERS || webrtc || closing || !session || !(reading.size || handles.some((h) => !isStoppedOnPurpose(h)))) return
   webrtc = relay ? relayPeers(session, relay) : directPeers(session, post)
 }
 
@@ -540,10 +540,14 @@ const untrack = (h: number) => {
   resumingCommands.delete(h)
 }
 
+/** The torrent that runs under an infohash, whichever way each of them is spelled. */
+const handleOf = (ih: string | null | undefined): number | undefined =>
+  handles.find((h) => sameInfoHash(infoHashByHandle.get(h), ih))
+
 // A read or a viewer means someone wants these bytes now, so an idle-paused cache torrent goes back
 // to work. Without this a paused torrent would park a read on pieces that can never arrive.
-const wake = (h: number) => {
-  if (!clearStopReason(h, 'cache-idle')) return
+const wake = (h: number, stopped: StopReason = 'cache-idle') => {
+  if (!clearStopReason(h, stopped)) return
   wantStart(h)
   session?.resumeTorrent(h)
   recovery.hold(h, Date.now())
@@ -753,6 +757,59 @@ const keepTorrentFile = async (ih: string, resume: Uint8Array, magnet: string) =
   const bytes = buildTorrentFile(info, magnetExtras(magnet))
   // in one transaction, so a .torrent add's own file written since the read above stays
   await update<Uint8Array>(torrentKey(ih), (prev) => (prev?.byteLength ? prev : bytes))
+}
+
+/**
+ * The magnets a page asks a person about, by hex infohash. A `reader` is the torrent that fetches the metadata of one
+ * nothing else runs: it is in the session and in none of the maps above, so no list, state, save or budget has it.
+ */
+type Reading = { until: number, file?: Promise<Uint8Array | null>, reader?: number }
+const reading = new Map<string, Reading>()
+// longer than the page waits for one answer, as it asks again for as long as its question is open
+const READ_LEASE_MS = 130_000
+
+/**
+ * Before every add. The engine holds one torrent per hash, so the add would get the reader, which never asks for a
+ * piece. The question is then answered from the torrent added.
+ */
+const dropReader = (live: Session, ih: string | null | undefined) => {
+  const read = ih ? reading.get(hexInfoHash(ih)) : undefined
+  if (read?.reader === undefined) return
+  // deletes no files: a reader writes none, and the player may be copying the same film to its path
+  live.removeTorrent(read.reader)
+  delete read.reader
+}
+
+const fetchFile = async (live: Session, magnet: string, ih: string, read: Reading): Promise<Uint8Array | null> => {
+  try {
+    while (Date.now() < read.until) {
+      const h = handleOf(ih) ?? read.reader
+      if (h !== undefined) {
+        const info = live.files(h) && await live.saveResumeData(h).then(infoFromResume, () => null)
+        if (info) return buildTorrentFile(info, magnetExtras(magnetByHandle.get(h) || magnet))
+      // a .torrent just added has no hash here yet, and may be this one
+      } else if (handles.every((x) => infoHashByHandle.has(x))) {
+        const added = addMagnet(live, magnet, cacheSavePathFor(ih))
+        if (addFailed(added)) return null
+        read.reader = added
+        // out of the engine's queue too, which would hold it behind the downloads that run
+        live.setFlags(added, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode | TORRENT_FLAG.paused | TORRENT_FLAG.autoManaged)
+      }
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    throw new Error('nobody has sent its files yet')
+  } finally {
+    dropReader(live, ih)
+    reading.delete(ih)
+  }
+}
+
+/** The .torrent of a magnet, null for one the engine refuses. A torrent that runs is only looked at, never changed. */
+const readMagnet = (live: Session, magnet: string, ih: string): Promise<Uint8Array | null> => {
+  const read: Reading = reading.get(ih) ?? { until: 0 }
+  read.until = Date.now() + READ_LEASE_MS
+  reading.set(ih, read)
+  return read.file ??= fetchFile(live, magnet, ih, read)
 }
 
 type ResumeResult = 'saved' | 'full' | 'failed'
@@ -1967,6 +2024,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   untrack(h)
   await del(resumeKey(ih)).catch(() => {})
 
+  dropReader(live, ih)
   // from the kept .torrent when there is one, as the restore does: `isPriv` already returned above if absent.
   const next = bytes?.byteLength
     ? live.addTorrentFile(bytes, savePath)
@@ -2027,6 +2085,7 @@ const addSource = (
 ): number | null => {
   const savePath = sourceSavePathFor(infoHash)
   sourceHandles.set(savePath, handles)
+  dropReader(live, infoHash)
   const h = live.addTorrentFile(bytes, savePath)
   if (addFailed(h)) { sourceHandles.delete(savePath); return null }
   track(h, magnet, infoHash, savePath, ephemeral)
@@ -2418,6 +2477,7 @@ const init = async () => {
       if (isPriv && resume?.byteLength && !safeResume) {
         await del(resumeKey(e.infoHash)).catch(() => {})
       }
+      dropReader(session, e.infoHash)
       const h = safeResume
         ? session.addTorrentWithResume(safeResume, savePath)
         : bytes && bytes.byteLength
@@ -2493,6 +2553,8 @@ const init = async () => {
     // the stream itself is deliberately drained and dropped, since every failure worth acting on arrives attributed on the status instead
     session.popAlerts()
     for (const h of handles) session.postStatus(h)
+    // WebRTC peers are found only for a torrent with a status, and with the VPN off a reader has no others
+    for (const { reader } of reading.values()) if (reader !== undefined) session.postStatus(reader)
     findWebrtcPeers()
     webrtc?.refresh()
 
@@ -2844,6 +2906,7 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
       post({ type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
       continue
     }
+    dropReader(session, e.infoHash)
     const h = bytes && bytes.byteLength
       ? session.addTorrentFile(bytes, savePath)
       : addMagnet(session, e.magnet, savePath)
@@ -2936,9 +2999,11 @@ const handleMessage = async (session: Session, m: any) => {
             answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
             return
           }
+          dropReader(session, ih)
           h = session.addTorrentFile(bytes, savePath)
           if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That torrent could not be read', defaultMessage: 'That torrent could not be read' }) }); return }
         } else {
+          dropReader(session, ih)
           h = addMagnet(session, magnet, savePath)
           if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) }); return }
         }
@@ -3102,34 +3167,37 @@ const handleMessage = async (session: Session, m: any) => {
       // The page reads the infohash and asks for `/dl/<infoHash>`. One sent without a save path shares the root.
       const savePath = m.savePath || SHARED_ROOT
       const bytes = m.bytes as Uint8Array
-      const h = session.addTorrentFile(bytes, savePath)
+      const file = await readTorrentFile(bytes)
+      const named = file && magnetInfoHash(file.magnet)
+      dropReader(session, named)
+      // by its hash first: the engine gives a hybrid torrent that came by its v1 magnet a second handle for its file
+      const h = handleOf(named) ?? session.addTorrentFile(bytes, savePath)
       if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That file is not a valid .torrent', defaultMessage: 'That file is not a valid .torrent' }) }); return }
+      const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
+      const firstLast = m.firstLast === true
+      // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a
+      // command sent after it would run first and find no entry to patch. See client.addTorrentFile.
+      const saveTo = m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {}
+      // somebody answered, so what it was set to before goes: with every file ticked, none left out earlier stays out
+      const answered = typeof m.firstLast === 'boolean'
       // The engine answers a torrent it already holds with that torrent's handle, whose entry stays as it is. The page is
       // told, since its own check cannot see a torrent whose hash the poll below has not found yet. A non-temporary add
       // keeps one the player holds, as a magnet's add does.
       if (handles.includes(h)) {
         const cached = !m.ephemeral && ephemeralHandles.has(h) ? infoHashByHandle.get(h) : undefined
         if (cached) {
-          const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
-          const firstLast = m.firstLast === true
-          const saveTo = m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {}
           await set(torrentKey(cached), bytes)
-          if (wanted || firstLast) {
-            planByHandle.set(h, { wanted, firstLast })
-            if (!activeViewers(h).length) {
-              if (session.files(h)) applyPiecePlan(h)
-              else needsPriorityReset.add(h)
-            }
+          if (answered) {
+            if (!session.files(h)) needsPriorityReset.add(h)
+            await setPlan(h, { wanted, firstLast })
+            setSwitches(h, m.sequential === true ? TORRENT_FLAG.sequentialDownload : 0, TORRENT_FLAG.sequentialDownload)
+            if (m.paused !== true) wake(h, 'user')
           }
-          if (m.sequential === true) setSwitches(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
           if (m.top === true) session.moveInQueue(h, 'top')
           await keepInLibrary(h, cached, {
             paused: m.paused === true,
             patch: {
-              ...(wanted ? { wantedFiles: wanted } : {}),
-              ...(firstLast ? { firstLast: true } : {}),
-              ...(m.sequential === true ? { switches: switchesByHandle.get(h) } : {}),
-              ...(m.paused === true ? { paused: true } : {}),
+              ...(answered ? { paused: m.paused === true, switches: switchesByHandle.get(h) } : {}),
               ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}),
               ...saveTo,
             },
@@ -3147,11 +3215,9 @@ const handleMessage = async (session: Session, m: any) => {
       // ephemeral is passed through: the first-run sample belongs in the cache the budget pass may
       // reclaim rather than in the library for good
       track(h, '', null, savePath, m.ephemeral === true)
-      // the add dialog's answers, as a restore applies an entry's: nothing could be sent for this handle before it existed
-      const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
-      const firstLast = m.firstLast === true
-      // held in upload mode until the pump writes the plan, as a page's magnet is: a .torrent has its layout from the
-      // add, so libtorrent would ask for pieces before that pump, which is also where the pause lands
+      // The add dialog's answers, as a restore applies an entry's: nothing could be sent for this handle before it existed.
+      // Held in upload mode until the pump writes the plan, as a page's magnet is: a .torrent has its layout from the
+      // add, so libtorrent would ask for pieces before that pump, which is also where the pause lands.
       if (wanted || firstLast || m.paused === true) {
         planByHandle.set(h, { wanted, firstLast })
         needsPriorityReset.add(h)
@@ -3163,21 +3229,27 @@ const handleMessage = async (session: Session, m: any) => {
       if (m.top === true) session.moveInQueue(h, 'top')
       recovery.hold(h, Date.now())
       // the infohash lands with the add alert, popped by the 500ms loop
-      let ih: string | null = null
-      for (let i = 0; i < 40 && !(ih = session.infohash(h)); i++) await new Promise((r) => setTimeout(r, 250))
+      let hash: string | null = null
+      for (let i = 0; i < 40 && !(hash = session.infohash(h)); i++) await new Promise((r) => setTimeout(r, 250))
       // read before the check below, as nothing may wait between that check and the track
-      const known = (await loadList()).find((e) => e.infoHash === ih)
+      const known = (await loadList()).find((e) => sameInfoHash(e.infoHash, hash))
       // a remove or an account switch during the poll already tore this handle down, and re-tracking would resurrect a torrent with no persisted entry
       if (!handles.includes(h)) return
-      if (!ih) {
+      if (!hash) {
         session.removeTorrent(h, true)
         untrack(h)
         answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'Could not read that torrent', defaultMessage: 'Could not read that torrent' }) })
         return
       }
+      // under the listed spelling of its hash, else the one it was asked for by, as an add by magnet is
+      const asked = typeof m.magnet === 'string' ? magnetInfoHash(m.magnet) : null
+      const ih = known?.infoHash ?? (asked && sameInfoHash(asked, hash) ? asked : hash)
       /*
-       * The synthesized magnet is the torrent's identity everywhere (list, /watch URL, player match),
-       * and it has to be a magnet a client can actually resolve.
+       * The magnet is the torrent's identity everywhere (list, /watch URL, player match): the one it came
+       * by, else the listed one, for the name and the trackers they carry. The page joins a running torrent
+       * to its entry by the hash its magnet names, so one spelled otherwise will not do.
+       *
+       * Without either it is made of the hashes, and has to be a magnet a client can actually resolve.
        *
        * `session.infohash` answers with the v1 hash when there is one and the v2 hash otherwise, so a
        * V2-ONLY torrent comes back as 64 hex characters. Pasting those after `urn:btih:` produces a
@@ -3190,27 +3262,30 @@ const handleMessage = async (session: Session, m: any) => {
        * carries that string and it is compared, not re-derived.
        */
       const v2 = session.infohashV2(h)
-      const magnet = 'magnet:?' + [
-        ...(ih.length === 40 ? [`xt=urn:btih:${ih}`] : []),
+      const made = 'magnet:?' + [
+        ...(hash.length === 40 ? [`xt=urn:btih:${hash}`] : []),
         // `1220` is the multihash prefix, sha2-256 of 32 bytes: part of the urn, never of the id
         ...(v2 ? [`xt=urn:btmh:1220${v2}`] : []),
       ].join('&')
+      const magnet = [asked && m.magnet, known?.magnet].find((given) => given && magnetInfoHash(given) === ih) ?? made
       track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
       // the add's own answers over what the entry had, as the upsert below merges them
-      applyEntry(h, { ...known, wantedFiles: wanted ?? known?.wantedFiles, firstLast: firstLast || known?.firstLast })
+      applyEntry(h, { ...known, ...(answered ? { wantedFiles: wanted, firstLast } : { wantedFiles: wanted ?? known?.wantedFiles }) })
+      if (answered) setSwitches(h, m.sequential === true ? TORRENT_FLAG.sequentialDownload : 0, TORRENT_FLAG.sequentialDownload)
       // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends, over by now
       if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
       if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)
       await set(torrentKey(ih), bytes)
       const addedAt = Date.now()
-      // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a
-      // command sent after it would run first and find no entry to patch. See client.addTorrentFile.
-      const saveTo = m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {}
       // the session's pause, not the add's: a Pause sent during the poll above had no entry to write itself into
       await upsertList(
         { infoHash: ih, magnet, savePath, addedAt, lastUsedAt: addedAt, ephemeral: m.ephemeral === true, started: true, paused: isUserPaused(h), wantedFiles: wanted, firstLast: firstLast || undefined, switches: switchesByHandle.get(h), ...saveTo, ...(m.created === true ? { created: true } : {}), ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}) },
-        // one not started has no files here, so it is where this add puts it
-        known && (known.started === false || fetchesToBrowser(known)) ? { savePath, saveTo: keptSaveTo(known), ...saveTo } : undefined,
+        // what the merge would keep of an entry this device is not running, though the engine was told otherwise
+        {
+          savePath,
+          ...(known && fetchesToBrowser(known) ? { saveTo: keptSaveTo(known), ...saveTo } : {}),
+          ...(answered ? { wantedFiles: wanted, firstLast: firstLast || undefined } : {}),
+        },
       )
       if (m.top === true) await keepQueueOrder(session)
       /*
@@ -3221,7 +3296,7 @@ const handleMessage = async (session: Session, m: any) => {
        * FIRST, and the directory would sit unclaimed for that whole poll. The entry above is what
        * makes it claimed, so the reservation ends on the line after it and not before.
        */
-      reservedHashes.delete(ih)
+      reservedHashes.delete(hash)
       answerAdd(m, { type: 'added', handle: h, magnet })
     } else if (m.type === 'read') {
       if (resumingCommands.has(m.handle)) {
@@ -3487,6 +3562,7 @@ const handleMessage = async (session: Session, m: any) => {
       if (typeof ih !== 'string' || !(m.resume instanceof Uint8Array) || handles.some((x) => infoHashByHandle.get(x) === ih)) return
       const savePath = cacheSavePathFor(ih)
       await set(resumeKey(ih), m.resume)
+      dropReader(session, ih)
       const h = session.addTorrentWithResume(m.resume, savePath)
       if (addFailed(h)) { post({ type: 'add-failed', message: forPage.formatMessage({ id: 'That torrent could not be read', defaultMessage: 'That torrent could not be read' }) }); return }
       track(h, m.magnet, ih, savePath)
@@ -3778,6 +3854,19 @@ const handleMessage = async (session: Session, m: any) => {
           post({ type: 'answer', id: m.id, value: { peers, trackers } })
         }
       }
+    } else if (m.type === 'read-magnet') {
+      const from = Date.now()
+      const asked = magnetInfoHash(m.magnet)
+      const known = asked ? (await loadList()).find((e) => sameInfoHash(e.infoHash, asked)) : undefined
+      const kept = asked ? await get<Uint8Array>(torrentKey(known?.infoHash ?? asked)) : undefined
+      // as Download does, since a magnet alone would announce a private torrent where its own trackers do not
+      const needsFile = !kept?.byteLength && known?.private === true && handleOf(asked) === undefined
+      const bytes = kept?.byteLength ? kept : asked && !needsFile ? await readMagnet(session, m.magnet, hexInfoHash(asked)) : null
+      // the page no longer waits for this one, and has asked again since if its question is still open
+      if (Date.now() - from > READ_LEASE_MS) return
+      if (needsFile) post({ type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
+      else if (!bytes) post({ type: 'add-failed', message: forPage.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) })
+      post({ type: 'answer', id: m.id, value: bytes })
     } else if (m.type === 'unwatch-owner') {
       // viewer ids are prefixed with the id of the tab that handed them out
       unwatch((viewer) => viewer.startsWith(m.owner + ':'))
@@ -3795,7 +3884,8 @@ const handleMessage = async (session: Session, m: any) => {
 // command handlers read, modify and write one shared IndexedDB list across awaits, so two of them interleaving can drop an entry or post a stale list
 // add-torrent-file is unqueued because its infohash poll can hold the lane for ten seconds; it guards itself instead, with the handle re-check after the poll
 // read, export-chunk and torrent-detail are unqueued because reads are pure, and playback must never wait behind a list mutation
-const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail'])
+// read-magnet too, which waits minutes for a magnet nobody shares
+const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet'])
 let commands: Promise<void> = Promise.resolve()
 // Queued resume/force-start (and any trailing watch on that handle) that an unqueued `read` must wait behind.
 const resumingCommands = new Map<number, Promise<void>>()

@@ -7,7 +7,10 @@ import { expect, it, vi } from 'vitest'
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 
 import { LIST_KEY, torrentKey } from '../../src/torrent/library'
+import { magnetInfoHash } from '../../src/torrent/magnet'
+import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { REFERENCE_CASES } from './reference-torrents'
 
 /**
  * A .torrent added for a torrent the library already holds leaves its entry alone. The real engine answers it with
@@ -146,4 +149,18 @@ it('leaves a temporary torrent temporary when another temporary .torrent add arr
 
   expect(rig.of('add-failed').slice(beforeFailed)).toEqual([])
   expect(entry()?.ephemeral).toBe(true)
+}, 60_000)
+
+it('keeps a hybrid torrent that a player opened by its v1 magnet when its .torrent is added', async () => {
+  const bytes = new Uint8Array(Buffer.from(REFERENCE_CASES.find((reference) => reference.torrents.hybrid)!.torrents.hybrid, 'base64'))
+  const hash = magnetInfoHash((await readTorrentFile(bytes))!.magnet)!
+  const listed = () => ((store.get(LIST_KEY) as Persisted[] | undefined) ?? []).filter((e) => e.infoHash === hash)
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${hash}`, ephemeral: true })
+  await vi.waitFor(() => expect(listed()[0]?.ephemeral).toBe(true), { timeout: 5_000 })
+  const { handle } = rig.of('added').at(-1)!
+
+  rig.send({ type: 'add-torrent-file', bytes })
+  await vi.waitFor(() => expect(listed()[0]?.ephemeral).toBe(false), { timeout: 5_000 })
+  expect(listed()).toHaveLength(1)
+  expect(rig.of('added').at(-1)!.handle).toBe(handle)
 }, 60_000)

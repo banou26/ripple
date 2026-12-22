@@ -445,22 +445,19 @@ test('Ripple reloads itself onto an update while a torrent downloads, with nothi
 
 test('a link turned down leaves the offer standing', async ({ page }) => {
   await page.goto(`/add?magnet=${encodeURIComponent(NOBODY)}`)
-  // listed as temporary while its dialog asks, which is not an answer to the offer
-  await expect(page.locator('.torrent .temp')).toHaveCount(1, { timeout: 30_000 })
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.locator('.torrent')).toHaveCount(0)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('h2')).toHaveText('Own', { timeout: 30_000 })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
 
   await expect(page.getByRole('button', { name: 'Add Sintel' })).toBeVisible({ timeout: 20_000 })
   expect(await seeded(page)).toBeNull()
 })
 
-test('a link\'s name for a magnet with none is what its dialog and its row show', async ({ page }) => {
+test('a link\'s name for a magnet with none is what its dialog shows', async ({ page }) => {
   await page.goto(`/add?magnet=${encodeURIComponent(`magnet:?xt=urn:btih:${'c'.repeat(40)}`)}&name=${encodeURIComponent('Given by the link')}`)
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('h2')).toHaveText('Given by the link', { timeout: 30_000 })
-  await expect(page.locator('.torrent .title strong')).toHaveText('Given by the link', { timeout: 30_000 })
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.locator('.torrent')).toHaveCount(0)
 })
 
 /** A paste, or a drag carrying `magnet` and then its drop, handed to the page the way the browser hands them over. */
@@ -483,25 +480,23 @@ test('a paste or a drop while the add dialog asks leaves the torrent it asks abo
 
   await handOver(page, 'paste', NOBODY)
   await expect(dialog.locator('h2')).toHaveText('Own')
-  await expect(page.locator('.torrent')).toHaveCount(1, { timeout: 30_000 })
 
   await handOver(page, 'paste', OTHER)
   await handOver(page, 'drag', OTHER)
   await expect(page.locator('[data-drag]')).toHaveCount(0)
   await handOver(page, 'drop', OTHER)
   await expect(dialog.locator('h2')).toHaveText('Own')
-  await expect(page.locator('.torrent')).toHaveCount(1)
 
-  // the control: the same drag and drop with no dialog open is an add
+  // none waits behind it either. The control: the same drag and drop with no dialog open is an add
   await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.locator('.torrent')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
   await handOver(page, 'drag', OTHER)
   await expect(page.locator('[data-drag]')).toHaveCount(1)
   await handOver(page, 'drop', OTHER)
   await expect(dialog.locator('h2')).toHaveText('Other')
 })
 
-test('Cancel takes back the torrent the add dialog asked about from the moment it is listed', async ({ page }) => {
+test('a magnet the add dialog asks about is never listed, and nor is it after a Cancel', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.addInitScript(probeEngine)
   await page.goto('/')
@@ -510,10 +505,14 @@ test('Cancel takes back the torrent the add dialog asked about from the moment i
   await handOver(page, 'paste', NOBODY)
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('h2')).toHaveText('Own')
-  // at once: the library lists an add up to one engine state (500 ms) before the engine's state carries it
-  await page.waitForFunction(() => document.querySelectorAll('.torrent').length === 1, null, { polling: 'raf' })
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  // the engine reads it meanwhile, for two of its states
+  await page.waitForTimeout(1_500)
   await expect(page.locator('.torrent')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  const other = 'b'.repeat(40)
+  await tell(page, { type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${other}&dn=Other` })
+  expect(await listedWith(page, other)).toEqual([other])
 })
 
 test('Cancel leaves a torrent of their own that a link asked about', async ({ page }) => {
@@ -535,6 +534,8 @@ test('Cancel leaves a torrent of their own that a link asked about', async ({ pa
 
   await tell(page, { type: 'add-magnet', magnet: NOBODY })
   expect(await listedWith(page, 'a'.repeat(40))).toContain(mine)
+  // and still not on this device
+  expect(await page.evaluate((hash) => (window as any).__list.find((e: { infoHash: string }) => e.infoHash === hash).started, mine)).toBe(false)
 })
 
 test('Cancel on a .torrent leaves that torrent when something else opened it meanwhile', async ({ page }) => {
@@ -605,8 +606,15 @@ test('a link naming the sample by its base32 hash asks about the sample, with it
     history.pushState(null, '', '/?add=' + encodeURIComponent(magnet))
     dispatchEvent(new PopStateEvent('popstate'))
   }, 'magnet:?xt=urn:btih:BCW2LJ5GDA5K4HQJ3AY56Z2I2VTASWQQ&dn=Sintel')
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Add torrent' })).toBeEnabled({ timeout: 30_000 })
+  const add = page.getByRole('dialog').getByRole('button', { name: 'Add torrent' })
+  await expect(add).toBeEnabled({ timeout: 30_000 })
+  await expect(page.locator('.torrent .temp')).toHaveCount(1)
+
+  // the answer keeps the one that is there, and starts it
+  await add.click()
+  await expect(page.locator('.torrent .temp')).toHaveCount(0)
   await expect(page.locator('.torrent')).toHaveCount(1)
+  await expect(page.locator('.torrent .badge')).not.toHaveText('Paused')
 })
 
 test('a .torrent already in the list is said to be there', async ({ page }) => {

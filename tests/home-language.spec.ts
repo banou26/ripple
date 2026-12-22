@@ -116,6 +116,8 @@ const standIns = (folder: string) => {
   const startCommands: string[] = []
   let answering = false
   let refusal: unknown
+  // the add dialog's question about each magnet, by its id, until the test hands over its .torrent
+  const asked = new Map<string, number>()
   // each worker the page made, by its script: the engine's, and libav's for a thumbnail
   const workers: { url: string, ended: boolean }[] = []
   const answerAll = () => {
@@ -131,7 +133,8 @@ const standIns = (folder: string) => {
       }
       addEventListener (type: string, listener: EventListener) { if (type === 'message') heard.add(listener) }
       removeEventListener (_: string, listener: EventListener) { heard.delete(listener) }
-      postMessage (message: { type?: string, id: number, len: number, handle: number, infoHash: string, infoHashes: string[] }) {
+      postMessage (message: { type?: string, id: number, len: number, handle: number, infoHash: string, infoHashes: string[], magnet: string }) {
+        if (message?.type === 'read-magnet') asked.set(message.magnet, message.id)
         if (message?.type === 'start' || message?.type === 'start-many') startCommands.push(message.type)
         if (message?.type === 'start') started.push(message.infoHash)
         // answered on arrival, as the engine of this build answers it
@@ -152,6 +155,8 @@ const standIns = (folder: string) => {
     workers: () => workers.map(made => ({ ...made })),
     engine,
     answerReads: () => { answering = true; answerAll() },
+    asked: (magnet: string) => asked.has(magnet),
+    answerMagnet: (magnet: string, torrent: number[]) => engine({ type: 'answer', id: asked.get(magnet), value: new Uint8Array(torrent) }),
     readFrom: () => [...readFrom],
     started: () => [...started],
     startCommands: () => [...startCommands],
@@ -323,6 +328,15 @@ const stopEngine = async (page: Shown) => {
     await page.waitForFunction(() => (window as unknown as { engineListens: () => boolean }).engineListens())
     await post(page, { type: 'fatal', message: 'gone' })
   }
+}
+
+/** Answers the add dialog's question about `magnet`, from the swarm: a .torrent of `files`, all in the folder they share. */
+const found = async (page: Page, magnet: string, files: { path: string, size: number }[]) => {
+  await page.waitForFunction(magnet => (window as unknown as { asked: (magnet: string) => boolean }).asked(magnet), magnet)
+  const said = (text: string) => `${Buffer.byteLength(text)}:${text}`
+  const listed = files.map(({ path, size }) => `d6:lengthi${size}e4:pathl${path.split('/').slice(1).map(said).join('')}ee`).join('')
+  const torrent = Buffer.from(`d4:infod5:filesl${listed}e4:name${said(files[0]!.path.split('/')[0]!)}12:piece lengthi16384e6:pieces0:ee`)
+  await page.evaluate(([magnet, torrent]) => (window as unknown as { answerMagnet: (magnet: string, torrent: number[]) => void }).answerMagnet(magnet, torrent), [magnet, [...torrent]] as [string, number[]])
 }
 
 /** Opens the page, the engine ready and answering with `list` and `torrents`. */
@@ -842,13 +856,7 @@ const detailSurfaces = async (page: Page, width: number) => {
 }
 
 const FRESH = magnetOf('7', 'Fresh.Pack')
-const FRESH_FILES = {
-  files: [{ path: 'Fresh.Pack/Fresh.Pack.S01E01.1080p.mkv', size: 4.5 * GB }, { path: 'Fresh.Pack/Extras/Commentary.srt', size: 40_000 }],
-  contentSize: 4.5 * GB + 40_000,
-  pieceLength: 16_384,
-}
-const FRESH_LIST = [...LIST, entry('7', 'Fresh.Pack', { ephemeral: true })]
-const FRESH_TORRENTS = [...TORRENTS, snapshot(9, '7', 'Fresh.Pack', { progress: 0, totalDone: 0 }, { files: FRESH_FILES })]
+const FRESH_FILES = [{ path: 'Fresh.Pack/Fresh.Pack.S01E01.1080p.mkv', size: 4.5 * GB }, { path: 'Fresh.Pack/Extras/Commentary.srt', size: 40_000 }]
 
 /** Writes the folder the create dialog is handed: a file, one in a subfolder and one the system wrote, or the first alone. */
 const folderToShare = (page: Page, whole: boolean) => page.evaluate(async (whole) => {
@@ -885,7 +893,7 @@ const dialogSurfaces = async (page: Page, width: number, browserName = 'chromium
   await field.press('Enter')
   await expect(dialog).toBeVisible()
   await read('add, before its file list')
-  await post(page, { type: 'list', list: FRESH_LIST }, { type: 'state', torrents: FRESH_TORRENTS })
+  await found(page, FRESH, FRESH_FILES)
   await expect(dialog.locator('.file')).toHaveCount(2)
   await expect(dialog.locator('.fit')).toBeVisible()
   await read('add')
@@ -897,7 +905,8 @@ const dialogSurfaces = async (page: Page, width: number, browserName = 'chromium
 
   // a link from another site, which says who sent it
   await page.goto(`${origin}/?add=${encodeURIComponent(FRESH)}`, { referer: 'https://example.org/list' })
-  await library(page, FRESH_LIST, FRESH_TORRENTS)
+  await library(page, LIST, TORRENTS)
+  await found(page, FRESH, FRESH_FILES)
   await expect(dialog.locator('.file')).toHaveCount(2)
   await read('add, sent by a site')
   await page.goto(`${origin}/?add=not-a-magnet`)
@@ -2300,7 +2309,7 @@ test.describe('right to left', () => {
       await field.press('Enter')
       const dialog = page.getByRole('dialog')
       await expect(dialog).toBeVisible()
-      await post(page, { type: 'list', list: [...NAMED_LIST, entry('b', RELEASE, { magnet: added, ephemeral: true })] }, { type: 'state', torrents: [NAMED, { ...NAMED, handle: 2, magnet: added }] })
+      await found(page, added, NAMED.files.files)
       await expect(dialog.locator('.file')).toHaveCount(2)
       await expectInOrder(dialog.locator('h2'), [RELEASE], 'the add dialog\'s name')
       await expectInOrder(dialog.locator('.file').first(), [RELEASE], 'a file in the add dialog')
@@ -3544,11 +3553,15 @@ test('a paste of several magnets or bare hashes adds each torrent not listed yet
   ])
 })
 
+// what asking about a magnet, and adding one, can send the engine
+const ADDING = ['read-magnet', 'add-magnet', 'add-torrent-file', 'pause']
+const askedFor = (sent: Record<string, unknown>[]) => sent.map(({ type, magnet }) => [type, /dn=(\w+)/u.exec(magnet as string)?.[1]])
+
 test('with Ask on, several magnets are asked about one after another, and Do not ask again adds the rest', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
-  const sent = await sending(page, ['add-magnet'])
+  const sent = await sending(page, ADDING)
   const field = page.locator('header form input:not([type=file])')
   await field.fill([magnetOf('7', 'Seven'), magnetOf('8', 'Eight'), magnetOf('1', 'One')].join(' '))
   await field.press('Enter')
@@ -3557,14 +3570,11 @@ test('with Ask on, several magnets are asked about one after another, and Do not
   await expect(dialog.locator('h2')).toHaveText('Seven')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog.locator('h2')).toHaveText('Eight')
-  // Eight's file list, from the swarm
-  await post(page, { type: 'state', torrents: [...TORRENTS, snapshot(21, '8', 'Eight', {})], ...READOUTS[0] })
+  await found(page, magnetOf('8', 'Eight'), [{ path: 'Eight/Eight.mkv', size: 5 }])
   await dialog.getByRole('checkbox', { name: 'Do not ask again' }).check()
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await expect(dialog).toHaveCount(0)
-  expect((await sent()).map(({ magnet, hold }) => [/dn=(\w+)/u.exec(magnet as string)?.[1], hold])).toEqual([
-    ['Seven', true], ['Eight', true], ['One', false], ['Eight', false],
-  ])
+  expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven'], ['read-magnet', 'Eight'], ['add-magnet', 'One'], ['add-torrent-file', 'Eight']])
 })
 
 test('with Ask on, a picked .torrent is asked about from its own file list, and reaches the engine only on Add, with the answers', async ({ page }) => {
@@ -3604,7 +3614,7 @@ test('with Ask on, a picked .torrent is asked about from its own file list, and 
   // each in a directory of its own, named by its info hash
   const otherHash = createHash('sha1').update(other.buffer.subarray('d4:info'.length, -1)).digest('hex')
   expect((await sent()).map(answers)).toEqual([
-    { type: 'add-torrent-file', bytes: other.buffer.byteLength, savePath: `/dl/${otherHash}`, saveTo: undefined, wanted: undefined, firstLast: false, sequential: false, paused: false, top: false },
+    { type: 'add-torrent-file', bytes: other.buffer.byteLength, savePath: `/dl/${otherHash}`, saveTo: undefined, wanted: undefined, firstLast: undefined, sequential: false, paused: false, top: false },
     { type: 'add-torrent-file', bytes: sintel.buffer.byteLength, savePath: '/dl/08ada5a7a6183aae1e09d831df6748d566095a10', saveTo: 'browser', wanted: [5], firstLast: true, sequential: true, paused: true, top: true },
   ])
 })
@@ -3656,13 +3666,11 @@ test('the next torrent asked about starts with Do not ask again unticked', async
   await expect(dialog.getByRole('checkbox', { name: 'Do not ask again' })).not.toBeChecked()
 })
 
-const askedFor = (sent: Record<string, unknown>[]) => sent.map(({ magnet, hold }) => [/dn=(\w+)/u.exec(magnet as string)?.[1], hold])
-
 test('with Ask on, a link arriving while the dialog asks is asked about next, even after Do not ask again', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin, { referer: 'https://example.org/list' })
   await library(page, LIST, TORRENTS)
-  const sent = await sending(page, ['add-magnet'])
+  const sent = await sending(page, ADDING)
   const dialog = page.getByRole('dialog')
   await paste(page, magnetOf('7', 'Seven'))
   await expect(dialog.locator('h2')).toHaveText('Seven')
@@ -3674,15 +3682,14 @@ test('with Ask on, a link arriving while the dialog asks is asked about next, ev
   }, magnetOf('8', 'Eight'))
   await drawn(page)
   await expect(dialog.locator('h2')).toHaveText('Seven')
-  expect(askedFor(await sent())).toEqual([['Seven', true]])
+  expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven']])
 
-  // Seven's file list, from the swarm
-  await post(page, { type: 'state', torrents: [...TORRENTS, snapshot(21, '7', 'Seven', {})], ...READOUTS[0] })
+  await found(page, magnetOf('7', 'Seven'), [{ path: 'Seven/Seven.mkv', size: 5 }])
   await dialog.getByRole('checkbox', { name: 'Do not ask again' }).check()
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await expect(dialog.locator('h2')).toHaveText('Eight')
   await expect(dialog.getByText('Sent here by https://example.org')).toBeVisible()
-  expect(askedFor(await sent())).toEqual([['Seven', true], ['Seven', false], ['Eight', true]])
+  expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven'], ['add-torrent-file', 'Seven'], ['read-magnet', 'Eight']])
 })
 
 test('with Ask on, a magnet or a .torrent the system opens Ripple with waits while the dialog asks', async ({ page }) => {
@@ -3694,7 +3701,7 @@ test('with Ask on, a magnet or a .torrent the system opens Ripple with waits whi
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
-  const sent = await sending(page, ['add-magnet', 'add-torrent-file'])
+  const sent = await sending(page, ADDING)
   const dialog = page.getByRole('dialog')
   await paste(page, magnetOf('7', 'Seven'))
   await expect(dialog.locator('h2')).toHaveText('Seven')
@@ -3708,7 +3715,7 @@ test('with Ask on, a magnet or a .torrent the system opens Ripple with waits whi
   }, [`${origin}/?magnet=${encodeURIComponent(magnetOf('8', 'Eight'))}`, other] as const)
   await drawn(page)
   await expect(dialog.locator('h2')).toHaveText('Seven')
-  expect(askedFor(await sent())).toEqual([['Seven', true]])
+  expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven']])
 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog.locator('h2')).toHaveText('Eight')
@@ -3720,7 +3727,7 @@ test('with Ask on, a link for the torrent the dialog asks about is answered with
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
-  const sent = await sending(page, ['add-magnet', 'pause'])
+  const sent = await sending(page, ADDING)
   const dialog = page.getByRole('dialog')
   await paste(page, magnetOf('7', 'Seven'))
   await expect(dialog.locator('h2')).toHaveText('Seven')
@@ -3729,11 +3736,10 @@ test('with Ask on, a link for the torrent the dialog asks about is answered with
     history.pushState(null, '', '/?add=' + encodeURIComponent(magnet))
     dispatchEvent(new PopStateEvent('popstate'))
   }, magnetOf('7', 'Again'))
-  // temporary until the engine hears the Add
-  await post(page, { type: 'list', list: [...LIST, entry('7', 'Seven', { ephemeral: true })] }, { type: 'state', torrents: [...TORRENTS, snapshot(21, '7', 'Seven', {})], ...READOUTS[0] })
+  await found(page, magnetOf('7', 'Seven'), [{ path: 'Seven/Seven.mkv', size: 5 }])
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await drawn(page)
-  expect((await sent()).map(({ type, handle, ...add }) => type === 'pause' ? handle : askedFor([add])[0])).toEqual([['Seven', true], 21, ['Seven', false]])
+  expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven'], ['add-torrent-file', 'Seven']])
   await expect(dialog).toHaveCount(0)
 })
 
@@ -3744,7 +3750,7 @@ test('with Ask off, a link the system opens Ripple with asks first, as in a tab,
   }))
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
-  const sent = await sending(page, ['add-magnet'])
+  const sent = await sending(page, ADDING)
   const launch = (address: string) => page.evaluate(async (targetURL) => {
     const { launch } = window as unknown as { launch: (params: object) => Promise<void> }
     await launch({ targetURL, files: [] })
@@ -3784,7 +3790,9 @@ test('with Ask off, a link the system opens Ripple with asks first, as in a tab,
   await launch(`${origin}/?magnet=${encodeURIComponent(magnetOf('3', 'Three'))}`)
   await expect(page.locator('.toast')).toHaveText('Magnet added')
   await expect(dialog).toHaveCount(0)
-  expect(askedFor(await sent())).toEqual([['Eight', true], ['Seven', true], ['Zero', true], ['One', true], ['Three', false]])
+  expect(askedFor(await sent())).toEqual([
+    ['read-magnet', 'Eight'], ['read-magnet', 'Seven'], ['read-magnet', 'Zero'], ['read-magnet', 'One'], ['add-magnet', 'Three'],
+  ])
 })
 
 test('the add field narrows the list to the names and info hashes it holds the start of, until Escape, and still adds a magnet', async ({ page }) => {

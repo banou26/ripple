@@ -60,14 +60,14 @@ const plugin = async (buttons: () => Button[] = () => [{ id: 'go', place: 'heade
 const addDialog = () => document.querySelector<HTMLElement>('[aria-labelledby="add-torrent-title"]')
 const buttonNamed = (root: ParentNode, text: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
 
-const feedMetadata = (hash: string, handle: number, name: string) => {
-  const list = [entry(HELD), entry(hash, { name, ephemeral: true })]
-  const live = [
-    snapshot({ handle: 1, magnet: magnet(HELD, 'Held') }),
-    { ...snapshot({ handle, magnet: magnet(hash, name) }), files: { files: [{ path: `${name}.mkv`, size: 1024, offset: 0, pad: false }] } },
-  ]
-  engine.double.say({ type: 'list', list })
-  engine.double.say({ type: 'state', torrents: live })
+/** The engine's answer to the add dialog about a magnet: its .torrent, or null for a magnet it refuses. */
+const answerRead = async (asked: string, value: Uint8Array | null) => {
+  const { id } = await vi.waitFor(() => {
+    const ask = engine.double.posted.find((m) => m.type === 'read-magnet' && m.magnet === asked)
+    expect(ask).toBeDefined()
+    return ask!
+  })
+  engine.double.say({ type: 'answer', id, value })
 }
 
 beforeEach(() => {
@@ -110,13 +110,19 @@ describe('suggest', () => {
     await vi.waitFor(() => expect(addDialog()).not.toBeNull())
     expect(addDialog()!.textContent).toContain(`Sent here by ${made.name}`)
     expect(addDialog()!.textContent).not.toContain('Do not ask again')
-    feedMetadata(M1, 2, 'Film 1')
+    const bytes = new Uint8Array(await (await fetch(SINTEL_URL)).arrayBuffer())
+    await answerRead(magnet(M1, 'Film 1'), bytes.slice())
     await vi.waitFor(() => expect(buttonNamed(addDialog()!, 'Add torrent')?.disabled).toBe(false))
     await userEvent.click(buttonNamed(addDialog()!, 'Add torrent')!)
     expect(await p1).toEqual({ infoHash: M1, outcome: 'added' })
 
+    // magnet the engine refuses -> failed
+    const refused = ripple.suggest({ magnet: magnet(M2, 'Film 2') })
+    await answerRead(magnet(M2, 'Film 2'), null)
+    expect(await refused).toEqual({ infoHash: M2, outcome: 'failed' })
+    await vi.waitFor(() => expect(addDialog()).toBeNull())
+
     // .torrent cancelled -> declined
-    const bytes = new Uint8Array(await (await fetch(SINTEL_URL)).arrayBuffer())
     const p2 = ripple.suggest({ torrentFile: bytes })
     await vi.waitFor(() => expect(addDialog()).not.toBeNull())
     expect(addDialog()!.textContent).toContain(`Sent here by ${made.name}`)
@@ -197,7 +203,7 @@ describe('suggest', () => {
     expect((await fresh.suggest({ magnet: magnet(HELD, 'Held') })).outcome).toBe('already')
   })
 
-  it('cleans up pending ephemeral magnets on cancel and on unmount, fails corrupt .torrent, and handles queued already', async () => {
+  it('fails a corrupt .torrent, and has added nothing for a magnet cancelled or left as the library closes', async () => {
     const p = await plugin()
     const view = await render(
       <IntlRoot>
@@ -216,22 +222,23 @@ describe('suggest', () => {
     // 1. Corrupt .torrent returns failed rather than sticking AddTorrentDialog
     expect(await remote.suggest({ torrentFile: new Uint8Array([1, 2, 3]) })).toEqual({ infoHash: null, outcome: 'failed' })
 
-    // 2. Cancel BEFORE first list broadcast still removes the pending ephemeral magnet
+    // 2. Cancel declines a magnet whose files the engine has not found yet
     const M3 = '3'.repeat(40)
     const M4 = '4'.repeat(40)
     const p3 = remote.suggest({ magnet: magnet(M3, 'FastCancel') })
     await vi.waitFor(() => expect(addDialog()).not.toBeNull())
     await userEvent.click(buttonNamed(addDialog()!, 'Cancel')!)
     expect(await p3).toEqual({ infoHash: M3, outcome: 'declined' })
-    expect(engine.double.posted.some((m) => m.type === 'remove-missing' && m.infoHash === M3)).toBe(true)
 
-    // 3. Unmounting Home with a pending suggested magnet also removes its ephemeral entry and declines queued items
+    // 3. Unmounting Home declines the one it asks about and those queued behind it
     const p4 = remote.suggest({ magnet: magnet(M4, 'UnmountDrop') })
     const p5 = remote.suggest({ magnet: magnet('5'.repeat(40), 'QueuedDrop') })
     await vi.waitFor(() => expect(addDialog()).not.toBeNull())
     await view.unmount()
     expect(await p4).toEqual({ infoHash: M4, outcome: 'declined' })
     expect(await p5).toEqual({ infoHash: '5'.repeat(40), outcome: 'declined' })
-    expect(engine.double.posted.some((m) => m.type === 'remove-missing' && m.infoHash === M4)).toBe(true)
+
+    // the engine was only asked what is in them, so there is nothing to take back
+    expect(new Set(engine.double.posted.map((m) => m.type))).toEqual(new Set(['read-magnet']))
   })
 })

@@ -3,14 +3,23 @@
 // sent after it could do this, and an add with no answers is left as it always was.
 import type { Persisted } from '../../src/torrent/library'
 
+import { readFileSync } from 'node:fs'
+
 import { expect, it, vi } from 'vitest'
 
+import { magnetInfoHash } from '../../src/torrent/magnet'
+import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { REFERENCE_CASES } from './reference-torrents'
 
 const MiB = 1024 * 1024
 const ASKED = 'a'.repeat(40)
 const PLAIN = 'b'.repeat(40)
 const STOPPED = 'c'.repeat(40)
+const SINTEL = '08ada5a7a6183aae1e09d831df6748d566095a10'
+const LISTED = 'd'.repeat(40)
+const NAMED = 'e'.repeat(40)
+const OTHER = 'f'.repeat(40)
 const SEQUENTIAL = 4
 
 // what the engine was told, by handle
@@ -31,7 +40,7 @@ vi.mock('libtorrent-wasm', async () => {
   return {
     createSession: async () => fakeSession({
       // handles count from 1, so each add answers with its own hash on the first poll
-      infohash: (handle: number) => [ASKED, PLAIN, STOPPED][handle - 1] ?? null,
+      infohash: (handle: number) => [ASKED, PLAIN, STOPPED, SINTEL, LISTED, NAMED, OTHER, 'f7fdff7fdf'.repeat(4)][handle - 1] ?? null,
       infohashV2: () => null,
       status: () => DOWNLOADING,
       files: () => layout,
@@ -40,6 +49,8 @@ vi.mock('libtorrent-wasm', async () => {
       prioritizePieces: (handle: number, map: Uint8Array) => { log.push(`${handle} pieces ${[...map].join('')}`) },
       setFlags: (handle: number, flags: number, mask: number) => { log.push(`${handle} flags ${flags} ${mask}`) },
       pauseTorrent: (handle: number) => { log.push(`${handle} pause`) },
+      resumeTorrent: (handle: number) => { log.push(`${handle} resume`) },
+      setUploadLimit: (handle: number, limit: number) => { log.push(`${handle} upload limit ${limit}`) },
       moveInQueue: (handle: number, where: string) => { log.push(`${handle} queue ${where}`) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
@@ -89,4 +100,57 @@ it('skips the files left out, in order, paused and first in the queue, as stored
   expect(entry(PLAIN)).toMatchObject({ paused: false })
   expect(entry(PLAIN)?.wantedFiles).toBeUndefined()
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
+})
+
+it('puts the answers in place of what a temporary one was set to, and starts it', async () => {
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${SINTEL}&dn=Sintel`, ephemeral: true })
+  await vi.waitFor(() => expect(entry(SINTEL)?.ephemeral).toBe(true))
+  rig.send({ type: 'set-plan', handle: 4, wanted: [0], firstLast: true })
+  rig.send({ type: 'pause', handle: 4 })
+  await vi.waitFor(() => expect(entry(SINTEL)).toMatchObject({ wantedFiles: [0], firstLast: true, paused: true }))
+  const before = told(4).length
+
+  const bytes = new Uint8Array(readFileSync(new URL('../../src/assets/sintel.torrent', import.meta.url)))
+  rig.send({ type: 'add-torrent-file', bytes, firstLast: false, sequential: false, paused: false, top: false })
+  await vi.waitFor(() => expect(entry(SINTEL)).toMatchObject({ ephemeral: false, paused: false, firstLast: false }))
+  expect(entry(SINTEL)?.wantedFiles).toBeUndefined()
+  expect(told(4).slice(before)).toEqual(expect.arrayContaining([`pieces ${'4'.repeat(20)}`, `flags 0 ${SEQUENTIAL}`, 'resume']))
+})
+
+it('lists a row that was not on this device where the engine saves it, with every file and its own magnet and limit', async () => {
+  const magnet = `magnet:?xt=urn:btih:${LISTED}&dn=Listed`
+  store.set('ripple:torrents', [
+    ...store.get('ripple:torrents') as Persisted[],
+    { infoHash: LISTED, magnet, savePath: `/cache/${LISTED}`, addedAt: 1, started: false, wantedFiles: [0], uploadLimit: 1000 },
+  ])
+  rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([5]), savePath: `/dl/${LISTED}`, firstLast: false })
+  await vi.waitFor(() => expect(entry(LISTED)?.started).toBe(true))
+  expect(entry(LISTED)).toMatchObject({ savePath: `/dl/${LISTED}`, magnet })
+  expect(entry(LISTED)?.wantedFiles).toBeUndefined()
+  expect(told(5)).toContain('upload limit 1000')
+})
+
+it('lists a .torrent under the magnet it was asked about by, unless that names another torrent', async () => {
+  const listedAs = async (hash: string, bytes: number, magnet: string) => {
+    rig.send({ type: 'add-torrent-file', bytes: new Uint8Array([bytes]), savePath: `/dl/${hash}`, magnet })
+    return vi.waitFor(() => { expect(entry(hash)).toBeDefined(); return entry(hash)!.magnet })
+  }
+  const asked = `magnet:?xt=urn:btih:${NAMED}&dn=Named&tr=udp%3A%2F%2Ftracker.example%3A1337`
+  expect(await listedAs(NAMED, 6, asked)).toBe(asked)
+  expect(await listedAs(OTHER, 7, asked)).toBe(`magnet:?xt=urn:btih:${OTHER}`)
+  // the page finds a torrent's entry by the hash its magnet names, so a base32 one is listed by that spelling
+  const base32 = `magnet:?xt=urn:btih:${'67'.repeat(16)}&dn=Base32`
+  expect(await listedAs('67'.repeat(16), 8, base32)).toBe(base32)
+})
+
+it('keeps the files chosen for a temporary one when its .torrent comes with no answers', async () => {
+  const bytes = new Uint8Array(Buffer.from(REFERENCE_CASES[0]!.torrents.v1, 'base64'))
+  const hash = magnetInfoHash((await readTorrentFile(bytes))!.magnet)!
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${hash}`, ephemeral: true })
+  await vi.waitFor(() => expect(entry(hash)?.ephemeral).toBe(true))
+  rig.send({ type: 'set-plan', handle: rig.of('added').at(-1)!.handle, wanted: [0], firstLast: false })
+  await vi.waitFor(() => expect(entry(hash)?.wantedFiles).toEqual([0]))
+  rig.send({ type: 'add-torrent-file', bytes })
+  await vi.waitFor(() => expect(entry(hash)?.ephemeral).toBe(false))
+  expect(entry(hash)?.wantedFiles).toEqual([0])
 })

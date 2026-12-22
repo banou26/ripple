@@ -452,8 +452,8 @@ export const useTorrents = (): UseTorrents => {
     let checkedDemo = false
     const offList = client.onList((l) => {
       setList(l)
-      // a torrent of one's own answers the offer for good; a temporary one (the sample, or a link
-      // still waiting on its add dialog) does not, so a link turned down brings the offer back
+      // a torrent of one's own answers the offer for good; a temporary one (the sample, or a film
+      // opened in the player) does not
       if (l.some((e) => !e.ephemeral)) { sampleAnswered(); setSampleOffered(false) }
     })
     const offState = client.onState((s) => {

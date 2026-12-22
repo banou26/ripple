@@ -123,10 +123,9 @@ describe('the add dialog when the selection is bigger than the room left', () =>
 })
 
 describe('the add dialog for a v2 or hybrid torrent', () => {
-  // the engine's list, with the pad libtorrent puts after the film to start the subtitles on a piece
+  // a .torrent's list leaves out the pad after the film, at index 1, which starts the subtitles on a piece
   const PADDED = [
     { name: 'Film/Film.mkv', size: 300_000, index: 0 },
-    { name: 'Film/.pad/748576', size: 748_576, index: 1, pad: true },
     { name: 'Film/Film.srt', size: 2_000, index: 2 },
   ]
 
@@ -138,7 +137,7 @@ describe('the add dialog for a v2 or hybrid torrent', () => {
   const count = () => document.querySelector('.count')?.textContent
   const boxes = () => [...document.querySelectorAll<HTMLInputElement>('.file input')]
 
-  it('lists, counts and adds up the files without the pad, and offers no add once each is unticked', async () => {
+  it('lists, counts and adds up its files, and offers no add once each is unticked', async () => {
     render(<Picking/>, { wrapper: IntlRoot })
     await expect.poll(count).toBe('302 kB of 302 kB, 2 of 2 files')
     expect([...document.querySelectorAll('.file .path')].map((path) => path.textContent)).toEqual(['Film/Film.mkv', 'Film/Film.srt'])

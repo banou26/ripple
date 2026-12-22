@@ -160,9 +160,16 @@ export type TorrentClient = {
    * watches or reads it. For a page that offers a Download button rather than starting one.
    */
   addMagnet: (magnet: string, options?: { savePath?: string, ephemeral?: boolean, hold?: boolean, addId?: string }) => void
+  /**
+   * The bytes of a magnet's .torrent, to ask a person about it first: nothing is added, and a torrent that runs is left
+   * as it is. Waits until its files are known, or `signal` aborts. Null for a magnet the engine refuses, which it has said.
+   */
+  readMagnet: (magnet: string, signal: AbortSignal) => Promise<Uint8Array | null>
   addTorrentFile: (
     bytes: Uint8Array,
     options?: {
+      /** The magnet it came by, whose name and trackers the library keeps. Never one made from a private .torrent's own trackers. */
+      magnet?: string
       savePath?: string
       ephemeral?: boolean
       /**
@@ -182,7 +189,8 @@ export type TorrentClient = {
       created?: boolean
       /**
        * The add dialog's answers, carried with the add for the reason `saveTo` is: the files to download (all when
-       * absent), their first and last pieces first, in order, held paused, first in the queue.
+       * absent), their first and last pieces first, in order, held paused, first in the queue. A `firstLast`, true or
+       * false, says somebody answered, and what the torrent was set to before is then replaced.
        */
       wanted?: number[]
       firstLast?: boolean
@@ -807,9 +815,18 @@ export const createTorrentClient = (): EngineClient => {
     importList: (list, removed = []) => send({ type: 'import-list', list, removed }),
     clearList: () => send({ type: 'clear-list' }),
     addMagnet: (magnet, options) => send({ type: 'add-magnet', magnet, savePath: options?.savePath, ephemeral: options?.ephemeral === true, hold: options?.hold === true, addId: options?.addId }),
+    readMagnet: async (magnet, signal) => {
+      while (!signal.aborted) {
+        try {
+          return await ask({ type: 'read-magnet', magnet }) as Uint8Array | null
+        } catch { /* nobody has sent its files yet, or the engine was replaced: asked again while somebody waits for it */ }
+        await new Promise((resolve) => setTimeout(resolve, 1_000))
+      }
+      return null
+    },
     addTorrentFile: (bytes, options) => send({
-      type: 'add-torrent-file', bytes, savePath: options?.savePath, ephemeral: options?.ephemeral === true, saveTo: options?.saveTo, created: options?.created === true,
-      wanted: options?.wanted, firstLast: options?.firstLast === true, sequential: options?.sequential === true, paused: options?.paused === true, top: options?.top === true,
+      type: 'add-torrent-file', bytes, magnet: options?.magnet, savePath: options?.savePath, ephemeral: options?.ephemeral === true, saveTo: options?.saveTo, created: options?.created === true,
+      wanted: options?.wanted, firstLast: options?.firstLast, sequential: options?.sequential === true, paused: options?.paused === true, top: options?.top === true,
       addId: options?.addId,
     }, [bytes.buffer]),
     // The bytes are NOT transferred here, unlike addTorrentFile above: the page keeps them so it can

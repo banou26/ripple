@@ -31,7 +31,7 @@ import { copyKey, holdsChosen } from '../torrent/sync'
 import { describeAddRequest, namedMagnet } from './add-request'
 import { AddTorrentDialog } from '../components/add-torrent-dialog'
 import {
-  defaultChoices, dialogEnabled, flagsFor, planFor,
+  defaultChoices, dialogEnabled, planFor, selectAll,
 } from '../torrent/add-options'
 import type { AddChoices } from '../torrent/add-options'
 import {
@@ -117,7 +117,7 @@ import type { ShareSubject } from '../torrent/torrent-file'
 import { readMagnet, readTorrentFile } from '../torrent/torrent-file'
 import { buildTorrentOptions, removalWords } from '../torrent/torrent-options'
 import { knownPrivate, shareableMagnet } from '../torrent/torrent-export'
-import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
+import { keepSyncedTorrentFile, saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { useShareableMagnet, useShareableMagnets } from '../torrent/use-shareable-magnet'
 import type { TorrentOptionActions, TorrentOptionContext } from '../torrent/torrent-options'
 import type { ShareableMagnets } from '../torrent/use-shareable-magnet'
@@ -160,11 +160,12 @@ const droppable = (data: DataTransfer | null): boolean => {
   return [...types].some((t) => t === 'Files' || t === 'text/uri-list')
 }
 
-/** What the add dialog asks about: a magnet, whose files the engine fetches, or a .torrent the page read, with its bytes. */
-type AddOutcome = 'added' | 'declined' | 'already'
+type AddOutcome = 'added' | 'declined' | 'already' | 'failed'
 
+/** What the add dialog asks about: a .torrent, or a magnet, whose .torrent the engine is asked for. */
 type PendingAdd = {
-  magnet: string
+  /** The magnet it came by. A .torrent has none: one made from it can carry a private key, and the library is synced. */
+  magnet?: string
   infoHash: string
   name: string
   external: boolean
@@ -175,7 +176,7 @@ type PendingAdd = {
 }
 
 /** A magnet waiting for the add dialog, which reads its name and info hash when its turn comes. */
-type QueuedMagnet = Pick<PendingAdd, 'magnet' | 'external' | 'from' | 'settle'>
+type QueuedMagnet = Pick<PendingAdd, 'external' | 'from' | 'settle'> & { magnet: string }
 
 
 const QuotaStat = ({ quota }: { quota: QuotaStatus }) => {
@@ -2705,6 +2706,18 @@ const Home = () => {
   const [received, setReceived] = useState<LinkedGroup | null>(null)
   const torrentsRef = useRef(torrents)
   torrentsRef.current = torrents
+  const listRef = useRef(list)
+  listRef.current = list
+  // before the engine's first list nothing can tell whether a link's torrent is already here
+  const [listed, setListed] = useState(false)
+  useEffect(() => client.onList(() => setListed(true)), [client])
+  /** The library's entry of a torrent, not its row, which does not say it is temporary while it starts. */
+  const entryOf = useCallback((infoHash: string | null) => listRef.current.find((e) => sameInfoHash(e.infoHash, infoHash)), [])
+  /** Whether a torrent is in the library to stay, on this device or not. */
+  const isKept = useCallback((infoHash: string | null) => {
+    const entry = entryOf(infoHash)
+    return !!entry && !entry.ephemeral
+  }, [entryOf])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -2745,33 +2758,32 @@ const Home = () => {
   const [pendingAdd, setPendingAdd] = useState<PendingAdd | null>(null)
   const pendingRef = useRef(pendingAdd)
   pendingRef.current = pendingAdd
+  /** What the person changed in the dialog, null while that is nothing. */
   const [choices, setChoices] = useState<AddChoices | null>(null)
-  const heldRef = useRef<number | null>(null)
 
   /** Whether the dialog now asks about this magnet. */
   const beginAdd = useCallback((magnet: string, external: boolean, from: string | null = null, settle?: (outcome: AddOutcome) => void): boolean => {
     const request = describeAddRequest({ magnet })
     if (!request.ok) { showToast(request.problem); return false }
-    const existing = torrentsRef.current.find((t) => sameInfoHash(t.infoHash, request.infoHash) && !t.ephemeral && (settle || t.state !== 'missing'))
-    if (existing) {
+    const entry = entryOf(request.infoHash)
+    if (entry && !entry.ephemeral && (settle || entry.started !== false)) {
       if (settle) settle('already')
       else showToast(intl.formatMessage({ id: 'Already in your list', defaultMessage: 'Already in your list' }))
       return false
     }
-    client.addMagnet(request.magnet, { ephemeral: true, hold: true })
-    const next: PendingAdd = { magnet: request.magnet, infoHash: request.infoHash, name: request.name, external, from, settle }
+    const next: PendingAdd = { magnet: request.magnet, infoHash: entry?.infoHash ?? request.infoHash, name: request.name, external, from, settle }
     pendingRef.current = next
     setPendingAdd(next)
     setChoices(null)
     return true
-  }, [client, showToast, intl])
+  }, [entryOf, showToast, intl])
 
   // the magnets of a paste or a link and the .torrent files still to ask about, after the one the dialog shows
   const addQueue = useRef<(QueuedMagnet | PendingAdd)[]>([])
   const askNext = useCallback(() => {
     for (let next = addQueue.current.shift(); next; next = addQueue.current.shift()) {
       if ('infoHash' in next) {
-        if (next.settle && torrentsRef.current.some((t) => sameInfoHash(t.infoHash, next.infoHash) && !t.ephemeral)) {
+        if (next.settle && isKept(next.infoHash)) {
           next.settle('already')
           continue
         }
@@ -2782,7 +2794,7 @@ const Home = () => {
       }
       if (beginAdd(next.magnet, next.external, next.from, next.settle)) return
     }
-  }, [beginAdd])
+  }, [beginAdd, isKept])
 
   const commitMagnet = useCallback((raw: string): boolean => {
     const magnets = readMagnets(raw)
@@ -2822,19 +2834,19 @@ const Home = () => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const read = await readTorrentFile(bytes)
       const ih = read && magnetInfoHash(read.magnet)
-      if (torrentsRef.current.some((t) => sameInfoHash(t.infoHash, ih) && !t.ephemeral)) {
+      if (isKept(ih)) {
         showToast(intl.formatMessage({ id: 'Already in your list', defaultMessage: 'Already in your list' }))
         continue
       }
       if (addDialog && read?.files && ih) {
-        addQueue.current.push({ magnet: read.magnet, infoHash: ih, name: read.name, external: false, from: null, bytes, files: read.files })
+        addQueue.current.push({ infoHash: ih, name: read.name, external: false, from: null, bytes, files: read.files })
         continue
       }
       addTorrentFile(bytes, { savePath: savePathFor(ih) })
       showToast(intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: file.name }))
     }
     if (!pendingRef.current) askNext()
-  }, [addTorrentFile, showToast, addDialog, askNext, intl])
+  }, [addTorrentFile, showToast, addDialog, askNext, isKept, intl])
 
   /**
    * The share dialog's two inputs. Neither adds anything to the library.
@@ -2984,6 +2996,7 @@ const Home = () => {
   }, [acceptDrop, endDrag, pendingAdd, received])
 
   useEffect(() => {
+    if (!listed) return
     // a launch's address is read as the router reads a path, so /Add and /add/ are /add, as they are in a tab
     const at = (route: Route, url: URL) => matchPath(getRouterRoutePath(route), url.pathname)
     const addFromLaunchUrl = (rawUrl: string | undefined) => {
@@ -3033,7 +3046,7 @@ const Home = () => {
         }
       })
     } catch {}
-  }, [addTorrentFiles, askNext, commitMagnet, receive])
+  }, [listed, addTorrentFiles, askNext, commitMagnet, receive])
 
   const onToggle = useCallback((t: Torrent) => stopped(t) ? resume(Number(t.id)) : pause(Number(t.id)), [resume, pause])
 
@@ -3478,32 +3491,14 @@ const Home = () => {
    * it". A magnet arriving from another site through `/add` always gets it, because that one is a
    * stranger's proposal and this is where they agree to it.
    *
-   * The torrent is added `ephemeral` first either way. A magnet carries no file list, so the swarm
-   * is the only place to get one, which means adding it before anything can be asked. Ephemeral is
-   * what keeps that from being a decision: those bytes are a cache the engine may reclaim and the row
-   * is not part of the library, so cancelling can drop it and changing nothing is genuinely nothing.
+   * Either way it asks about a .torrent, which is what lists the files: the one handed over, or the one
+   * the engine reads for a magnet. Nothing is added before the answer, so turning it down undoes nothing.
    */
-  const pendingTorrent = pendingAdd && !pendingAdd.bytes
-    ? torrents.find((t) => sameInfoHash(t.infoHash, pendingAdd.infoHash) && t.state !== 'missing')
-    : undefined
-  const pendingFiles = pendingAdd?.files ?? pendingTorrent?.files ?? []
-
-  // The file list decides the default selection, so the choices cannot exist until it arrives. This
-  // is also where the torrent is HELD: metadata is in by now, so from here on it would be fetching
-  // pieces nobody has agreed to yet.
-  useEffect(() => {
-    const files = pendingAdd?.files ?? pendingTorrent?.files
-    if (!pendingAdd || choices || !files?.length) return
-    setChoices(defaultChoices({ files, location: defaultLocation }))
-    // a .torrent's list was read in the page, and nothing of it is in the engine to hold
-    if (!pendingTorrent) return
-    heldRef.current = Number(pendingTorrent.id)
-    pause(Number(pendingTorrent.id))
-  }, [pendingAdd, choices, pendingTorrent, defaultLocation, pause])
+  const pendingFiles = pendingAdd?.files ?? []
+  const chosen = choices ?? defaultChoices({ files: pendingFiles, location: defaultLocation })
 
   const closeAdd = useCallback((outcome: AddOutcome) => {
-    // this answer is for its copies still waiting too: an Add has not reached the list yet, so asking one would hold
-    // the torrent just added
+    // this answer is for its copies still waiting too: an Add has not reached the list yet, so one would be asked again
     const current = pendingRef.current
     const answered = current?.infoHash
     current?.settle?.(outcome)
@@ -3517,82 +3512,70 @@ const Home = () => {
     pendingRef.current = null
     setPendingAdd(null)
     setChoices(null)
-    heldRef.current = null
     // the link is spent once it has been answered, so a reload does not ask again
     if (params.get('add')) setParams(new URLSearchParams(), { replace: true })
     askNext()
   }, [params, setParams, askNext])
+  // by a ref, or a link that arrives while the dialog asks has the engine asked again
+  const closeAddRef = useRef(closeAdd)
+  closeAddRef.current = closeAdd
 
-  const listRef = useRef(list)
-  listRef.current = list
-  const dropPendingEphemeral = useCallback((pending: PendingAdd | null) => {
-    if (!pending || pending.bytes || !pending.infoHash) return
-    // Only the cache entry this flow created: anything already theirs was never ours to remove. Read off the list and
-    // removed by hash, because the list has the add up to one engine state (500 ms) before a row with its handle does;
-    // when cancelled before that first list broadcast arrives, still drop it unless a non-ephemeral row already held it.
-    const entry = listRef.current.find((e) => sameInfoHash(e.infoHash, pending.infoHash))
-    if (entry ? entry.ephemeral : !torrentsRef.current.some((t) => sameInfoHash(t.infoHash, pending.infoHash) && !t.ephemeral)) {
-      removeMissing(entry?.infoHash ?? pending.infoHash)
-    }
-  }, [removeMissing])
+  useEffect(() => {
+    const { magnet, infoHash, bytes: known } = pendingAdd ?? {}
+    if (!pendingAdd || !magnet || !infoHash || known) return
+    const asking = new AbortController()
+    void (async () => {
+      // as Download does: the account may have the .torrent of a row not on this device, which a private or rare one needs
+      if (entryOf(infoHash)?.started === false) await keepSyncedTorrentFile(infoHash)
+      const bytes = await client.readMagnet(magnet, asking.signal)
+      const files = bytes && (await readTorrentFile(bytes))?.files
+      if (asking.signal.aborted) return
+      if (!bytes || !files) { closeAddRef.current('failed'); return }
+      setPendingAdd({ ...pendingAdd, bytes, files })
+      // changed while the list was loading, which says nothing of the files
+      setChoices((given) => given && selectAll(given, files))
+    })()
+    return () => asking.abort()
+  }, [pendingAdd, client, entryOf])
 
   const cancelAdd = useCallback(() => {
-    if (!pendingAdd || pendingRef.current !== pendingAdd) return
-    dropPendingEphemeral(pendingAdd)
-    closeAdd('declined')
-  }, [pendingAdd, dropPendingEphemeral, closeAdd])
+    if (pendingAdd && pendingRef.current === pendingAdd) closeAdd('declined')
+  }, [pendingAdd, closeAdd])
 
-  const confirmAdd = useCallback(() => {
-    if (!pendingAdd || pendingRef.current !== pendingAdd || !choices) return
-    if (pendingAdd.bytes) {
-      // the engine has nothing of it yet, so the answers go with the add
-      addTorrentFile(pendingAdd.bytes, {
-        savePath: savePathFor(pendingAdd.infoHash), saveTo: choices.location, ...planFor(choices, pendingAdd.files ?? []),
-        sequential: choices.sequential, paused: !choices.start, top: choices.topOfQueue,
-      })
-    } else {
-      if (!pendingTorrent) return
-      const handle = Number(pendingTorrent.id)
-      // the same magnet without `ephemeral`, which is the gesture that promotes it into the library
-      addMagnet(pendingAdd.magnet)
-      client.setPlan(handle, planFor(choices, pendingTorrent.files ?? []))
-      client.setFlags(handle, ...flagsFor(choices))
-      if (pendingAdd.infoHash) client.setLocation(pendingAdd.infoHash, choices.location)
-      if (choices.topOfQueue) client.moveInQueue(handle, 'top')
-      // held since the file list arrived, so starting is an explicit step rather than the absence of one
-      if (choices.start) resume(handle)
-    }
-    showToast(choices.start
+  const confirmAdd = () => {
+    if (!pendingAdd?.bytes || pendingRef.current !== pendingAdd) return
+    // the engine has nothing of it yet, or has it for a player alone, so the answers go with the add
+    addTorrentFile(pendingAdd.bytes, {
+      magnet: pendingAdd.magnet, savePath: savePathFor(pendingAdd.infoHash), saveTo: chosen.location, ...planFor(chosen, pendingFiles),
+      sequential: chosen.sequential, paused: !chosen.start, top: chosen.topOfQueue,
+    })
+    showToast(chosen.start
       ? intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: pendingAdd.name })
       : intl.formatMessage({ id: '{name} added, paused', defaultMessage: '{name} added, paused' }, { name: pendingAdd.name }))
     closeAdd('added')
-  }, [pendingAdd, choices, pendingTorrent, addMagnet, addTorrentFile, client, resume, showToast, closeAdd, intl])
+  }
 
   // plugin `suggest` proposals go into the same add queue as external links, naming the plugin in the dialog
   const askNextRef = useRef(askNext)
   askNextRef.current = askNext
-  const dropPendingRef = useRef(dropPendingEphemeral)
-  dropPendingRef.current = dropPendingEphemeral
   useEffect(() => {
     const unregister = registerSuggester((proposal) => new Promise((resolve) => {
-      if (torrentsRef.current.some((t) => sameInfoHash(t.infoHash, proposal.infoHash) && !t.ephemeral)) {
+      if (isKept(proposal.infoHash)) {
         resolve({ infoHash: proposal.infoHash, outcome: 'already' })
         return
       }
       const settle = (outcome: AddOutcome) => resolve({ infoHash: proposal.infoHash, outcome })
       addQueue.current.push(proposal.bytes
-        ? { magnet: proposal.magnet, infoHash: proposal.infoHash, name: proposal.name, external: true, from: proposal.from, bytes: proposal.bytes, files: proposal.files, settle }
+        ? { infoHash: proposal.infoHash, name: proposal.name, external: true, from: proposal.from, bytes: proposal.bytes, files: proposal.files, settle }
         : { magnet: proposal.magnet, external: true, from: proposal.from, settle })
       if (!pendingRef.current) askNextRef.current()
     }))
     return () => {
       unregister()
-      const current = pendingRef.current
-      if (current?.settle) dropPendingRef.current(current)
-      current?.settle?.('declined')
+      pendingRef.current?.settle?.('declined')
       for (const next of addQueue.current.splice(0)) next.settle?.('declined')
     }
-  }, [])
+  }, [isKept])
 
   /**
    * A torrent handed over by another site, through `/add`.
@@ -3606,13 +3589,14 @@ const Home = () => {
     const magnet = params.get('add')
     if (!magnet) return
     if (isFramed()) { setParams(new URLSearchParams(), { replace: true }); return }
+    if (!listed) return
     let from: string | null = null
     try { from = document.referrer ? new URL(document.referrer).origin : null } catch { from = null }
     if (from === window.location.origin) from = null
     addQueue.current.push({ magnet, external: true, from })
     if (!pendingRef.current) askNext()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.get('add')])
+  }, [params.get('add'), listed])
 
   // a group link, read before anything updates the address, which drops the fragment, and spent once read whatever it
   // holds, so a reload asks nothing again
@@ -4590,7 +4574,7 @@ const Home = () => {
           from={pendingAdd.from}
           external={pendingAdd.external}
           files={pendingFiles}
-          choices={choices ?? defaultChoices({ files: pendingFiles, location: defaultLocation })}
+          choices={chosen}
           onChoices={setChoices}
           folderName={folder?.name}
           folderReady={!!folder && permitted}

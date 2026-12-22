@@ -18,7 +18,6 @@ import type { StorageUsage } from '../torrent/use-storage-usage'
 import {
   choicesProblem, selectAll, selectedBytes, selectNone, toggleFile,
 } from '../torrent/add-options'
-import { contentFiles } from '../torrent/types'
 import { getHumanReadableByteString } from '../utils/bytes'
 
 /**
@@ -273,10 +272,9 @@ export const AddTorrentDialog = ({
   /** the origin that linked here, for a torrent arriving from another site */
   from?: string | null
   /**
-   * The files, each at its engine index: the engine's list with its pads, or a .torrent's as the page read it. Empty
-   * until the metadata arrives, which is the only place a magnet's file list comes from.
+   * The files of the .torrent, each at its engine index. Empty until the engine has read a magnet's, which carries none.
    */
-  files: { name: string, size: number, index: number, pad?: boolean }[]
+  files: { name: string, size: number, index: number }[]
   choices: AddChoices
   onChoices: (choices: AddChoices) => void
   folderName?: string
@@ -305,8 +303,7 @@ export const AddTorrentDialog = ({
 
   const ready = files.length > 0
   const problem = ready ? choicesProblem(choices) : null
-  const shown = contentFiles(files)
-  const total = shown.reduce((n, f) => n + f.size, 0)
+  const total = files.reduce((n, f) => n + f.size, 0)
   const selected = selectedBytes(choices, files)
 
   /**
@@ -364,12 +361,12 @@ export const AddTorrentDialog = ({
                         selected: getHumanReadableByteString(selected, true),
                         total: getHumanReadableByteString(total, true),
                         picked: choices.files.length,
-                        count: shown.length,
+                        count: files.length,
                       })}
                     </span>
                   </div>
                   <div className="files">
-                    {shown.map((file) => {
+                    {files.map((file) => {
                       const on = choices.files.includes(file.index)
                       return (
                         <label className={on ? 'file' : 'file off'} key={file.index}>

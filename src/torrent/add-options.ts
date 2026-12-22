@@ -1,5 +1,3 @@
-import { TORRENT_FLAG } from 'libtorrent-wasm'
-
 import type { SaveLocation } from './library'
 
 import { intl } from '../i18n'
@@ -13,10 +11,8 @@ import { intl } from '../i18n'
  * name: a link on someone else's page is a proposal from a stranger, and agreeing to it is the whole
  * point of the step.
  *
- * A torrent has to be ADDED before any of this can be asked, because a magnet carries no file list
- * and the swarm is the only place to get one. So the flow is add, wait for metadata, hold, ask, then
- * apply. Nothing is downloaded in the meantime beyond the metadata itself, since a torrent with no
- * metadata has no pieces to ask for yet.
+ * All of it is asked about a .torrent, whose files the page reads: a magnet carries no file list, so the
+ * engine reads its .torrent first (`client.readMagnet`). Nothing is added before the answer.
  *
  * No DOM and no engine here, so the rules can be tested on their own.
  */
@@ -36,16 +32,13 @@ export type AddChoices = {
   topOfQueue: boolean
 }
 
-/** A file as the engine lists it, the pads of a v2 or hybrid torrent among them. */
-type Listed = { index: number, pad?: boolean }
-
-/** The engine indices a person can pick: every file but the pads. */
-const pickable = (files: Listed[]): number[] => files.filter((file) => !file.pad).map((file) => file.index)
+/** A file of the .torrent, at the index the engine gives it. The pads of a v2 or hybrid torrent are left out of it. */
+type Listed = { index: number }
 
 export const defaultChoices = (
   { files, location }: { files: Listed[], location: SaveLocation },
 ): AddChoices => ({
-  files: pickable(files),
+  files: files.map((file) => file.index),
   location,
   start: true,
   sequential: false,
@@ -59,22 +52,16 @@ export const dialogEnabled = (read: (key: string) => string | null): boolean => 
 }
 
 /**
- * The download plan these choices imply, in the shape `client.setPlan` takes.
+ * The download plan these choices imply, in the shape `client.addTorrentFile` takes.
  *
  * `wanted` is left OUT when every file is selected, which is not the same as listing them all: the
  * absent form is what says "no selection", and it is the one that survives a torrent gaining files
  * it did not have when this was decided.
  */
 export const planFor = (choices: AddChoices, files: Listed[]): { wanted?: number[], firstLast?: boolean } => ({
-  wanted: choices.files.length === pickable(files).length ? undefined : [...choices.files].sort((a, b) => a - b),
+  wanted: choices.files.length === files.length ? undefined : [...choices.files].sort((a, b) => a - b),
   firstLast: choices.firstLast,
 })
-
-/** The libtorrent flags these choices imply, as a `[flags, mask]` pair for `setFlags`. */
-export const flagsFor = (choices: AddChoices): [flags: number, mask: number] => [
-  choices.sequential ? TORRENT_FLAG.sequentialDownload : 0,
-  TORRENT_FLAG.sequentialDownload,
-]
 
 /**
  * Is this a usable set of choices?
@@ -98,6 +85,6 @@ export const toggleFile = (choices: AddChoices, index: number): AddChoices => ({
 })
 
 export const selectAll = (choices: AddChoices, files: Listed[]): AddChoices =>
-  ({ ...choices, files: pickable(files) })
+  ({ ...choices, files: files.map((file) => file.index) })
 
 export const selectNone = (choices: AddChoices): AddChoices => ({ ...choices, files: [] })
