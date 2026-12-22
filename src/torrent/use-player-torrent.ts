@@ -4,6 +4,7 @@ import { getTorrentClient } from './client'
 import type { TorrentSnapshot } from './client'
 import type { StorageFull } from './storage-budget'
 import { intl } from '../i18n'
+import { holdsFile } from './downloaded-ranges'
 import { magnetInfoHash, readableMagnet, sameInfoHash } from './magnet'
 import { makeReadWindowStore } from './read-window-store'
 import { pickVideoFile } from './watch'
@@ -88,6 +89,7 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     // A torrent's layout never changes, and an engine that has just started does not know it for a moment.
     // Shown with none, the player has no file to play and builds its whole pipeline again, mid film.
     let layout: TorrentSnapshot['files'] = null
+    let opened = false
     const offReset = client.onEngineReset(() => {
       claimed = null
       handleRef.current = null
@@ -109,6 +111,11 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       if (snap) handleRef.current = snap.handle
       // with no file named this claims file 0 until the layout lands, then moves to the video file
       const index = playedFile(named, snap)
+      // opening a player asks for its film, so a download paused before its end goes on. Once: a later pause holds
+      if (snap && !opened && (snap.files || !snap.status?.hasMetadata)) {
+        opened = true
+        if (snap.userPaused && !holdsFile(snap, index)) client.resume(snap.handle)
+      }
       if (snap && index !== claimed) {
         claimed = index
         client.watch(viewer, snap.handle, index)

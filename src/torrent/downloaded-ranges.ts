@@ -63,6 +63,12 @@ export const downloadedFileBytes = (snapshot: TorrentSnapshot | null, fileIndex:
 export const heldShare = (bf: Bitfield, file: Span): number =>
   file.size > 0 ? heldBytes(bf, file) / file.size : 1
 
+/** True only when the snapshot proves every piece of the file is on disk. */
+export const holdsFile = (snapshot: TorrentSnapshot | null, fileIndex: number): boolean => {
+  const file = snapshot?.files?.files[fileIndex]
+  return !!file && !!snapshot?.bitfield && heldShare(snapshot.bitfield, file) >= 1
+}
+
 /**
  * Bytes downloaded overall for a running save over `indices`, combining what has already been written
  * sequentially (`writtenBytes`) with pieces already held on disk beyond the write cursor.

@@ -13,6 +13,7 @@ const listeners = vi.hoisted(() => ({
   reset: () => {},
   watch: vi.fn(),
   unwatch: vi.fn(),
+  resume: vi.fn(),
   read: vi.fn(),
   add: vi.fn(),
   unavailable: null as null | (() => void),
@@ -32,6 +33,7 @@ const client = {
   onEngineReset: (cb: typeof listeners.reset) => { listeners.reset = cb; return () => {} },
   watch: listeners.watch,
   unwatch: listeners.unwatch,
+  resume: listeners.resume,
   read: listeners.read,
 }
 const MAGNET = `magnet:?xt=urn:btih:${'a'.repeat(40)}`
@@ -162,6 +164,45 @@ it('plays the file a link names, even when another one is bigger', async () => {
  * that fails is an error the player draws over the picture and keeps in its list, so a read outlives the
  * change: it waits for the next engine to list the torrent and is asked of that one.
  */
+describe('opened on a paused download', () => {
+  const FILM = {
+    storageIndex: 0, pieceLength: 1 << 20, numPieces: 8, totalSize: 8 << 20, contentSize: 8 << 20,
+    files: [{ path: 'Film.mkv', size: 8 << 20, offset: 0, pad: false }],
+  }
+  const paused = (pieces: number, over: object = {}) => ({
+    handle: 7, magnet: MAGNET, userPaused: true, files: FILM, status: { hasMetadata: true },
+    bitfield: { numPieces: 8, pieceLength: 1 << 20, length: 8, pieces: new Uint8Array([pieces]) },
+    ...over,
+  }) as unknown as TorrentSnapshot
+  const open = async (...states: TorrentSnapshot[]) => {
+    listeners.resume.mockClear()
+    const screen = await render(<Played />)
+    for (const state of states) listeners.state([state])
+    return screen
+  }
+
+  it('goes on with it, once, so a pause pressed later holds', async () => {
+    const screen = await open(paused(0xf0))
+    expect(listeners.resume).toHaveBeenCalledExactlyOnceWith(7)
+    listeners.state([paused(0xf0, { userPaused: false })])
+    listeners.state([paused(0xf0)])
+    expect(listeners.resume).toHaveBeenCalledTimes(1)
+    await screen.unmount()
+  })
+
+  it('goes on with one paused before its files were known', async () => {
+    const screen = await open(paused(0, { files: null, bitfield: null, status: { hasMetadata: false } }))
+    expect(listeners.resume).toHaveBeenCalledExactlyOnceWith(7)
+    await screen.unmount()
+  })
+
+  it('leaves a finished one paused, also when the engine is still learning its files', async () => {
+    const screen = await open(paused(0xff, { files: null }), paused(0xff))
+    expect(listeners.resume).not.toHaveBeenCalled()
+    await screen.unmount()
+  })
+})
+
 describe('a read across a change of engine', () => {
   let reader: ReturnType<typeof usePlayerTorrent>
   const Reader = () => {

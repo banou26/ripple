@@ -29,7 +29,7 @@ import type { TorrentSnapshot } from '../torrent/client'
 import type { SaveEntry } from '../torrent/save-file'
 import type { LinkLanguages } from './embed-link'
 import type { FileSelection } from './file-selection'
-import { heldBytes, jobDownloadedBytes } from '../torrent/downloaded-ranges'
+import { holdsFile, jobDownloadedBytes } from '../torrent/downloaded-ranges'
 import {
   DownloadUnavailableError,
   isSaveCancelled,
@@ -583,16 +583,8 @@ type Props = {
 }
 
 /** True only when the snapshot proves every piece of every chosen file is already on disk. */
-const allChosenHeld = (snap: TorrentSnapshot | null, chosen: readonly { index: number }[]): boolean => {
-  if (!chosen.length) return false
-  const bf = snap?.bitfield
-  const files = snap?.files?.files
-  if (!bf || !files) return false
-  return chosen.every((entry) => {
-    const file = files[entry.index]
-    return file != null && (file.size <= 0 || heldBytes(bf, file) >= file.size)
-  })
-}
+const allChosenHeld = (snap: TorrentSnapshot | null, chosen: readonly { index: number }[]): boolean =>
+  chosen.length > 0 && chosen.every((entry) => holdsFile(snap, entry.index))
 
 const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   const intl = useIntl()
