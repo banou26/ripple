@@ -72,7 +72,7 @@ const torrent = (over: Partial<Torrent> = {}): Torrent => ({
     sessionUpload: 100_000_000,
     wasted: 4096,
     swarmSeeds: 40,
-    swarmPeers: 12,
+    swarmPeers: 90,
     numConnections: 6,
     connectionsLimit: 200,
     availability: 2.4,
@@ -197,7 +197,7 @@ const quiet = () => torrent({
   downloaded: 2_000_000_000,
   progress: 0.285,
   seeds: 1,
-  peers: 1,
+  peers: 2,
   retry: { reason: 'stopped', attempt: 2, retryInSeconds: 5 },
   stats: {
     ...torrent().stats!,
@@ -366,6 +366,13 @@ describe('the docked torrent details', () => {
     await expect.element(screen.getByText('2m (1m this session)')).toBeInTheDocument()
   })
 
+  it('counts a seed among the seeds alone, and never fewer known than connected', async () => {
+    const swarm = async (swarmSeeds: number, swarmPeers: number) =>
+      overview(await mount(torrent({ peers: 28, seeds: 26, stats: { ...torrent().stats!, swarmSeeds, swarmPeers } }))).filter((fact) => /^(Seeds|Peers):/u.test(fact))
+    expect(await swarm(40, 3)).toEqual(['Seeds: 26 connected of 40 known', 'Peers: 2 connected of 3 known'])
+    expect(await swarm(0, 0)).toEqual(['Seeds: 26 connected of 26 known', 'Peers: 2 connected of 2 known'])
+  })
+
   // English as the panel wrote it before its text was translated, every branch of it
   describe('in English', () => {
     it('writes each fact of the overview, its dates as toLocaleString() and its numbers as toFixed() do', async () => {
@@ -373,7 +380,7 @@ describe('the docked torrent details', () => {
       expect(overview(await mount(torrent({ retry: { reason: 'stopped', attempt: 3, retryInSeconds: 5, message: 'file too short' } })))).toEqual([
         'Time active: 1h 0m (15m this session)', 'Time left: 4m', 'Connections: 6 of 200', 'Downloaded: 1 GB (500 MB this session)',
         'Uploaded: 250 MB (100 MB this session)', 'Seeds: 12 connected of 40 known', 'Download speed: 4 MB/s', 'Upload speed: 250 kB/s',
-        'Peers: 82 connected of 12 known', 'Share ratio: 0.25', 'Wasted: 4.1 kB', 'Remaining: 600 MB', 'Seeding for: 2m (1m this session)',
+        'Peers: 70 connected of 90 known', 'Share ratio: 0.25', 'Wasted: 4.1 kB', 'Remaining: 600 MB', 'Seeding for: 2m (1m this session)',
         'Availability: 2.40', 'Inbound peers: Yes', 'Total size: 2 GB', 'Browser storage: -', 'Pieces: 7630 x 262.1 kB (have 3815)', 'Progress: 50%',
         `Added on: ${date(LISTED, 'en-US')}`, `Completed on: ${date(completedAt, 'en-US')}`, `Last seen complete: ${date(completedAt, 'en-US')}`,
         'Files: 1', 'Save path: /downloads', 'Info hash: aabbccddeeff00112233445566778899aabbccdd', 'Retrying: attempt 3, file too short',
@@ -391,7 +398,7 @@ describe('the docked torrent details', () => {
       // under one percent, two places
       expect(overview(await mount(torrent({ stats: null, progress: 0.005 }), null))).toEqual([
         'Time active: -', 'Time left: 4m', 'Connections: -', 'Downloaded: 1 GB', 'Uploaded: -', 'Seeds: 12', 'Download speed: 4 MB/s',
-        'Upload speed: 250 kB/s', 'Peers: 82', 'Share ratio: -', 'Wasted: -', 'Remaining: -', 'Seeding for: -', 'Availability: -',
+        'Upload speed: 250 kB/s', 'Peers: 70', 'Share ratio: -', 'Wasted: -', 'Remaining: -', 'Seeding for: -', 'Availability: -',
         'Inbound peers: -', 'Total size: 2 GB', 'Pieces: -', 'Progress: 0.50%', `Added on: ${date(LISTED, 'en-US')}`, 'Completed on: -', 'Last seen complete: -',
         'Files: 1', 'Save path: -', 'Info hash: aabbccddeeff00112233445566778899aabbccdd',
       ])
@@ -444,7 +451,7 @@ describe('the docked torrent details', () => {
       expect(overview(await mount(torrent({ retry: { reason: 'stopped', attempt: 3, retryInSeconds: 5, message: 'file too short' } })))).toEqual([
         `Aktive Zeit: ${hours(1, 'de-DE')} 0 Min. (15 Min. in dieser Sitzung)`, 'Restzeit: 4m', 'Verbindungen: 6 von 200', 'Heruntergeladen: 1 GB (500 MB in dieser Sitzung)',
         'Hochgeladen: 250 MB (100 MB in dieser Sitzung)', 'Seeder: 12 verbunden von 40 bekannten', 'Download-Geschwindigkeit: 4 MB/s',
-        'Upload-Geschwindigkeit: 250 kB/s', 'Peers: 82 verbunden von 12 bekannten', 'Verhältnis: 0,25', 'Verworfen: 4,1 kB', 'Verbleibend: 600 MB',
+        'Upload-Geschwindigkeit: 250 kB/s', 'Peers: 70 verbunden von 90 bekannten', 'Verhältnis: 0,25', 'Verworfen: 4,1 kB', 'Verbleibend: 600 MB',
         'Seed-Zeit: 2 Min. (1 Min. in dieser Sitzung)', 'Verfügbarkeit: 2,40', 'Eingehende Peers: Ja', 'Gesamtgröße: 2 GB', 'Browserspeicher: -',
         'Teile: 7630 × 262,1 kB (vorhanden: 3815)', 'Fortschritt: 50 %', `Hinzugefügt am: ${date(LISTED, 'de-DE')}`,
         `Abgeschlossen am: ${date(completedAt, 'de-DE')}`, `Zuletzt vollständig gesehen: ${date(completedAt, 'de-DE')}`, 'Dateien: 1',
@@ -494,7 +501,7 @@ describe('the docked torrent details', () => {
     it('agrees connected with a seed or a peer, and with how many', async () => {
       await showIn('fr', fr, 'fr-FR')
       expect(overview(await mount()).filter((fact) => /^(Sources complètes|Pairs):/u.test(fact))).toEqual([
-        'Sources complètes: 12 connectées sur 40 au total', 'Pairs: 82 connectés sur 12 au total',
+        'Sources complètes: 12 connectées sur 40 au total', 'Pairs: 70 connectés sur 90 au total',
       ])
       expect(overview(await mount(quiet())).filter((fact) => /^(Sources complètes|Pairs):/u.test(fact))).toEqual([
         'Sources complètes: 1 connectée', 'Pairs: 1 connecté',

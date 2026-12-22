@@ -156,13 +156,15 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
   const s = t.stats
   const withSession = (total: string, session: string) =>
     intl.formatMessage({ id: '{total} ({session} this session)', defaultMessage: '{total} ({session} this session)' }, { total, session })
+  // the engine counts a connected seed as a peer too, a tracker does not, and one without the torrent answers 0 and 0
+  const downloaders = t.peers - t.seeds
   // a seed and a peer are each their own message, as a word for connected agrees with either in some languages
   const seeds = s && (s.swarmSeeds >= 0
-    ? intl.formatMessage({ id: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}#seeds', defaultMessage: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}', description: 'seeds' }, { count: t.seeds, known: s.swarmSeeds })
+    ? intl.formatMessage({ id: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}#seeds', defaultMessage: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}', description: 'seeds' }, { count: t.seeds, known: Math.max(s.swarmSeeds, t.seeds) })
     : intl.formatMessage({ id: '{count, plural, one {{count} connected} other {{count} connected}}#seeds', defaultMessage: '{count, plural, one {{count} connected} other {{count} connected}}', description: 'seeds' }, { count: t.seeds }))
   const peers = s && (s.swarmPeers >= 0
-    ? intl.formatMessage({ id: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}#peers', defaultMessage: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}', description: 'peers' }, { count: t.peers, known: s.swarmPeers })
-    : intl.formatMessage({ id: '{count, plural, one {{count} connected} other {{count} connected}}#peers', defaultMessage: '{count, plural, one {{count} connected} other {{count} connected}}', description: 'peers' }, { count: t.peers }))
+    ? intl.formatMessage({ id: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}#peers', defaultMessage: '{count, plural, one {{count} connected of {known} known} other {{count} connected of {known} known}}', description: 'peers' }, { count: downloaders, known: Math.max(s.swarmPeers, downloaders) })
+    : intl.formatMessage({ id: '{count, plural, one {{count} connected} other {{count} connected}}#peers', defaultMessage: '{count, plural, one {{count} connected} other {{count} connected}}', description: 'peers' }, { count: downloaders }))
   return (
     <div className="general">
       <section>
@@ -182,7 +184,7 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
           <Fact label={intl.formatMessage({ id: 'Seeds', defaultMessage: 'Seeds' })} value={seeds || String(t.seeds)}/>
           <Fact label={intl.formatMessage({ id: 'Download speed', defaultMessage: 'Download speed' })} value={speed(t.down)}/>
           <Fact label={intl.formatMessage({ id: 'Upload speed', defaultMessage: 'Upload speed' })} value={speed(t.up)}/>
-          <Fact label={intl.formatMessage({ id: 'Peers', defaultMessage: 'Peers' })} value={peers || String(t.peers)}/>
+          <Fact label={intl.formatMessage({ id: 'Peers', defaultMessage: 'Peers' })} value={peers || String(downloaders)}/>
           <Fact label={intl.formatMessage({ id: 'Share ratio', defaultMessage: 'Share ratio' })} value={s ? ratio(s) : UNKNOWN}/>
           {/* hash failures plus bytes that arrived after we already had them */}
           <Fact label={intl.formatMessage({ id: 'Wasted', defaultMessage: 'Wasted' })} value={s ? bytes(s.wasted) : UNKNOWN}/>
