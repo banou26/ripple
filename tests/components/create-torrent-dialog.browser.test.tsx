@@ -176,3 +176,19 @@ describe('the create dialog\'s share link', () => {
     expect(shared.map((subject) => subject?.magnet)).toEqual([BUILT.magnet, BUILT.magnet])
   })
 })
+
+// the width moves all through the hashing, so an animated one never settles and lays the page out on every frame
+it('moves the bar in a step rather than animating it', async () => {
+  const at = (hashedBytes: number) => (
+    <CreateTorrentDialog create={create({ ...STATES['hashing, under way'], progress: { ...STATES['hashing, under way']!.progress!, hashedBytes } })} onClose={() => {}} onShare={() => {}} onToast={() => {}}/>
+  )
+  const screen = await render(at(0), { wrapper: IntlRoot })
+  await expect.poll(dialog).not.toBeNull()
+  const fill = dialog().querySelector('.bar > div') as HTMLElement
+  // a transition starts only from a style the browser has already computed
+  expect(getComputedStyle(fill).width).not.toBe('')
+  await screen.rerender(at(3_002_000))
+  expect(fill.style.width).toBe('100%')
+  expect(fill.getAnimations()).toEqual([])
+  await screen.unmount()
+})

@@ -195,7 +195,7 @@ const style = css`
     background: ${SUNKEN_BG};
     border-radius: 3px;
     overflow: hidden;
-    > div { height: 100%; background: ${EMPHASIS}; transition: width 0.2s linear; }
+    > div { height: 100%; background: ${EMPHASIS}; }
   }
 
   .warn { color: ${WARN}; }
