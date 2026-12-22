@@ -11,6 +11,8 @@ import { contentFiles } from './types'
 import type { Sink } from './stream-download'
 import { openStreamSink } from './stream-download'
 import { writeZip } from './zip'
+import { askBeforeLeaving } from '../utils/ask-before-leaving'
+import { isFramed } from '../utils/framed'
 import { pageWork } from '../utils/page-work'
 
 const CHUNK = 8 * 1024 * 1024
@@ -235,14 +237,16 @@ const readChunk = async (
 /**
  * Runs a save as page work, and ends it once another engine takes over: a handle is one engine's own number, and in the
  * next it may name another torrent, whose bytes would finish the file. An ordinary Error, since an AbortError reads as
- * the person stopping the save.
+ * the person stopping the save. The browser asks before the tab closes meanwhile, which would end the download in its
+ * list too, except in a frame, whose closing is the page's around it.
  */
 const underOneEngine = (client: TorrentClient, options: SaveOptions, save: (options: SaveOptions) => Promise<void>) =>
   pageWork(async () => {
     const replaced = new AbortController()
     const off = client.onEngineReset(() => replaced.abort(new Error('the engine was replaced')))
     const signal = options.signal ? AbortSignal.any([options.signal, replaced.signal]) : replaced.signal
-    try { await save({ ...options, signal }) } finally { off() }
+    const stopAsking = isFramed() ? () => {} : askBeforeLeaving()
+    try { await save({ ...options, signal }) } finally { off(); stopAsking() }
   })
 
 /** One file of a torrent, named by the index the ENGINE knows it by rather than by list position. */

@@ -7,8 +7,8 @@ import { useLocation } from 'react-router-dom'
 import { runningTorrentClient } from '../torrent/client'
 import { magnetInfoHash } from '../torrent/magnet'
 import { snapshotState } from '../torrent/use-torrents'
+import { askBeforeLeaving } from '../utils/ask-before-leaving'
 import { isFramed } from '../utils/framed'
-import { reloadingPage } from '../utils/reload'
 
 const TO_DOWNLOAD = new Set<TorrentState>(['downloading', 'retrying', 'queued'])
 
@@ -40,10 +40,5 @@ export const useLeavePrompt = () => {
     return () => { for (const off of offs) off() }
   }, [key])
 
-  useEffect(() => {
-    if (!ask) return
-    const hold = (event: BeforeUnloadEvent) => { if (!reloadingPage()) event.preventDefault() }
-    window.addEventListener('beforeunload', hold)
-    return () => window.removeEventListener('beforeunload', hold)
-  }, [ask])
+  useEffect(() => (ask ? askBeforeLeaving() : undefined), [ask])
 }
