@@ -405,7 +405,7 @@ export const useCloudBackup = (): SyncState => {
   useEffect(() => {
     if (!hasWebLocks()) return
     const election = elect('ripple:library-sync')
-    void election.elected.then(() => setElected(true))
+    void election.elected.then(() => setElected(true), () => {})
     return election.abandon
   }, [])
 

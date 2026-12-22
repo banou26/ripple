@@ -23,6 +23,7 @@ import { intl, wordsOf } from '../i18n'
 import { createChannelTransport, serveFollowers } from './engine-share'
 import { createRecentRateTracker } from './recent-rate'
 import { CHECKING_STATES } from './recovery'
+import type { Election } from './engine-election'
 import { elect } from './engine-election'
 import { ASKS, ENGINE_LOCK, ENGINE_RESET, hasWebLocks, isSessionScoped, newClientId } from './engine-protocol'
 import { createGate } from './gate'
@@ -974,7 +975,7 @@ export const getTorrentClient = (): TorrentClient => {
   // bounded, because a browser where OPFS is unavailable at all fails identically in every tab and would hand the lock around the origin forever
   const MAX_ATTEMPTS = 3
   let attempts = 0
-  let election = elect(ENGINE_LOCK)
+  let election: Election
 
   const takeOver = () => {
     if (shared !== client) return
@@ -982,13 +983,18 @@ export const getTorrentClient = (): TorrentClient => {
     startEngine()
   }
 
+  const waitForLock = () => {
+    election = elect(ENGINE_LOCK)
+    // a browser that refuses the lock has no storage for the engine either: it starts only to say so
+    void election.elected.then(takeOver, takeOver)
+  }
+
   const standDown = () => {
     stopServing?.()
     stopServing = null
     election.abandon()
     client.useTransport(createChannelTransport, false)
-    election = elect(ENGINE_LOCK)
-    void election.elected.then(takeOver)
+    waitForLock()
   }
 
   client.onWorkerError(({ fatal }) => {
@@ -997,7 +1003,7 @@ export const getTorrentClient = (): TorrentClient => {
     standDown()
   })
 
-  void election.elected.then(takeOver)
+  waitForLock()
 
   return client
 }

@@ -10,6 +10,7 @@ import Legal from './legal'
 import Privacy from './privacy'
 import Settings from './settings'
 import { Hints } from '../components/hint'
+import { StorageRefused } from '../components/storage-refused'
 import { shownLanguage, startLanguage, uiLanguage } from '../i18n'
 import { PluginHost } from '../plugins/plugin-host'
 import { SettingsCloudSync } from '../components/settings-cloud-sync'
@@ -68,7 +69,10 @@ const Pages = () => {
   )
 }
 
-const router = createBrowserRouter([{ element: <Pages/>, children: routes }])
+// two levels, so that an error StorageRefused passes on has the router's own page to go to
+export const pages: RouteObject[] = [{ children: [{ element: <Pages/>, errorElement: <StorageRefused/>, children: routes }] }]
+
+const router = createBrowserRouter(pages)
 
 // a link's language holds on /watch and /download alone, so a page reached from one in place shows the viewer's own
 router.subscribe(() => { if (uiLanguage() !== shownLanguage()) void startLanguage() })

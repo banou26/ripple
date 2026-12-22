@@ -15,7 +15,7 @@ vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, u
 type Client = { getTorrentClient: () => TorrentClient, destroyTorrentClient: () => void }
 // the client module a second time, with its own state: what another tab runs. The lock and the channels between the two
 // are the browser's own
-const firstTab = await import('../../src/torrent/client?tab=first' as '../../src/torrent/client') as Client
+const firstTab: Client = await import('../../src/torrent/client?tab=first' as '../../src/torrent/client')
 
 /** An engine that finds storage refused: it says so, and nothing after it. */
 class Engine extends EventTarget {
@@ -34,7 +34,7 @@ beforeEach(() => {
   Engine.started = []
   vi.stubGlobal('Worker', Engine)
   const own = `second tab ${++test}: `
-  vi.spyOn(navigator.locks, 'request').mockImplementation(((name: string, ...rest: unknown[]) => request(own + name, ...rest)) as never)
+  vi.spyOn(navigator.locks, 'request').mockImplementation((name: string, ...rest: unknown[]) => request(own + name, ...rest))
 })
 afterEach(() => { destroyTorrentClient(); firstTab.destroyTorrentClient(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 

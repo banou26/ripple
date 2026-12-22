@@ -2,6 +2,7 @@
 // the holder closes. Only ever promotes: handing the engine back would tear down a live session.
 
 export type Election = {
+  /** Rejects where the browser refuses the lock itself, as it does for a site that may keep no data. */
   elected: Promise<void>
   isLeader: () => boolean
   abandon: () => void
@@ -11,18 +12,17 @@ export type Election = {
 export const elect = (lock: string): Election => {
   const controller = new AbortController()
   let leader = false
-  let settle!: () => void
   // the only way to hand a held lock back: aborting after the callback started does nothing
   let release: () => void = () => {}
-  const elected = new Promise<void>((resolve) => { settle = resolve })
-
-  navigator.locks
-    .request(lock, { mode: 'exclusive', signal: controller.signal }, () => {
-      leader = true
-      settle()
-      return new Promise<void>((resolve) => { release = resolve })
-    })
-    .catch(() => {})
+  const elected = new Promise<void>((resolve, reject) => {
+    navigator.locks
+      .request(lock, { mode: 'exclusive', signal: controller.signal }, () => {
+        leader = true
+        resolve()
+        return new Promise<void>((resolve) => { release = resolve })
+      })
+      .catch((refused) => { if (!controller.signal.aborted) reject(refused) })
+  })
 
   return {
     elected,
