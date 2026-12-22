@@ -43,7 +43,11 @@ export const useTorrentDetail = (handle: number | null): TorrentDetailView => {
     setView(EMPTY)
     client.inspect(handle)
     const off = client.onDetail((detail) => {
-      if (!detail || detail.handle !== handle) return
+      if (detail?.handle !== handle) {
+        // another tab's panel has the engine's one subject, or a new engine has none yet: the tab in view takes it
+        if (document.visibilityState === 'visible') client.inspect(handle)
+        return
+      }
       setView({ handle, peers: detail.peers, trackers: detail.trackers, storageBytes: detail.storageBytes, availability: detail.availability, loaded: true })
     })
     return () => {

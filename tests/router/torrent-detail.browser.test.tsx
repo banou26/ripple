@@ -277,6 +277,20 @@ describe('the docked torrent details', () => {
     await expect.poll(() => inspected[inspected.length - 1]).toBeNull()
   })
 
+  // the engine keeps one subject for every tab, and a new engine starts with none
+  it('claims its torrent again when another tab took the engine, or a new engine has none, while it is in view', async () => {
+    await mount()
+    inspected.length = 0
+    detailCb!({ handle: 9, peers: [], trackers: [] })
+    detailCb!(null)
+    detailCb!({ handle: 7, peers: [], trackers: [] })
+    expect(inspected).toEqual([7, 7])
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    onTestFinished(() => { seen.mockRestore() })
+    detailCb!({ handle: 9, peers: [], trackers: [] })
+    expect(inspected).toEqual([7, 7])
+  })
+
   it('can be dismissed from its own header', async () => {
     const screen = await mount()
     ;(screen.container.querySelector('.close') as HTMLElement).click()
