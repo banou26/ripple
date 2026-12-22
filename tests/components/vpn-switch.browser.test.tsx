@@ -43,6 +43,7 @@ vi.mock('../../src/torrent/country-line', async (importOriginal) => ({
 
 beforeEach(async () => {
   localStorage.clear()
+  sessionStorage.clear()
   page.listed = false
   page.asked = 0
   const { storeVpn } = await import('../../src/torrent/vpn-setting')
