@@ -6,6 +6,7 @@ import type { Persisted } from '../../src/torrent/library'
 import { readFileSync } from 'node:fs'
 import { duplexPair } from 'node:stream'
 
+import { TORRENT_FLAG } from 'libtorrent-wasm'
 import { expect, it, vi } from 'vitest'
 
 import { LIST_KEY } from '../../src/torrent/library'
@@ -97,7 +98,7 @@ it('reads a magnet off a peer, asks it for no piece, and has the torrent added a
     const [torrent] = rig.of('state').at(-1)!.torrents as { files: unknown, status: { flags: number } | null }[]
     expect(torrent!.files).not.toBeNull()
     // out of the upload mode its reader was in
-    expect(torrent!.status!.flags & 1).toBe(0)
+    expect(torrent!.status!.flags & TORRENT_FLAG.uploadMode).toBe(0)
   }, { timeout: 5_000 })
 }, 60_000)
 
@@ -110,7 +111,7 @@ it('has a torrent added while its magnet is read run as any other', async () => 
     const torrents = rig.of('state').at(-1)!.torrents as { magnet: string, status: { flags: number, savePath: string } | null }[]
     const status = torrents.find((torrent) => torrent.magnet.includes(hash))?.status
     expect(status?.savePath).toBe(`/dl/${hash}`)
-    expect(status!.flags & 1).toBe(0)
+    expect(status!.flags & TORRENT_FLAG.uploadMode).toBe(0)
   }, { timeout: 5_000 })
 }, 15_000)
 
