@@ -573,6 +573,8 @@ export const createTorrentClient = (): EngineClient => {
     fatal = null
     fatalMessage = null
     storageIsUnavailable = false
+    // an engine speaks of the storage only once it is full, so nothing else would take this back
+    if (storageIsFull) storageFullCbs.forEach((cb) => cb(false))
     storageIsFull = false
     lastState = null
     lastRawState = null
