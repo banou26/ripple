@@ -2414,9 +2414,11 @@ const init = async () => {
    * Deliberately not awaited. Nothing on the path to `ready` may block: every command in every tab
    * parks behind that message, so a slow or broken IndexedDB here must cost a late list and nothing
    * else.
+   *
+   * An empty library is sent as well: the question about a link waits to hear that its torrent is not here.
    */
   void loadList()
-    .then((list) => { if (list.length) post({ type: 'list', list }) })
+    .then((list) => { post({ type: 'list', list }) })
     .catch(() => { /* the post-restore list below is the second chance */ })
 
   // Started before the session is built so the read overlaps the wasm load, and bounded, because
