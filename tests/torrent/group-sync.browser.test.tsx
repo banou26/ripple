@@ -92,7 +92,7 @@ const group = (id: string, name: string, hashes: string[]): TorrentGroup =>
 const entry = (infoHash: string): Persisted =>
   ({ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt: 1_000 })
 const stored = () => get<StoredGroups>(GROUPS_KEY)
-const listChanged = () => { for (const listener of listeners) listener([entry(A)]) }
+const listChanged = (list = [entry(A)]) => { for (const listener of listeners) listener(list) }
 const writesOf = (path: string) => written.filter((p) => p === path).length
 
 const Harness = () => <div data-testid="status">{useCloudBackup().status}</div>
@@ -214,7 +214,7 @@ describe('groups synced to the account', () => {
     listChanged()
     await expect.poll(() => writesOf(BACKUP_PATH), { timeout: 15_000 }).toBe(1)
     // a second write 3 s later, so the first one's groups step is over
-    listChanged()
+    listChanged([entry(A), entry(B)])
     await expect.poll(() => writesOf(BACKUP_PATH), { timeout: 15_000 }).toBe(2)
 
     expect(writesOf(GROUPS_PATH)).toBe(0)

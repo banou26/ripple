@@ -12,7 +12,10 @@ import { useShareableMagnet, useShareableMagnets } from '../../src/torrent/use-s
 const kept = new Map<string, Uint8Array>()
 const asked: string[] = []
 const held = new Map<string, Promise<void>>()
-vi.mock('idb-keyval', () => ({ get: async (key: string) => { asked.push(key); await held.get(key); return kept.get(key) } }))
+vi.mock('idb-keyval', async (importOriginal) => ({
+  ...await importOriginal<typeof import('idb-keyval')>(),
+  get: async (key: string) => { asked.push(key); await held.get(key); return kept.get(key) },
+}))
 
 const encoder = new TextEncoder()
 const str = (value: string) => `${encoder.encode(value).length}:${value}`
