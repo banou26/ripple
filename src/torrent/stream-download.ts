@@ -63,7 +63,8 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
 const detachable = (chunk: Uint8Array) =>
   chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength
 
-export const openStreamSink = async (name: string, size = 0): Promise<Sink | null> => {
+/** `onFailure` hears at once that the browser ended the download, as its own list of downloads can. A write hears it too, but a save can wait hours for its next one. */
+export const openStreamSink = async (name: string, size = 0, onFailure: (error: Error) => void = () => {}): Promise<Sink | null> => {
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return null
 
   const registration = await withTimeout(navigator.serviceWorker.ready, READY_MS)
@@ -81,7 +82,7 @@ export const openStreamSink = async (name: string, size = 0): Promise<Sink | nul
   const changed = () => new Promise<void>((resolve) => { wake = resolve })
   const notify = () => { const w = wake; wake = null; w?.() }
 
-  const fail = (error: Error) => { failure ??= error; notify() }
+  const fail = (error: Error) => { failure ??= error; notify(); onFailure(failure) }
 
   let registered = () => {}
   const opened = new Promise<true>((resolve) => { registered = () => resolve(true) })

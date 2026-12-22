@@ -64,6 +64,8 @@ type SinkRequest = {
   /** What would have to be held in memory on the last-resort arm. */
   totalBytes?: number
   streamOnly?: boolean
+  /** Told when the browser ends the download, while the save waits for its next bytes. */
+  onFailure?: (error: Error) => void
 }
 
 /**
@@ -84,9 +86,9 @@ type SinkRequest = {
  * MUST be called synchronously from the click handler for the same reason: both arms spend that
  * activation, and an await before this loses it.
  */
-const openSink = async (baseName: string, { contentLength = 0, totalBytes = 0, streamOnly = false }: SinkRequest = {}): Promise<Sink> => {
+const openSink = async (baseName: string, { contentLength = 0, totalBytes = 0, streamOnly = false, onFailure }: SinkRequest = {}): Promise<Sink> => {
   if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
-    const streamed = await openStreamSink(baseName, contentLength)
+    const streamed = await openStreamSink(baseName, contentLength, onFailure)
     if (streamed) return streamed
   }
   if (streamOnly) throw new DOMException('The service worker cannot take this save', 'AbortError')
@@ -237,16 +239,17 @@ const readChunk = async (
 /**
  * Runs a save as page work, and ends it once another engine takes over: a handle is one engine's own number, and in the
  * next it may name another torrent, whose bytes would finish the file. An ordinary Error, since an AbortError reads as
- * the person stopping the save. The browser asks before the tab closes meanwhile, which would end the download in its
- * list too, except in a frame, whose closing is the page's around it.
+ * the person stopping the save. `save` ends it with `end` when its sink fails. The browser asks before the tab closes
+ * meanwhile, which would end the download in its list too, except in a frame, whose closing is the page's around it.
  */
-const underOneEngine = (client: TorrentClient, options: SaveOptions, save: (options: SaveOptions) => Promise<void>) =>
+const underOneEngine = (client: TorrentClient, options: SaveOptions, save: (options: SaveOptions, end: (reason: Error) => void) => Promise<void>) =>
   pageWork(async () => {
-    const replaced = new AbortController()
-    const off = client.onEngineReset(() => replaced.abort(new Error('the engine was replaced')))
-    const signal = options.signal ? AbortSignal.any([options.signal, replaced.signal]) : replaced.signal
+    const ended = new AbortController()
+    const end = (reason: Error) => ended.abort(reason)
+    const off = client.onEngineReset(() => end(new Error('the engine was replaced')))
+    const signal = options.signal ? AbortSignal.any([options.signal, ended.signal]) : ended.signal
     const stopAsking = isFramed() ? () => {} : askBeforeLeaving()
-    try { await save({ ...options, signal }) } finally { off(); stopAsking() }
+    try { await save({ ...options, signal }, end) } finally { off(); stopAsking() }
   })
 
 /** One file of a torrent, named by the index the ENGINE knows it by rather than by list position. */
@@ -265,9 +268,9 @@ export const saveTorrentFileToDisk = async (
   fileBytes: number,
   onProgress?: (fraction: number) => void,
   given: SaveOptions = {},
-): Promise<void> => underOneEngine(client, given, async (options) => {
+): Promise<void> => underOneEngine(client, given, async (options, end) => {
   const baseName = filePath.split('/').pop() || 'download'
-  const sink = await openSink(baseName, { contentLength: fileBytes, totalBytes: fileBytes, streamOnly: options.streamOnly })
+  const sink = await openSink(baseName, { contentLength: fileBytes, totalBytes: fileBytes, streamOnly: options.streamOnly, onFailure: end })
   try {
     for (let offset = 0; offset < fileBytes; offset += CHUNK) {
       const len = Math.min(CHUNK, fileBytes - offset)
@@ -296,11 +299,11 @@ export const saveTorrentEntriesAsZipToDisk = async (
   entries: SaveEntry[],
   onProgress?: (fraction: number) => void,
   given: SaveOptions = {},
-): Promise<void> => underOneEngine(client, given, async (options) => {
+): Promise<void> => underOneEngine(client, given, async (options, end) => {
   const baseName = (zipName.replace(/[/\\]/g, '_') || 'torrent') + '.zip'
   const totalBytes = entries.reduce((n, e) => n + e.size, 0)
   // contentLength stays 0: a zip's length is not known until its central directory has been written
-  const sink = await openSink(baseName, { totalBytes, streamOnly: options.streamOnly })
+  const sink = await openSink(baseName, { totalBytes, streamOnly: options.streamOnly, onFailure: end })
   try {
     await writeZip(
       entries.map((entry) => ({
