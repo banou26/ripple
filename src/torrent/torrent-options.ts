@@ -1,5 +1,6 @@
 import type { Torrent } from './types'
 import type { SaveLocation } from './library'
+import type { EngineTransport } from './vpn-config'
 
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 
@@ -112,6 +113,8 @@ export interface TorrentOptionContext {
    * compare against, the item would show a number that is not the one in force and read as broken.
    */
   sessionLimits?: { down: number, up: number }
+  /** How the engine reaches its peers, absent until it has said. */
+  transport?: EngineTransport | null
   /** Each group, `holds` when this torrent is in it. Absent leaves the Groups part out. */
   groups?: { id: string, name: string, holds: boolean }[]
 }
@@ -585,13 +588,14 @@ export const buildTorrentOptions = (
           disabled: ghost,
           apply: (on) => a.setFlags(on ? TORRENT_FLAG.disablePex : 0, TORRENT_FLAG.disablePex),
         },
-        {
-          kind: 'action',
+        // with the VPN off only WebSocket trackers are in reach, and nothing can ask one of those before its time
+        ...(context.transport === 'direct' ? [] : [{
+          kind: 'action' as const,
           id: 'reannounce',
           label: intl.formatMessage({ id: 'Force reannounce', defaultMessage: 'Force reannounce' }),
           disabled: ghost,
           run: a.reannounce,
-        },
+        }]),
       ],
     },
     {

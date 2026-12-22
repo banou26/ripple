@@ -3637,6 +3637,7 @@ const Home = () => {
       folderName: folder?.name,
       folderReady: !!folder && permitted,
       sessionLimits,
+      transport,
       groups: t.infoHash ? holding([t.infoHash]) : undefined,
     }
   }
