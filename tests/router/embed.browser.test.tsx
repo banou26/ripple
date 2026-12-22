@@ -559,7 +559,11 @@ describe('the watch route', () => {
     const { showEnglish, showIn } = await import('../i18n/show-in')
     const { default: de } = await import('../../src/locales/de.json')
     const languages = [['en', 'Streams as you watch', STREAMS], ['de', 'Wird beim Ansehen gestreamt', STREAMS_DE]] as const
-    const chip = () => document.getElementById('window-note')?.innerText
+    // react-tooltip has the chip in the page a moment before it shows it, and an Escape between the two leaves it there unseen
+    const chip = () => {
+      const drawn = document.getElementById('window-note')
+      return drawn ? (drawn.checkVisibility({ opacityProperty: true }) ? drawn.innerText : 'not seen yet') : undefined
+    }
     try {
       for (const [language, words, sentence] of languages) {
         await (language === 'de' ? showIn('de', de) : showEnglish())
