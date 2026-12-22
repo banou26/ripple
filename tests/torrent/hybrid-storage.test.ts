@@ -110,10 +110,16 @@ describe('reading out of the user folder', () => {
   })
 
   // a refused read says nothing of the file, so nothing is told that it is gone
-  it('errors as the folder does when it refuses the read', async () => {
+  it('errors as the folder does when it refuses the read, of a file it gave before too', async () => {
     const { storage, folder, absent } = mounted({ 'a.bin': data }, [{ path: 'a.bin', size: 1000 }])
-    folder.refuses = () => 'NotAllowedError'
-    await expect(storage.read(1, 0, 0, 4)).rejects.toMatchObject({ name: 'NotAllowedError' })
+    const reads = async () => {
+      folder.refuses = () => 'NotAllowedError'
+      await expect(storage.read(1, 0, 0, 4)).rejects.toMatchObject({ name: 'NotAllowedError' })
+      folder.refuses = () => undefined
+      expect(await storage.read(1, 0, 0, 4)).toEqual(bytes(4, 5))
+    }
+    await reads()
+    await reads()
     expect(absent).not.toHaveBeenCalled()
   })
 
@@ -260,6 +266,15 @@ describe('unmounting', () => {
     // it is no longer native, so the next read falls through to OPFS rather than the folder
     await storage.read(1, 0, 0, 4)
     expect(opfs.read).toHaveBeenCalled()
+  })
+
+  // the torrent may be added again where the file is now, and would be checked a second time
+  it('says nothing of a file gone in a read that outlives the storage', async () => {
+    const { storage, absent } = mounted({}, [{ path: 'a.bin', size: 4 }])
+    const late = storage.read(1, 0, 0, 4)
+    void storage.onRemoveStorage(1)
+    await expect(late).rejects.toThrow(/is gone/)
+    expect(absent).not.toHaveBeenCalled()
   })
 
   it('passes an OPFS unmount down', async () => {
