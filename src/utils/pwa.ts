@@ -51,7 +51,8 @@ export const setupHandlers = async (): Promise<SetupOutcome> => {
     const outcome = await promptInstall()
     if (outcome === 'accepted') return 'installed'
   }
-  if (registerMagnetHandler()) return 'magnet-registered'
+  // the installed app's manifest already has it open magnet links
   if (isAppInstalled()) return 'already-installed'
+  if (registerMagnetHandler()) return 'magnet-registered'
   return 'unsupported'
 }

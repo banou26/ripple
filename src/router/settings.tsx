@@ -293,7 +293,7 @@ const Settings = () => {
   const onSetupHandlers = async () => {
     const outcome = await setupHandlers()
     if (outcome === 'installed') setSaid(intl.formatMessage({ id: 'Ripple installed', defaultMessage: 'Ripple installed' }))
-    else if (outcome === 'magnet-registered') setSaid(intl.formatMessage({ id: 'Confirm the prompt to route magnet links to Ripple.', defaultMessage: 'Confirm the prompt to route magnet links to Ripple.' }))
+    else if (outcome === 'magnet-registered') setSaid(intl.formatMessage({ id: 'If your browser asks, let Ripple open magnet links.', defaultMessage: 'If your browser asks, let Ripple open magnet links.' }))
     else if (outcome === 'already-installed') setSaid(intl.formatMessage({ id: 'Ripple is already installed', defaultMessage: 'Ripple is already installed' }))
     else setSaid(intl.formatMessage({ id: 'Use your browser menu to install Ripple as an app.', defaultMessage: 'Use your browser menu to install Ripple as an app.' }))
   }
