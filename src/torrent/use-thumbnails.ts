@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { get } from 'idb-keyval'
 
-import type { TorrentClient } from './client'
+import type { TorrentClient, TorrentSnapshot } from './client'
 import type { Persisted } from './library'
 
 import { GROUP_APPEARANCE_KEY, type StoredAppearance, currentGroupAppearances, groupImageKey, mergeAppearance, subscribeGroupAppearance } from './group-appearance'
@@ -10,6 +10,7 @@ import { magnetInfoHash } from './magnet'
 import {
   considerThumbnails,
   loadCachedThumbnails,
+  restartThumbnails,
   subscribeThumbnails,
   thumbnailFor,
 } from './thumbnail-store'
@@ -74,8 +75,10 @@ export const useThumbnailGeneration = (
     let cached = new Set<string>()
     // what a reload kept is read before anything is made, or the engine's first word has each of those pictures made again
     let read = Promise.resolve()
-    return client.onState((all) => {
-      const snapshots = only ? all.filter((snapshot) => magnetInfoHash(snapshot.magnet) === only) : all
+    let snapshots: TorrentSnapshot[] = []
+    const offReset = client.onEngineReset(() => { snapshots = []; restartThumbnails() })
+    const offState = client.onState((all) => {
+      snapshots = only ? all.filter((snapshot) => magnetInfoHash(snapshot.magnet) === only) : all
       // a reload has pictures on disk long before it has the bytes to remake them
       const fresh = snapshots
         .map((snapshot) => magnetInfoHash(snapshot.magnet))
@@ -86,6 +89,7 @@ export const useThumbnailGeneration = (
       }
       void read.then(() => considerThumbnails(client, snapshots, paths, eligible))
     })
+    return () => { offReset(); offState() }
   }, [client, only, eligible])
 }
 

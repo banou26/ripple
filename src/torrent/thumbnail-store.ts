@@ -46,6 +46,7 @@ const entries = new Map<string, Entry>()
 const listeners = new Set<() => void>()
 const queue: (() => Promise<void>)[] = []
 let running = false
+let engine = 0
 
 const announce = () => listeners.forEach((listener) => listener())
 
@@ -75,6 +76,16 @@ export const forgetThumbnail = async (infoHash: string) => {
   entries.delete(infoHash)
   announce()
   await del(key(infoHash)).catch(() => {})
+}
+
+/**
+ * For when the engine is replaced: the next one numbers its torrents anew, so a job begun with an old number could end
+ * with another film's picture. Each film without a picture is tried again from the new engine's first state.
+ */
+export const restartThumbnails = () => {
+  engine++
+  queue.length = 0
+  for (const [infoHash, { url }] of entries) if (!url) entries.delete(infoHash)
 }
 
 const remember = (infoHash: string, blob: Blob | null, fraction: number) => {
@@ -218,18 +229,19 @@ type Job = {
 }
 
 const run = async (client: TorrentClient, paths: LibavPaths, job: Job) => {
-  try {
+  const asked = engine
+  const make = async () => {
     const raw = job.source.kind === 'image'
       ? await imageBlob(client, job.handle, job.source, job.ranges)
       : await frameFromVideo(client, job.handle, job.source, job.ranges, paths)
-    const blob = raw ? await shrinkThumbnail(raw) : null
-    remember(job.infoHash, blob, job.fraction)
-    // A miss is not cached: it usually means the bytes are not there YET, and the next attempt is
-    // gated on the file having grown rather than on nothing having been written down.
-    if (blob) await set(key(job.infoHash), blob).catch(() => {})
-  } catch {
-    remember(job.infoHash, null, job.fraction)
+    return raw && shrinkThumbnail(raw)
   }
+  const blob = await make().catch(() => null)
+  if (asked !== engine) return
+  remember(job.infoHash, blob, job.fraction)
+  // A miss is not cached: it usually means the bytes are not there YET, and the next attempt is
+  // gated on the file having grown rather than on nothing having been written down.
+  if (blob) await set(key(job.infoHash), blob).catch(() => {})
 }
 
 /**

@@ -29,7 +29,10 @@ it('waits for the kept pictures before it makes any', async () => {
   await set(LIST_KEY, hashes.map((infoHash) => ({ infoHash })))
   for (const hash of hashes) await set(thumbnailKey(hash), new Blob(['x'], { type: 'image/webp' }))
   // the engine's first word comes with the page's own first effect, before any read of the store can have ended
-  const client = { onState: (cb: (all: TorrentSnapshot[]) => void) => { cb(hashes.map(finished)); return () => {} } } as unknown as TorrentClient
+  const client = {
+    onState: (cb: (all: TorrentSnapshot[]) => void) => { cb(hashes.map(finished)); return () => {} },
+    onEngineReset: () => () => {},
+  } as unknown as TorrentClient
   await renderHook(() => useThumbnailGeneration(client))
   await vi.waitFor(() => expect(hashes.every((hash) => thumbnailFor(hash))).toBe(true), { timeout: 5_000 })
   await new Promise((resolve) => setTimeout(resolve, 300))
