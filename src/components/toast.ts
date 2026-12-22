@@ -3,7 +3,11 @@ import { css } from '@emotion/react'
 import { BORDER_STRONG, ELEVATED_BG } from '../theme'
 import { MODAL_Z_INDEX } from './modal'
 
-/** A line that floats above the page for a moment, saying how something went. */
+/**
+ * A line that floats above the page for a moment, saying how something went. Its element goes on the body, so one raised
+ * from a dialog is the later child: it is drawn above that dialog's backdrop, outside the page the dialog makes inert. A
+ * press goes through it to the dialog's footer, which it lies over on a phone.
+ */
 export const toastStyle = css`
   position: fixed;
   pointer-events: none;

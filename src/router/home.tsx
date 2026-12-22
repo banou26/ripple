@@ -1903,11 +1903,6 @@ export const style = css`
   }
 `
 
-/*
- * On the body at a modal's height, like the Updating screen: raised from a dialog, it is the later child and is drawn
- * above that dialog's backdrop, outside the page the dialog makes inert. A press goes through it to the dialog's
- * footer, which it lies over on a phone.
- */
 const SpeedGraph = ({ history }: { history: number[] }) => {
   const w = 100
   const h = 30
@@ -2629,7 +2624,8 @@ const Home = () => {
   const intl = useIntl()
   const wordless = useSyncExternalStore(onWordlessChange, () => matchMedia(WORDLESS).matches)
   const rowPlugins = usePlaced('row-menu')
-  const { torrents, list, inboundNow, dhtNodes, addMagnet, addTorrentFile, pause, resume, retry, recheck, remove, start, startMany, removeMissing, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client } = useTorrents()
+  const { torrents, list, inboundNow, dhtNodes, addMagnet, addTorrentFile, start, startMany, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client } = useTorrents()
+  const { pause, resume, retry, recheck, remove, removeMissing } = client
   const [input, setInput] = useState('')
   const [toast, setToast] = useState<string | null>(null)
   const [saving, setSaving] = useState<Record<string, number>>({})
@@ -2709,17 +2705,6 @@ const Home = () => {
   const [naming, setNaming] = useState<{ title: string, groupId?: string, name?: string, icon?: GroupIcon, save: (result: GroupSaveResult) => void } | null>(null)
   /** A group sent by a link, being asked about; up here for the same reason. */
   const [received, setReceived] = useState<LinkedGroup | null>(null)
-  /**
-   * What the panel should adopt once the engine catches up with a drop.
-   *
-   * A drop is answered asynchronously: a magnet appears in the list on the next state tick, and a
-   * .torrent only after the worker has polled up to ten seconds for its infohash. So the panel
-   * cannot be pointed at anything at drop time, and this records what to point it at when it shows
-   * up. `hash` covers a magnet, whose infohash is known immediately and which may ALSO already be in
-   * the list; `before` covers a file, whose identity the page never learns (the worker's `added`
-   * message reaches nothing), leaving "the one that was not here a moment ago" as the only handle.
-   */
-
   const torrentsRef = useRef(torrents)
   torrentsRef.current = torrents
 
@@ -3154,15 +3139,6 @@ const Home = () => {
   const [groupMenu, setGroupMenu] = useState<{ id: string, at: MenuPosition } | null>(null)
   const [groupOptionsId, setGroupOptionsId] = useState<string | null>(null)
   /**
-   * The torrent the dock is showing. One at a time.
-   *
-   * Clicking a row SELECTS it and never deselects it, even when it is already the selected one.
-   * A dock that toggles off under a second click is a dock that closes while the user is reading
-   * it: rows are large, they carry buttons and a poster, and clicking one again to look at
-   * something in it is a completely ordinary thing to do. Closing is its own gesture, so it has its
-   * own controls, the header button and Escape.
-   */
-  /**
    * Creating a torrent from something on this device.
    *
    * The hook owns the pickers, the hashing and the durable handle; this page owns when the dialog is
@@ -3175,6 +3151,8 @@ const Home = () => {
   const closeCreate = useCallback(() => setCreateOpen(false), [])
   const { waiting: waitingSources, allow: allowSource } = useCreatedSources(client, list, client.owns())
 
+  // The torrent the dock shows. A click on its row leaves it selected, since a second click there is somebody reading, not
+  // closing: the dock's own button and Escape close it.
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const onSelect = useCallback((t: Torrent) => setSelectedId(t.id), [])
 
@@ -3507,13 +3485,6 @@ const Home = () => {
   useEffect(() => onFolderNews(showToast), [showToast])
 
   /**
-   * What the option list needs to know about this torrent's surroundings.
-   *
-   * The folder grant has to be live, not merely remembered: a restored directory handle comes back
-   * without permission, and a copy made under a grant the browser has since dropped is not one the
-   * user can be told is still there.
-   */
-  /**
    * The add dialog: what is in this torrent, and which of it do you want.
    *
    * One flow for two arrivals. A magnet the person pasted or dropped only gets the dialog when they
@@ -3670,6 +3641,7 @@ const Home = () => {
   // moved there, which the engine's save path says without a live grant, or copied there whole: removing never deletes there
   const inFolder = (t: Torrent) => locationOf(t).current === 'folder' || (!!folder && permitted && savedToFolder.has(copyKey(t)))
 
+  // the grant has to be live: a restored folder comes back without one, and what was copied there under it may be gone since
   const optionContext = (t: Torrent): TorrentOptionContext => {
     const { intended, current } = locationOf(t)
     return {
@@ -4142,19 +4114,6 @@ const Home = () => {
     if (relief.kind === 'move') chooseDefaultLocation('folder')
   }
 
-  /**
-   * The ONE surface that announces the drop, chosen in `dropTarget` and read from nowhere else.
-   *
-   * Every surface below is driven by comparing against this, rather than by a flag of its own. That
-   * is the whole point: the same defect shipped twice from three independent booleans, first the
-   * page lighting alongside the magnet field, then the page lighting alongside the share panel's
-   * box, because two of them were still reading one value. A single name cannot describe two places.
-   *
-   * The share dialog only draws a drop zone while it is waiting to be given a torrent; once one is
-   * chosen it shows that torrent's link options instead, and there is nothing there for a drop to
-   * land on, so the page-wide overlay is the right surface again. Note that the dialog is a modal,
-   * so while it is asking it covers the field too, which is why it outranks it.
-   */
   const createLabel = intl.formatMessage({ id: 'Create a torrent', defaultMessage: 'Create a torrent' })
   const settingsLabel = intl.formatMessage({ id: 'Settings', defaultMessage: 'Settings' })
   const downLimit = formatLimit(sessionLimits.down, intl)
@@ -4162,6 +4121,8 @@ const Home = () => {
   const downWords = intl.formatMessage({ id: '{limit} down', defaultMessage: '{limit} down' }, { limit: downLimit })
   const upWords = intl.formatMessage({ id: '{limit} up', defaultMessage: '{limit} up' }, { limit: upLimit })
 
+  // The one surface that announces a drop: each compares against it rather than keeping a flag of its own, which twice lit two
+  // at once. The share dialog only takes one while it waits for a torrent, and then covers the field, so it comes first.
   const target = dropTarget({
     dragging,
     overField: fieldDrag,
