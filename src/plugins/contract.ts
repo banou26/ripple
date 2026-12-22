@@ -18,6 +18,7 @@ export type PluginFile = { index: number, name: string, size: number, wanted: bo
  * A torrent as a plugin sees it. `magnet` carries the torrent's `xt` and `dn`, and its trackers only when the
  * .torrent this device keeps says it is not private. `trackers` are the trackers' origins alone, which hold no key.
  * `private` is null while no .torrent is kept here. `files` lists the person's own files, with the engine's index.
+ * `seedingSeconds` moves by the minute once past the first.
  */
 export type PluginTorrent = {
   infoHash: string

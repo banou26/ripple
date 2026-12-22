@@ -137,6 +137,9 @@ export const snapshotState = (s: TorrentSnapshot): TorrentState => {
 export const isActive = (state: TorrentState): boolean =>
   state === 'downloading' || state === 'seeding'
 
+// a running clock moves every second, and would have every row drawn again for words that change by the minute
+const toMinute = (seconds: number) => (seconds < 60 ? seconds : seconds - seconds % 60)
+
 /** `s` as a row, its words written by `words`, and its figures counted over `wanted`, the files its library entry chose. */
 export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = intl, wanted?: number[]): Torrent => {
   const st = s.status
@@ -190,11 +193,11 @@ export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = 
          * carries them, which for a finished torrent is every reload: its blob is written once and
          * never again. `uptime.ts` keeps the running totals in the library entry instead.
          */
-        activeSeconds: s.uptime?.activeSeconds ?? st.activeSeconds,
-        seedingSeconds: s.uptime?.seedingSeconds ?? st.seedingSeconds,
+        activeSeconds: toMinute(s.uptime?.activeSeconds ?? st.activeSeconds),
+        seedingSeconds: toMinute(s.uptime?.seedingSeconds ?? st.seedingSeconds),
         // absent on a snapshot from an older engine, where zero reads as "nothing yet this session"
-        sessionActiveSeconds: s.sessionUptime?.activeSeconds ?? 0,
-        sessionSeedingSeconds: s.sessionUptime?.seedingSeconds ?? 0,
+        sessionActiveSeconds: toMinute(s.sessionUptime?.activeSeconds ?? 0),
+        sessionSeedingSeconds: toMinute(s.sessionUptime?.seedingSeconds ?? 0),
         completedAt: st.completedAt,
         lastSeenComplete: st.lastSeenComplete,
         hadIncoming: st.hadIncoming,

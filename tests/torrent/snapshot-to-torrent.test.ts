@@ -2,6 +2,7 @@ import type { TorrentSnapshot } from '../../src/torrent/client'
 
 import { describe, expect, it } from 'vitest'
 
+import { formatDuration } from '../../src/torrent/uptime'
 import { snapshotToTorrent } from '../../src/torrent/use-torrents'
 import { CHOSEN, E02_PIECES, E03_LAST_PIECE, paddedPack } from './padded-pack'
 
@@ -73,5 +74,15 @@ describe('a row built from the engine', () => {
     const t = snapshotToTorrent(snapshot)
     expect(t.bitfield).toBe(snapshot.bitfield)
     expect(t.files!.slice(0, 3).map((f) => [f.index, f.offset])).toEqual([[0, 0], [1, GB], [2, 2 * GB]])
+  })
+
+  // a row is drawn again whenever a value in it moves, so a library left seeding had every row drawn each second
+  it('stays the same while a torrent runs, until a minute it writes turns', () => {
+    const ran = (seconds: number) => snapshotToTorrent({
+      ...pack({ state: 5 }), uptime: { activeSeconds: 3600 + seconds, seedingSeconds: seconds }, sessionUptime: { activeSeconds: seconds, seedingSeconds: seconds },
+    }, 0)
+    expect(ran(126)).toEqual(ran(125))
+    expect(ran(180)).not.toEqual(ran(125))
+    for (const s of [0, 1, 59, 60, 61, 3599, 3600, 86_399, 90_061]) expect(formatDuration(ran(s).stats!.seedingSeconds)).toBe(formatDuration(s))
   })
 })
