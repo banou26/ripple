@@ -3,6 +3,7 @@ import type { SaveLocation } from './library'
 import type { Torrent } from './types'
 
 import { contentFiles } from './types'
+import { fileInFolder } from './folder-file'
 import { savePathIn } from './save-location'
 import { syncTorrentToDirectory } from './sync'
 import { keepSyncedTorrentFile } from './torrent-file-sync'
@@ -31,28 +32,6 @@ import { pageWork } from '../utils/page-work'
 
 export type MoveProgress = { file: number, files: number, name: string }
 
-const dirAt = async (
-  root: FileSystemDirectoryHandle,
-  path: string,
-  create: boolean,
-): Promise<FileSystemDirectoryHandle> => {
-  let dir = root
-  for (const part of path.split('/').filter(Boolean)) dir = await dir.getDirectoryHandle(part, { create })
-  return dir
-}
-
-const fileAt = async (
-  root: FileSystemDirectoryHandle,
-  path: string,
-  create: boolean,
-): Promise<FileSystemFileHandle> => {
-  const parts = path.split('/').filter(Boolean)
-  const name = parts.pop()
-  if (!name) throw new Error('move: empty file path')
-  const dir = await dirAt(root, parts.join('/'), create)
-  return dir.getFileHandle(name, { create })
-}
-
 /**
  * Stream every file out of the user's folder into browser storage.
  *
@@ -76,8 +55,8 @@ export const copyFolderIntoBrowserStorage = async (
   let written = 0
   for (const [index, file] of files.entries()) {
     onProgress?.({ file: index, files: files.length, name: file.name })
-    const source = await fileAt(folder, file.name, false)
-    const target = await fileAt(await dirAt(opfsRoot, savePath, true), file.name, true)
+    const source = await fileInFolder(folder, file.name)
+    const target = await fileInFolder(opfsRoot, `${savePath}/${file.name}`, true)
     if ((await target.getFile()).size === file.size) continue
     const writable = await target.createWritable()
     try {

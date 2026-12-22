@@ -2,6 +2,7 @@ import { STORAGE_NEED_FULL_CHECK, STORAGE_NO_ERROR } from 'libtorrent-wasm/opfs'
 
 import type { MeasurableStorage } from './opfs-storage'
 import type { SourceRef } from './walk-source'
+import { fileInFolder } from './folder-file'
 import { isCacheSavePath } from './library'
 import { fileFrom } from './walk-source'
 
@@ -118,16 +119,9 @@ type NativeStorage = { savePath: string, files: Array<{ path: string, size: numb
  */
 type SourceStorage = NativeStorage & { handles: (SourceRef | null)[] | null }
 
-const fileAt = async (root: FileSystemDirectoryHandle, path: string): Promise<File> => {
-  const parts = path.split('/').filter(Boolean)
-  const name = parts.pop()
-  if (!name) throw new Error(`hybrid storage: empty file path`)
-  let dir = root
-  // never `create: true` on any of this. A missing directory means the user moved or deleted their
-  // own files, and the answer to that is an error the engine can report, not an empty file we made
-  for (const part of parts) dir = await dir.getDirectoryHandle(part)
-  return (await dir.getFileHandle(name)).getFile()
-}
+// never made when it is not there. That means the user moved or deleted their own files, and the answer to that is an
+// error the engine can report, not an empty file we made
+const fileAt = async (root: FileSystemDirectoryHandle, path: string): Promise<File> => (await fileInFolder(root, path)).getFile()
 
 // only a file that is not there reads as null: any other refusal says nothing about the file
 const foundAt = (root: FileSystemDirectoryHandle, path: string): Promise<File | null> =>

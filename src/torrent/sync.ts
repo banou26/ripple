@@ -3,6 +3,7 @@ import type { Torrent } from './types'
 
 import { chosenFiles } from './types'
 import { heldShare } from './downloaded-ranges'
+import { fileInFolder } from './folder-file'
 
 const CHUNK = 8 * 1024 * 1024
 
@@ -11,14 +12,6 @@ const CHUNK = 8 * 1024 * 1024
 // nowhere near it, and the tail is where an interrupted writer leaves its mark.
 const PROBE_WINDOW = 16 * 1024
 const PROBE_AT = [0, 0.25, 0.5, 0.75, 1]
-
-const fileHandleAt = async (root: FileSystemDirectoryHandle, path: string, create: boolean): Promise<FileSystemFileHandle> => {
-  const parts = path.split('/').filter(Boolean)
-  const name = parts.pop()!
-  let dir = root
-  for (const part of parts) dir = await dir.getDirectoryHandle(part, { create })
-  return dir.getFileHandle(name, { create })
-}
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.length !== b.length) return false
@@ -111,7 +104,7 @@ export const syncTorrentToDirectory = async (
      * down with it, so the torrent is never marked as saved to the folder.
      */
     const index = file.index
-    const handle = await fileHandleAt(root, file.name, write)
+    const handle = await fileInFolder(root, file.name, write)
     if (await alreadyThere(client, torrent, index, handle, file.size)) continue
     if (!write) throw new Error(`sync: ${file.name} is not in the folder`)
     const writable = await handle.createWritable()
