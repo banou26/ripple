@@ -317,6 +317,14 @@ const post = (page: Shown, ...messages: object[]) => page.evaluate((all) => {
 
 const drawn = (page: Shown) => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
+/** Has the engine stop, and each of the two the page starts in its place: only then does it say so. */
+const stopEngine = async (page: Shown) => {
+  for (let engine = 1; engine <= 3; engine++) {
+    await page.waitForFunction(() => (window as unknown as { engineListens: () => boolean }).engineListens())
+    await post(page, { type: 'fatal', message: 'gone' })
+  }
+}
+
 /** Opens the page, the engine ready and answering with `list` and `torrents`. */
 const library = async (page: Shown, list: object[], torrents: object[], extra: object = READOUTS[0]!) => {
   await page.waitForFunction(() => (window as unknown as { engineListens: () => boolean }).engineListens())
@@ -489,7 +497,7 @@ const everySurface = async (page: Page, width: number, browserName = 'chromium')
   await read('offline')
   await page.context().setOffline(false)
 
-  await post(page, { type: 'fatal', message: 'gone' })
+  await stopEngine(page)
   await read('engine stopped')
 
   await page.goto(origin)
@@ -1061,7 +1069,8 @@ const downloadSurfaces = async (page: Page, width: number) => {
 
   await post(page, { type: 'storage-full', full: true })
   await read('out of room')
-  await post(page, { type: 'storage-full', full: false }, { type: 'fatal', message: 'gone' })
+  await post(page, { type: 'storage-full', full: false })
+  await stopEngine(page)
   await read('engine stopped')
 
   await page.goto(downloadPage(PACK))
@@ -1144,7 +1153,8 @@ const engineSurfaces = async (page: Page, width: number) => {
   await post(page, { type: 'storage-full', full: true })
   await expect(page.locator('.loading-information')).toBeVisible()
   await row.read('out of room')
-  await post(page, { type: 'storage-full', full: false }, { type: 'fatal', message: 'gone' })
+  await post(page, { type: 'storage-full', full: false })
+  await stopEngine(page)
   await row.read('engine stopped')
   await page.goto(watchPage(PACK))
   await library(page, [], [])

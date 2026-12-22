@@ -368,6 +368,21 @@ describe('the player hook\'s words', () => {
     return words
   }
 
+  it('takes back what one engine said once the next one starts', async () => {
+    const Said = () => {
+      const { engineError, storageFull } = usePlayerTorrent(MAGNET, 0)
+      return <p>{`${engineError ?? 'running'}, full ${storageFull}`}</p>
+    }
+    const screen = await render(<Said />)
+    listeners.state([{ handle: 7, magnet: MAGNET, files: null } as TorrentSnapshot])
+    listeners.failed!({ message: 'gone', fatal: true })
+    listeners.full!(true)
+    await expect.element(screen.getByText('The download engine stopped. Reload the page to try again., full true')).toBeInTheDocument()
+    listeners.reset()
+    await expect.element(screen.getByText('running, full false')).toBeInTheDocument()
+    await screen.unmount()
+  })
+
   it('says what stopped the engine in the page\'s language', async () => {
     expect(await said()).toEqual(['Ripple needs a normal (non-private) window to play this', 'The download engine stopped. Reload the page to try again.'])
     await showIn('de', de, 'de-DE')

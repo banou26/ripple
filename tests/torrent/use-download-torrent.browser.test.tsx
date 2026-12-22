@@ -27,13 +27,14 @@ const engine = {
   unavailable: null as null | (() => void),
   failed: null as null | ((error: { message: string, fatal: boolean }) => void),
   full: null as null | ((full: boolean | 'kept') => void),
+  reset: () => {},
 }
 
 const client = {
   onStorageUnavailable: (cb: () => void) => { engine.unavailable = cb; return () => {} },
   onWorkerError: (cb: (error: { message: string, fatal: boolean }) => void) => { engine.failed = cb; return () => {} },
   onStorageFull: (cb: (full: boolean | 'kept') => void) => { engine.full = cb; return () => {} },
-  onEngineReset: () => () => {},
+  onEngineReset: (cb: () => void) => { engine.reset = cb; return () => {} },
   onState: (cb: (snapshots: TorrentSnapshot[]) => void) => { emit = cb; return () => {} },
   addMagnet: (magnet: string) => { added.push(magnet) },
   newViewerId: () => 'viewer-1',
@@ -195,6 +196,23 @@ describe('the download page hook\'s words', () => {
     }
     return words
   }
+
+  it('takes back what one engine said once the next one starts', async () => {
+    api.useDownloadTorrent = (await import('../../src/torrent/use-download-torrent')).useDownloadTorrent
+    const Said = () => {
+      const { engineError, storageFull } = api.useDownloadTorrent(MAGNET)
+      return <p>{`${engineError ?? 'running'}, full ${storageFull}`}</p>
+    }
+    engine.failed = null
+    const screen = await render(<Said/>)
+    await expect.poll(() => engine.failed).toBeTruthy()
+    engine.failed!({ message: 'gone', fatal: true })
+    engine.full!(true)
+    await expect.element(screen.getByText('The download engine stopped. Reload the page to try again., full true')).toBeInTheDocument()
+    engine.reset()
+    await expect.element(screen.getByText('running, full false')).toBeInTheDocument()
+    await screen.unmount()
+  })
 
   it('says what stopped the engine in the page\'s language', async () => {
     expect(await said()).toEqual(['Ripple needs a normal (non-private) window to download this', 'The download engine stopped. Reload the page to try again.'])

@@ -717,6 +717,20 @@ describe('Ripple client SDK + host hub', () => {
     await expect(waiting2).rejects.toMatchObject({ code: 'storage-unavailable' })
   })
 
+  it('goes on once another engine runs, whatever stopped the one before it', async () => {
+    const engine = createMockTorrentClient()
+    const hub = createConnectionHub(() => engine.client)
+    cleanups.push(() => hub.dispose())
+    const client = createRipple(async () => hub)
+    await client.add({ magnet: MAGNET_A })
+
+    engine.emitWorkerError('the engine did not load', true)
+    engine.emitStorageUnavailable()
+    await expect(client.add({ magnet: MAGNET_B })).rejects.toMatchObject({ code: 'storage-unavailable' })
+    engine.emitReset()
+    await expect(client.add({ magnet: MAGNET_B })).resolves.toBeTruthy()
+  })
+
   it('works end-to-end across a real MessageChannel + osra transport and cleans up on connection close', async () => {
     const engine = createMockTorrentClient()
     const bytes = new TextEncoder().encode('hello-over-osra')

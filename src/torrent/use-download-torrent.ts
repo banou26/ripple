@@ -91,7 +91,13 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
     const infoHash = magnetInfoHash(magnet)
     const viewer = viewerRef.current
     let holding = false
-    const offReset = client.onEngineReset(() => { holding = false; handleRef.current = null })
+    const offReset = client.onEngineReset(() => {
+      holding = false
+      handleRef.current = null
+      // the next engine says these again when they still hold
+      setEngineError(null)
+      setStorageFull(false)
+    })
     const off = client.onState((snaps) => {
       // match on the infoHash, never on the magnet string, and never on "the first one"
       const snap = snaps.find((s) => s.magnet === magnet)

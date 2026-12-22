@@ -277,6 +277,10 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
         }
       }),
       c.onEngineReset(() => {
+        // the next engine says these again when they still hold
+        fatalError = null
+        storageIsUnavailable = false
+        storageFullState = false
         for (const entry of owned.values()) {
           if (entry.released) continue
           entry.engineHandle = null

@@ -103,6 +103,9 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       readableRef.current = null
       engineRef.current++
       readWindows.current.clear()
+      // the next engine says these again when they still hold
+      setEngineError(null)
+      setStorageFull(false)
     })
     const off = client.onState((snaps) => {
       const listed = snaps.find((s) => s.magnet === magnet)

@@ -593,7 +593,9 @@ export const createTorrentClient = (): EngineClient => {
 
   const reportWorkerError = (message: string, isFatal: boolean) => {
     if (isFatal) fatalMessage = message
-    workerErrorCbs.forEach((cb) => cb({ message, fatal: isFatal }))
+    // The first to hear is getTorrentClient's repair, which makes way for another engine and so clears the message. The
+    // rest would keep it: when another tab runs that engine, no second reset comes to take it back.
+    workerErrorCbs.forEach((cb) => cb({ message, fatal: isFatal && fatalMessage !== null }))
   }
 
   // waits on the gate again rather than once: a command caught mid-handover has to reach the new engine, not the gap between them
