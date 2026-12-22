@@ -7,7 +7,6 @@ import {
   CONTROL_CHANNEL,
   ENGINE_RESET,
   LEADER_SILENCE_MS,
-  newClientId,
   newGeneration,
   replyChannel,
 } from './engine-protocol'

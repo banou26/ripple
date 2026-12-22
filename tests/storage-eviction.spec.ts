@@ -17,7 +17,7 @@
 //
 // Every test below that needs pressure MEASURES that through `squeezeTo` and skips with the reason,
 // rather than failing. Four of them were `test.fixme` for months over exactly this. See
-// storage-budget.ts, and scripts/probe-headroom.mjs for the measurement.
+// storage-budget.ts.
 //
 // That float is Chromium's StaticStorageQuota: estimate() reports usage plus a fixed headroom (10 GiB,
 // or 3 GiB on CI, where Playwright's off-the-record context sizes the pool from the runner's 16 GiB of

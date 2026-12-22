@@ -42,8 +42,6 @@ export type StorageUsage = {
    * offers on every engine is moving bytes off the origin. See storage-relief.ts.
    */
   limitBytes: number
-  // false means a best-effort origin, which can be evicted wholesale
-  persisted: boolean
 }
 
 // absolute, not a percentage: what fails is a single piece write
@@ -70,13 +68,10 @@ export const useStorageUsage = (refreshKey: unknown): StorageUsage | null => {
          * Once every 30 seconds and only while the tab is visible, which is the cadence this poll
          * already ran at, so the walk it does costs nothing anyone can perceive.
          */
-        const [estimate, persisted] = await Promise.all([
-          storage.estimate(),
-          storage.persisted(),
-        ])
+        const estimate = await storage.estimate()
         if (cancelled || !estimate.quota || estimate.usage === undefined) return
         const reserved = estimate.usage + keptReserve(estimate.quota)
-        setUsage({ usedBytes: Math.max(estimate.usage, Math.min(estimate.quota, reserved)), limitBytes: estimate.quota, persisted })
+        setUsage({ usedBytes: Math.max(estimate.usage, Math.min(estimate.quota, reserved)), limitBytes: estimate.quota })
         /**
          * THIS POLL NO LONGER ASKS FOR ANYTHING. It used to call `storage.persist()` here the first
          * time measured usage passed zero, which on Firefox raises a permission doorhanger as a side

@@ -4,7 +4,7 @@ import { PlacesType, Tooltip, TooltipRefProps } from 'react-tooltip'
 
 import { CONTROL_BG, TEXT } from '../theme'
 
-const style = (size: buttonSize) => css`
+const style = css`
   /*
    * The chip's colours, set as react-tooltip's own variables rather than as background and color.
    *
@@ -69,15 +69,7 @@ const style = (size: buttonSize) => css`
     }
   }
 
-  ${size === buttonSize.sm && css`
-    padding: calc(0.4 * var(--mp-unit))!important;
-  `}
-  ${size === buttonSize.md && css`
-    padding: calc(0.6 * var(--mp-unit))!important;
-  `}
-  ${size === buttonSize.lg && css`
-    padding: calc(1.2 * var(--mp-unit))!important;
-  `}
+  padding: calc(0.6 * var(--mp-unit))!important;
 `
 
 /**
@@ -102,11 +94,7 @@ interface TooltipDisplayProps {
   id: string
   toolTipText: ReactNode
   text: ReactNode
-  delayShow?: number
-  closeDelay?: number
-  offset?: number
   tooltipPlace?: PlacesType
-  size?: buttonSize
   disabled?: boolean
   /**
    * The chip's words as text, for an anchor holding no control. The anchor becomes a Tab stop, as the
@@ -116,22 +104,12 @@ interface TooltipDisplayProps {
   description?: string
 }
 
-export enum buttonSize {
-  sm = 'sm',
-  md = 'md',
-  lg = 'lg'
-}
-
 export const TooltipDisplay = ({
   id,
   toolTipText,
   text,
-  delayShow = 0,
-  closeDelay = 0,
-  offset = 10,
   tooltipPlace = 'top',
   disabled = false,
-  size = buttonSize.md,
   description
 }: TooltipDisplayProps) => {
   const anchor = useRef<HTMLDivElement>(null)
@@ -176,9 +154,7 @@ export const TooltipDisplay = ({
         ref={anchor}
         data-tooltip-id={id}
         data-open={true}
-        data-tooltip-offset={offset}
-        data-tooltip-delay-show={delayShow}
-        data-tooltip-delay-hide={closeDelay}
+        data-tooltip-offset={10}
         data-tooltip-place={tooltipPlace}
         tabIndex={description === undefined ? undefined : 0}
         aria-description={description}
@@ -189,7 +165,7 @@ export const TooltipDisplay = ({
         !disabled && (
           <Tooltip
             ref={tooltip}
-            css={style(size)}
+            css={style}
             id={id}
             noArrow={true}
             // replaces react-tooltip's own set, whose other members are all off for a chip that opens on hover or focus

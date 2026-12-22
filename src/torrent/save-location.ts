@@ -64,18 +64,9 @@ export type { SaveLocation }
 export const SAVE_LOCATION_KEY = 'ripple:save-location'
 
 /**
- * A torrent whose bytes are the user's own originals, picked to create it from.
- *
- * Every rule below that could copy, move or delete asks this first. It is a function rather than an
- * inline comparison so that there is one place to read when the question is "what protects the
- * files somebody pointed at".
- */
-export const isSourceBacked = (location: SaveLocation): boolean => location === 'source'
-
-/**
  * A torrent whose bytes are the person's OWN content, wherever they currently sit.
  *
- * Wider than {@link isSourceBacked} and needed because the two stopped being the same thing. A
+ * Wider than `saveTo === 'source'` and needed because the two stopped being the same thing. A
  * torrent created from a pick that could not be re-opened has its bytes copied into browser storage,
  * so it is `saveTo: 'browser'` and reads as an ordinary finished download, while the originals are
  * still on the person's disk exactly where they chose.

@@ -20,9 +20,6 @@ export type AddRequest =
     infoHash: string
     /** the display name from the link, or the info hash when it carried none */
     name: string
-    trackers: number
-    /** only when the link says so, and it is a claim by the linking site rather than a fact */
-    sizeBytes?: number
   }
 
 // A magnet's infohash is 40 hex characters for v1 (or 32 base32, read as hex), or 64 for v2. Anything
@@ -32,17 +29,6 @@ const V1 = /^[0-9a-f]{40}$/
 const V2 = /^[0-9a-f]{64}$/
 
 const MAX_NAME = 300
-
-/** Length is advisory: `xl` is whatever the linking site put there, so it is shown, never trusted. */
-const readLength = (magnet: string): number | undefined => {
-  const raw = magnetParam(magnet, 'xl')
-  if (!raw) return undefined
-  const value = Number(raw)
-  return Number.isSafeInteger(value) && value > 0 ? value : undefined
-}
-
-const countTrackers = (magnet: string): number =>
-  (magnet.match(/[?&]tr=/g) ?? []).length
 
 /**
  * A name to show, kept short and stripped of anything that is not text.
@@ -87,7 +73,5 @@ export const describeAddRequest = ({ magnet }: { magnet: string | null | undefin
     infoHash,
     // the link's `dn`, or the hash. Both are the linking site talking, which is why the page says who is talking.
     name: cleanName(magnetParam(magnet, 'dn')) ?? infoHash,
-    trackers: countTrackers(magnet),
-    sizeBytes: readLength(magnet),
   }
 }

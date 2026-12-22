@@ -200,24 +200,17 @@ const DOT = '●'
 const DirIcon = ({ dir }: { dir: SortDir }) => (dir === 'asc' ? <ArrowUpNarrowWide aria-hidden="true"/> : <ArrowDownWideNarrow aria-hidden="true"/>)
 
 /**
- * `name` is the row's accessible name when its words and its count would otherwise be read run together. `typed` marks
- * a label somebody typed, a group's name, which takes the direction of its own words, so one in Hebrew keeps its
- * punctuation at its own end.
+ * `name` is the row's accessible name when its words and its count would otherwise be read run together.
  */
-type Choice = { id: string, label: string, name?: string, count?: number, on: boolean, title?: string, arrow?: SortDir, typed?: boolean, pick: () => void }
+type Choice = { id: string, label: string, name?: string, count?: number, on: boolean, title?: string, arrow?: SortDir, pick: () => void }
 
-/** A row that does something rather than choose one. */
-type Action = { id: string, label: string, danger?: boolean, run: () => void }
-
-const Choices = ({ label, typed, choices = [], actions = [], onChose }: {
+const Choices = ({ label, choices, onChose }: {
   label: string
-  typed?: boolean
-  choices?: Choice[]
-  actions?: Action[]
+  choices: Choice[]
   onChose: () => void
 }) => (
   <div css={choicesStyle} className="group" role="group" aria-label={label}>
-    <label dir={typed ? 'auto' : undefined}>{label}</label>
+    <label>{label}</label>
     {choices.map((choice) => (
       <button
         key={choice.id}
@@ -231,21 +224,8 @@ const Choices = ({ label, typed, choices = [], actions = [], onChose }: {
         onClick={() => { choice.pick(); onChose() }}
       >
         <span className="tick" aria-hidden="true">{choice.on && (choice.arrow ? <DirIcon dir={choice.arrow}/> : DOT)}</span>
-        <span className="text" dir={choice.typed ? 'auto' : undefined}>{choice.label}</span>
+        <span className="text">{choice.label}</span>
         {choice.count !== undefined && <span className="count">{choice.count}</span>}
-      </button>
-    ))}
-    {actions.map((action) => (
-      <button
-        key={action.id}
-        type="button"
-        role="menuitem"
-        className={action.danger ? 'danger' : undefined}
-        tabIndex={-1}
-        onClick={() => { action.run(); onChose() }}
-      >
-        <span className="tick" aria-hidden="true"/>
-        <span className="text">{action.label}</span>
       </button>
     ))}
   </div>

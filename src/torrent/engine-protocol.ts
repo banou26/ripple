@@ -14,10 +14,6 @@ export const ENGINE_LOCK = 'ripple:torrent-engine'
 // Identifies one engine session: after a handover the same handle names a different torrent, so a stale `remove` would delete the wrong files.
 export type Generation = string
 
-export type Envelope =
-  | { to: 'leader', from: string, gen: Generation | null, msg: any }
-  | { to: 'all', gen: Generation, msg: any }
-
 const randomId = (): string =>
   globalThis.crypto?.randomUUID?.() ?? `c${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
 

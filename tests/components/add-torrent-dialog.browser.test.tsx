@@ -57,7 +57,7 @@ const mount = (over: Partial<Props> = {}) => {
       onConfirm={onConfirm}
       onCancel={() => {}}
       // 1.2 GB of room left, against a 4.5 GB selection unless a test says otherwise
-      storage={{ usedBytes: 8_800_000_000, limitBytes: 10_000_000_000, persisted: false }}
+      storage={{ usedBytes: 8_800_000_000, limitBytes: 10_000_000_000 }}
       persist={asking()}
       onAskPersist={onAskPersist}
       {...over}
@@ -184,7 +184,7 @@ const everyShape = async () => {
         onChoices={() => {}}
         onConfirm={() => {}}
         onCancel={() => {}}
-        storage={{ usedBytes: 8_800_000_000, limitBytes: 10_000_000_000, persisted: false }}
+        storage={{ usedBytes: 8_800_000_000, limitBytes: 10_000_000_000 }}
         persist={asking()}
         onAskPersist={() => {}}
         {...over}

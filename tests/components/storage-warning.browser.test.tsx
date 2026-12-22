@@ -26,7 +26,6 @@ import { showEnglish, showIn } from '../i18n/show-in'
 const usage = (over: Partial<StorageUsage> = {}): StorageUsage => ({
   usedBytes: 1_780_000_000,
   limitBytes: 2_150_000_000,
-  persisted: true,
   ...over,
 })
 
@@ -51,7 +50,7 @@ const mount = (
 ) =>
   render(
     <IntlRoot><StorageWarning
-      storage={usage({ persisted: persist.persisted })}
+      storage={usage()}
       relief={relief}
       onAct={onAct}
       persist={persist}
