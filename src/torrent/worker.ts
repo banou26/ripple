@@ -193,9 +193,11 @@ const handles: number[] = []
 const magnetByHandle = new Map<number, string>()
 const infoHashByHandle = new Map<number, string>()
 const savePathByHandle = new Map<number, string>()
-// The paused flag of the blob last written for each handle, so a settled torrent is snapshotted
-// once per pause state rather than once per torrent. See the pump for why that distinction matters.
-const resumeSaved = new Map<number, boolean>()
+// What the blob last written for each handle was taken from, so a torrent with nothing new to say, finished, paused or
+// finding nobody, is not written again. See the pump for why its pause is part of that.
+const resumeSaved = new Map<number, string>()
+// the pieces held as well as the bytes fetched, since a film played through a window drops some as it gains others
+const savedFrom = (st: TorrentStatus) => [st.paused, st.allTimeDownload, st.totalDone].join()
 type StopReason = 'user' | 'cache-idle' | 'seed-policy'
 type HandleControl = {
   stop?: StopReason
@@ -740,6 +742,7 @@ const clearResumeIfSafe = async (h: number): Promise<boolean> => {
       || isPrivateEntry(h, (await withIdbRetry(() => loadList())).find((e) => e.infoHash === ih))
     if (isPriv && !(await withIdbRetry(() => get(torrentKey(ih))))?.byteLength) return false
     await withIdbRetry(() => del(resumeKey(ih)))
+    resumeSaved.delete(h)
     return true
   } catch {
     return false
@@ -778,6 +781,7 @@ const persistResume = async (h: number): Promise<ResumeResult> => {
   // Nor a held add still in upload mode, as a page closing before the park flushes it: the blob
   // would bring upload mode back on the next load, where nothing clears it.
   if (holdingUpload.has(h)) return 'failed'
+  const from = savedFrom(st)
   const saving = (async (): Promise<ResumeResult> => {
     try {
       const blob = await session.saveResumeData(h)
@@ -791,6 +795,7 @@ const persistResume = async (h: number): Promise<ResumeResult> => {
         await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
         return 'failed'
       }
+      resumeSaved.set(h, from)
       await keepTorrentFile(ih, blob, magnetByHandle.get(h) ?? '').catch(() => {})
       return 'saved'
     } catch (err) {
@@ -806,6 +811,8 @@ const persistResume = async (h: number): Promise<ResumeResult> => {
   resumeInFlight.set(h, saving)
   return saving
 }
+// for a change to be saved: a save under way was asked before it, and a second one is refused while that one runs
+const saveChanged = async (h: number) => { await resumeInFlight.get(h); await persistResume(h) }
 
 const filePieceRange = (h: number, fileIndex: number) => {
   const files = session?.files(h)
@@ -2498,6 +2505,7 @@ const init = async () => {
      * into the same account restores the list from the cloud and has only the magnet, so without
      * this its rows show eight hex characters and a size of zero.
      */
+    const landed = new Map<string, Partial<Persisted>>()
     for (const h of [...needsRootEntry]) {
       const [name] = rootEntriesOf(h)
       if (!name) continue
@@ -2505,7 +2513,7 @@ const init = async () => {
       const ih = infoHashByHandle.get(h)
       if (!ih) continue
       const files = session.files(h)
-      void patchList(ih, {
+      landed.set(ih, {
         rootEntry: name,
         name,
         /*
@@ -2528,8 +2536,10 @@ const init = async () => {
         // and no other device reads. It now carries the name, size and file list, and the cloud
         // write is scheduled off this broadcast: without it the metadata sits on disk until the
         // next page load, which is exactly the device that already knew it.
-      }).catch(() => {})
+      })
     }
+    // one write for all of them: a start learns them all in one pass, and each write has every tab draw the whole list again
+    if (landed.size) void patchEntries(landed).catch(() => {})
 
     applySeedingPolicy()
 
@@ -2653,12 +2663,11 @@ const init = async () => {
        * brought it back stopped, which is what made this bug repeat on every single refresh rather
        * than once.
        */
-      if (!st || (st.state !== 4 && st.state !== 5) || resumeSaved.get(h) === st.paused || resumeInFlight.has(h)) continue
+      if (!st || (st.state !== 4 && st.state !== 5) || resumeSaved.get(h) === savedFrom(st) || resumeInFlight.has(h)) continue
       const retry = resumeRetry.get(h)
       if (retry && now < retry.at) continue
-      const pausedNow = st.paused
       void persistResume(h).then((saved) => {
-        if (saved === 'saved') { resumeSaved.set(h, pausedNow); resumeRetry.delete(h); return }
+        if (saved === 'saved') { resumeRetry.delete(h); return }
         const tries = (resumeRetry.get(h)?.tries ?? 0) + 1
         resumeRetry.set(h, { tries, at: Date.now() + Math.min(1_000 * 2 ** tries, 60_000) })
       })
@@ -2669,7 +2678,7 @@ const init = async () => {
     if (!session) return
     for (const h of handles) {
       const st = session.status(h)
-      if (st && st.state === 3) persistResume(h)
+      if (st?.state === 3 && resumeSaved.get(h) !== savedFrom(st)) void persistResume(h)
     }
     /*
      * Fold this session's run time into the library, and REBASE.
@@ -2683,6 +2692,7 @@ const init = async () => {
      * needs re-rendering for, and every `list` broadcast arms a debounced cloud write.
      */
     let wroteCounters = false
+    const patches = new Map<string, Totals>()
     for (const h of handles) {
       const st = session.status(h)
       const ih = infoHashByHandle.get(h)
@@ -2694,8 +2704,9 @@ const init = async () => {
       if (!worthWriting(totalsStored.get(h), totals)) continue
       totalsStored.set(h, totals)
       totalsAtWrite.set(h, reading)
-      void patchList(ih, totals, true).catch(() => {})
+      patches.set(ih, totals)
     }
+    if (patches.size) void patchEntries(patches, true).catch(() => {})
 
     /*
      * One LOUD broadcast every few minutes, which is the only thing that gets a counter into the cloud.
@@ -2710,6 +2721,9 @@ const init = async () => {
      * a cost worth paying to have the figures agree between devices, where one per thirty seconds per
      * torrent is not. Nothing here is lost by the delay, because the numbers are on disk locally
      * either way and the merge that receives them takes a maximum.
+     *
+     * With every torrent paused too: the pass it arms also brings a page left open the groups, looks and order of
+     * the account's other devices, and the next few pictures and .torrent files.
      */
     if (wroteCounters && Date.now() - lastCounterBroadcast >= COUNTER_BROADCAST_MS) {
       lastCounterBroadcast = Date.now()
@@ -3609,10 +3623,9 @@ const handleMessage = async (session: Session, m: any) => {
       // only the schedule moves: a stalled torrent is not paused, so resuming it here would do nothing at all
       recovery.retry(m.handle, Date.now())
     } else if (m.type === 'flush-resume') {
-      // A save under way began before this was asked, and a second one is refused while it runs. So it is
-      // waited for and the torrent saved again: the page replaces this engine as soon as it is answered, and
-      // answered at once it left a download that had just completed with the blob of before its first piece.
-      await Promise.all(handles.map(async (h) => { await resumeInFlight.get(h); await persistResume(h) }))
+      // the page replaces this engine as soon as it is answered, and answered at once it left a download that
+      // had just completed with the blob of before its first piece
+      await Promise.all(handles.map(saveChanged))
       // a page that asked waits for this before it replaces the engine
       if (m.id !== undefined) post({ type: 'answer', id: m.id })
     } else if (m.type === 'watch') {
@@ -3629,7 +3642,7 @@ const handleMessage = async (session: Session, m: any) => {
       // carries the torrent's real flags and the UI reads its checkboxes from that.
       session.setFlags(m.handle, m.flags >>> 0, m.mask >>> 0)
       // a flag change is worth persisting, and the engine sets need_save_resume for exactly that
-      void persistResume(m.handle)
+      void saveChanged(m.handle)
     } else if (m.type === 'reannounce') {
       session.forceReannounce(m.handle)
     } else if (m.type === 'add-trackers') {
@@ -3641,9 +3654,8 @@ const handleMessage = async (session: Session, m: any) => {
       if (ih && taken.length && isSourceSavePath(savePathByHandle.get(m.handle))) {
         await update<string[]>(addedTrackersKey(ih), (prev) => [...new Set([...prev ?? [], ...taken])]).catch(() => {})
       }
-      // A finished torrent's blob is written once per pause state, so nothing else would save the trackers. A save
-      // under way was asked before them, so it is waited for and the torrent saved again.
-      void (async () => { await resumeInFlight.get(m.handle); await persistResume(m.handle) })()
+      // nothing else would: they are no part of what tells a blob from the one before it
+      void saveChanged(m.handle)
       post({ type: 'answer', id: m.id, value: refused })
     } else if (m.type === 'queue-move') {
       session.moveInQueue(m.handle, m.where)

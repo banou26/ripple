@@ -5,7 +5,7 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 /**
  * Trackers added to a running torrent are answered with the ones the engine refused, shown in the panel's list
  * on the next state rather than at its next 5 s poll, and written into the torrent's resume data even when a
- * save asked before them is still under way.
+ * save asked before them is still under way, as a changed flag is.
  */
 
 const FILM = 'a'.repeat(40)
@@ -76,4 +76,16 @@ it('answers with the refused urls, lists the rest at once, and saves them once a
   engine.asked[1]!(new Uint8Array([2]))
   await vi.waitFor(() => expect(engine.store.get('ripple:resume:' + FILM)).toEqual(new Uint8Array([2])))
   expect(rig.of('error')).toEqual([])
+})
+
+it('saves a flag set while a save is under way, once that one has landed', async () => {
+  engine.asked.length = 0
+  const setFlags = () => rig.send({ type: 'set-flags', handle: 1, flags: 0, mask: 0 })
+  setFlags()
+  await vi.waitFor(() => expect(engine.asked).toHaveLength(1))
+  setFlags()
+  engine.asked[0]!(new Uint8Array([3]))
+  await vi.waitFor(() => expect(engine.asked, 'only the first was saved').toHaveLength(2))
+  engine.asked[1]!(new Uint8Array([4]))
+  await vi.waitFor(() => expect(engine.store.get('ripple:resume:' + FILM)).toEqual(new Uint8Array([4])))
 })
