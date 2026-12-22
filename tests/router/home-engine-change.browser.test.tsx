@@ -9,9 +9,9 @@ import { render } from 'vitest-browser-react'
 import { IntlRoot } from '../../src/i18n'
 
 /**
- * A question in the library, answered after another engine took over. The page and its client are the real ones and only
- * the engines are made up. An engine numbers its torrents in the order it meets them, so with one removed before them
- * Film2 and Film3 are 2 and 3 in the first engine, and 1 and 2 in the next.
+ * A question or a save in the library, still open when another engine takes over. The page and its client are the real
+ * ones and only the engines are made up. An engine numbers its torrents in the order it meets them, so with one removed
+ * before them Film2 and Film3 are 2 and 3 in the first engine, and 1 and 2 in the next.
  */
 const MiB = 1 << 20
 const hashOf = (name: string) => name.slice(-1).repeat(40)
@@ -41,18 +41,20 @@ let client: ReturnType<typeof createTorrentClient>
 /** What the engines did, naming each torrent as the one asked knows it. */
 let done: string[]
 
-/** An engine takes the place of any before it, and tells the page of its torrents. */
+/** An engine takes the place of any before it, tells the page of its torrents, and reads each as its name's digit. */
 const startEngine = (torrents: Record<number, string>) => {
   let host!: TransportHost
+  let gone = false
   client.useTransport((next) => {
     host = next
     return {
-      post: ({ type, handle, deleteFiles, fileIndex }) => {
+      post: ({ type, handle, deleteFiles, fileIndex, id, len }) => {
         if (type === 'remove') done.push(`${torrents[handle]} removed${deleteFiles ? ' with its files' : ''}`)
         if (type === 'delete-local-files') done.push(`${torrents[handle]} lost its files`)
         if (type === 'delete-file') done.push(`${torrents[handle]} lost file ${fileIndex}`)
+        if (type === 'read') setTimeout(() => { if (!gone) host.message({ type: 'read-result', id, data: new Uint8Array(len).fill(Number(torrents[handle]!.at(-1))) }) }, 100)
       },
-      destroy: () => {},
+      destroy: () => { gone = true },
     }
   }, true)
   host.message({ type: 'ready' })
@@ -95,7 +97,7 @@ it.each([
   ['a removal with its files', '/dl/', fromOptions('Remove and delete the files'), 'Remove Film2?', 'Remove and delete', 'Film2 removed with its files'],
   ['a removal that keeps the files', '/native/', fromOptions('Remove from the library'), 'Remove Film2 from the library?', 'Remove', 'Film2 removed'],
   ['Delete local files', '/dl/', fromOptions('Delete local files'), 'Delete local files for Film2?', 'Delete local files', 'Film2 lost its files'],
-  ['deleting one file', '/dl/', secondFile, 'Delete ⁨E2.mkv⁩?', 'Delete', 'Film2 lost file 1'],
+  ['deleting one file', '/dl/', secondFile, 'Delete \u2068E2.mkv\u2069?', 'Delete', 'Film2 lost file 1'],
 ])('takes the torrent it was asked about: %s', async (_, where, ask, title, answer, outcome) => {
   await open(where)
   await ask()
@@ -115,4 +117,20 @@ it('takes no other torrent once the one it was asked about is gone', async () =>
   // time for a command to go out, for a test that expects none
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(done).toEqual([])
+})
+
+it('says a save failed rather than finish it with another torrent\'s bytes', async () => {
+  await open('/dl/')
+  const written: Uint8Array[] = []
+  let ended = ''
+  Object.assign(window, { showSaveFilePicker: async () => ({ createWritable: async () => ({
+    write: async (chunk: Uint8Array) => { written.push(chunk) }, close: async () => { ended = 'saved' }, abort: async () => { ended = 'dropped' },
+  }) }) })
+  const films = () => written.filter((chunk) => chunk.length === MiB).map((chunk) => `Film${chunk[0]}`)
+  document.querySelector<HTMLElement>('button[aria-label="Save Film2 as a zip"]')!.click()
+  await expect.poll(films).toEqual(['Film2'])
+  startEngine({ 1: 'Film2', 2: 'Film3' })
+  // past the tries a save makes at a read that failed
+  await expect.poll(() => ended, { timeout: 8_000 }).not.toBe('')
+  expect({ films: films(), ended, said: document.querySelector('.toast')?.textContent }).toEqual({ films: ['Film2'], ended: 'dropped', said: 'Saving Film2 failed' })
 })

@@ -233,6 +233,19 @@ const readChunk = async (
     : last
 }
 
+/**
+ * Runs a save as page work, and ends it once another engine takes over: a handle is one engine's own number, and in the
+ * next it may name another torrent, whose bytes would finish the file. An ordinary Error, since an AbortError reads as
+ * the person stopping the save.
+ */
+const underOneEngine = (client: TorrentClient, options: SaveOptions, save: (options: SaveOptions) => Promise<void>) =>
+  pageWork(async () => {
+    const replaced = new AbortController()
+    const off = client.onEngineReset(() => replaced.abort(new Error('the engine was replaced')))
+    const signal = options.signal ? AbortSignal.any([options.signal, replaced.signal]) : replaced.signal
+    try { await save({ ...options, signal }) } finally { off() }
+  })
+
 /** One file of a torrent, named by the index the ENGINE knows it by rather than by list position. */
 export type SaveEntry = {
   /** The engine's file index. Never a position in a filtered array; those stop matching on a subset. */
@@ -248,8 +261,8 @@ export const saveTorrentFileToDisk = async (
   filePath: string,
   fileBytes: number,
   onProgress?: (fraction: number) => void,
-  options: SaveOptions = {},
-): Promise<void> => pageWork(async () => {
+  given: SaveOptions = {},
+): Promise<void> => underOneEngine(client, given, async (options) => {
   const baseName = filePath.split('/').pop() || 'download'
   const sink = await openSink(baseName, { contentLength: fileBytes, totalBytes: fileBytes, streamOnly: options.streamOnly })
   try {
@@ -279,8 +292,8 @@ export const saveTorrentEntriesAsZipToDisk = async (
   zipName: string,
   entries: SaveEntry[],
   onProgress?: (fraction: number) => void,
-  options: SaveOptions = {},
-): Promise<void> => pageWork(async () => {
+  given: SaveOptions = {},
+): Promise<void> => underOneEngine(client, given, async (options) => {
   const baseName = (zipName.replace(/[/\\]/g, '_') || 'torrent') + '.zip'
   const totalBytes = entries.reduce((n, e) => n + e.size, 0)
   // contentLength stays 0: a zip's length is not known until its central directory has been written

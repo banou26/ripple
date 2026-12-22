@@ -11,6 +11,7 @@ describe('a save to disk holds updates', () => {
     let release = (_fail: boolean) => {}
     const held = new Promise<boolean>((resolve) => { release = resolve })
     const client = {
+      onEngineReset: () => () => {},
       read: async (_handle: number, _index: number, _offset: number, len: number) => {
         // AbortError is the person stopping the save, which ends it without a retry
         if (await held) throw new DOMException('stopped', 'AbortError')

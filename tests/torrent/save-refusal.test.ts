@@ -9,6 +9,9 @@ import { showEnglish, showIn } from '../i18n/show-in'
 
 import de from '../../src/locales/de.json'
 
+/** A client whose engine is never replaced. */
+const ONE_ENGINE: Partial<TorrentClient> = { onEngineReset: () => () => {} }
+
 /**
  * The one thing `save-file.ts` needs from `@banou/ponyfill`, asserted across the boundary.
  *
@@ -56,7 +59,7 @@ describe('a chunk the engine could not hand over', () => {
 
   const failed = async (reason: string) => {
     vi.useFakeTimers()
-    const client = { read: () => Promise.reject(new Error(reason)) } as unknown as TorrentClient
+    const client = { ...ONE_ENGINE, read: () => Promise.reject(new Error(reason)) } as unknown as TorrentClient
     const save = saveTorrentFileToDisk(client, 1, 2, 'Pack/Small.mkv', 16).catch((error: Error) => error.message)
     // the retries' pauses
     await vi.runAllTimersAsync()
@@ -74,7 +77,7 @@ describe('a file too big to hold in memory, with no picker to stream it to', () 
   afterEach(showEnglish)
 
   it('is refused in the page\'s language', async () => {
-    const refusal = () => saveTorrentFileToDisk({} as TorrentClient, 1, 0, 'Pack/Big.mkv', 2 * 1024 ** 3)
+    const refusal = () => saveTorrentFileToDisk(ONE_ENGINE as TorrentClient, 1, 0, 'Pack/Big.mkv', 2 * 1024 ** 3)
     await expect(refusal()).rejects.toThrow('This file is too large to save here.')
     await showIn('de', de, 'de-DE')
     await expect(refusal()).rejects.toThrow('Diese Datei ist zu groß, um sie hier zu speichern.')
@@ -85,7 +88,7 @@ describe('a file too big to hold in memory, with no picker to stream it to', () 
 describe('a save nobody clicked, with no service worker to take it', () => {
   it('ends as cancelled and reads nothing', async () => {
     let reads = 0
-    const client = { read: async () => { reads++; return new Uint8Array(16) } } as unknown as TorrentClient
+    const client = { ...ONE_ENGINE, read: async () => { reads++; return new Uint8Array(16) } } as unknown as TorrentClient
     const file = await saveTorrentFileToDisk(client, 1, 0, 'Pack/Small.mkv', 16, undefined, { streamOnly: true }).catch((e: unknown) => e)
     const zip = await saveTorrentEntriesAsZipToDisk(client, 1, 'Pack', [{ index: 0, path: 'Pack/Small.mkv', size: 16 }], undefined, { streamOnly: true })
       .catch((e: unknown) => e)
