@@ -73,6 +73,24 @@ describe('a chunk the engine could not hand over', () => {
   })
 })
 
+describe('a chunk whose pieces do not come for hours, as with the connection gone', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('is waited for, and the save then ends whole', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('document', { createElement: () => ({ click () {}, remove () {} }), body: { appendChild () {} } })
+    let asked = 0
+    const read = async (_handle: number, _file: number, _offset: number, length: number) => {
+      if (++asked <= 100) throw new Error('read: pieces 0-1 of handle 1 did not arrive within 6000ms')
+      return new Uint8Array(length)
+    }
+    const save = saveTorrentFileToDisk({ ...ONE_ENGINE, read } as unknown as TorrentClient, 1, 0, 'Pack/Small.mkv', 16)
+      .then(() => 'saved', (error: Error) => error.message)
+    await vi.runAllTimersAsync()
+    expect([await save, asked]).toEqual(['saved', 101])
+  })
+})
+
 describe('a file too big to hold in memory, with no picker to stream it to', () => {
   afterEach(showEnglish)
 

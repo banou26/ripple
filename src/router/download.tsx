@@ -1008,8 +1008,8 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
    * A page that goes away takes its download with it.
    *
    * The engine claim is released on unmount, and an ephemeral torrent with no viewers is paused, so
-   * an export left running past this point would block on reads that can no longer be served and
-   * spend four 120s timeouts finding that out, writing into a sink whose frame is already gone.
+   * an export left running past this point would wait for ever on reads that can no longer be served,
+   * with a sink whose frame is already gone.
    */
   useEffect(() => () => { mounted.current = false; cancel() }, [])
 

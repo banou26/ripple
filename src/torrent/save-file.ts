@@ -16,12 +16,10 @@ import { pageWork } from '../utils/page-work'
 const CHUNK = 8 * 1024 * 1024
 
 /**
- * How many times a chunk is asked for before the export gives up.
+ * How many times a chunk may fail before the save gives up.
  *
- * A read waits on pieces landing, and `client.read` rejects it after 120s. On a torrent still
- * pulling from the swarm that is an ordinary event, not a failure: peers come and go. Without this
- * one slow chunk aborts an entire multi-hour export, which is the difference between a download page
- * that finishes a 20 GB pack and one that never does.
+ * Pieces that have not come yet are no failure. A save waits for them as long as the person lets it, through slow
+ * peers and a lost connection alike, as the player does.
  */
 const READ_ATTEMPTS = 4
 const RETRY_BACKOFF_MS = 1_000
@@ -195,9 +193,9 @@ const readChunk = async (
   { viewer, signal }: SaveOptions,
 ): Promise<Uint8Array> => {
   let last: unknown
-  for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+  for (let failed = 0; failed < READ_ATTEMPTS;) {
     if (signal?.aborted) throw abortError(signal)
-    if (attempt > 0) await sleep(RETRY_BACKOFF_MS * attempt, signal)
+    if (last) await sleep(RETRY_BACKOFF_MS * Math.max(1, failed), signal)
     try {
       // the signal goes INTO the read: abandoning it here leaves the worker retrying it, and a
       // stalled retry re-anchors this page's claim, which un-cancels the download it belongs to
@@ -223,6 +221,7 @@ const readChunk = async (
       // a save the person stopped is not a read to try again
       if (isSaveCancelled(error)) throw error
       last = error
+      if (!/did not arrive/.test(String(error))) failed++
     }
   }
   throw last instanceof Error
