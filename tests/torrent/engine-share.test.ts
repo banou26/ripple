@@ -28,6 +28,7 @@ const makeClient = (started = true) => {
       latestList: () => null,
       latestState: () => null,
       started: () => started,
+      ended: () => null,
       read: vi.fn(async () => new Uint8Array([1, 2, 3])),
       ask: vi.fn(async (msg: any) => {
         if (msg.chunk === 9) throw new Error('that torrent is not being handed over')
@@ -256,6 +257,23 @@ describe('the leader server', () => {
 
     expect(heard.filter((m) => m?.type === 'ready')).toEqual([])
     stop()
+  })
+
+  it.each([
+    { type: 'storage-unavailable' },
+    { type: 'fatal', message: 'out of memory' },
+  ])('tells a new follower how its engine ended, started before or not: $type', async (ended) => {
+    for (const started of [false, true]) {
+      const { client } = makeClient(started)
+      client.ended = () => ended
+      const stop = serveFollowers(client)
+      const host = makeHost()
+      const transport = createChannelTransport(host, `late-${started}`)
+      await settle()
+      expect(host.message.mock.calls.map(([msg]) => msg)).toEqual([ended])
+      transport.destroy()
+      stop()
+    }
   })
 })
 

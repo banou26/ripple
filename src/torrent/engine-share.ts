@@ -147,6 +147,9 @@ export const serveFollowers = (client: EngineClient): () => void => {
     if (!followers.has(from)) followers.set(from, new BroadcastChannel(replyChannel(from)))
 
     if (msg.type === 'hello') {
+      // an engine that ended told the tabs of that moment and says nothing more, while this page keeps its lock
+      const ended = client.ended()
+      if (ended) { reply(from, ended); return }
       // A follower has no generation yet, so hello is the one message accepted without one.
       // Saying ready before the session exists would release held commands into a worker that drops them.
       if (!client.started()) return

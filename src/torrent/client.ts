@@ -404,6 +404,8 @@ export type EngineClient = TorrentClient & {
   /** For the leader replaying state to a follower that just joined. Null before the first broadcast. */
   latestRateLimits: () => RateLimits | null
   started: () => boolean
+  /** What the engine said as it ended, for a tab that was not there to hear it. Null while there is one to wait for. */
+  ended: () => { type: 'storage-unavailable' | 'fatal', message?: string } | null
   useTransport: (factory: TransportFactory, owns: boolean) => void
   /**
    * Has this page's engine worker close every socket it holds at the relay, which keeps them when a worker is
@@ -785,6 +787,7 @@ export const createTorrentClient = (): EngineClient => {
     latestTransport: () => lastTransport,
     latestRateLimits: () => lastRateLimits,
     started: () => started,
+    ended: () => (storageIsUnavailable ? { type: 'storage-unavailable' } : fatalMessage === null ? null : { type: 'fatal', message: fatalMessage }),
     owns: () => owned,
     sendRaw: (msg) => send(msg),
     ask,
