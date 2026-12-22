@@ -50,7 +50,7 @@ import type { WebrtcPeers } from './webrtc-peers'
 
 import { WEBRTC_PEERS } from './vpn-config'
 import { directPeers, relayPeers } from './webrtc-peers'
-import { relaySockets } from './relay-sockets'
+import { FKN_SERVERS, relaySockets } from './relay-sockets'
 
 import { forPage } from '../i18n/said'
 
@@ -2438,7 +2438,7 @@ const init = async () => {
   storage = createHybridStorage(createResilientStorage(admit), () => folderHandle, (savePath) => sourceHandles.get(savePath) ?? null, cache)
   session = await createSession(relay
     // the relay looks names up: with no `dnsLookup` the engine asks 1.1.1.1 itself, from the person's own address
-    ? { net: relay.net, dgram: relay.dgram, dnsLookup: lookup, storage, utpReceiveBufferBytes: 4_194_304 }
+    ? { net: relay.net, dgram: relay.dgram, dnsLookup: (name, options) => lookup(name, { ...options, ...FKN_SERVERS }), storage, utpReceiveBufferBytes: 4_194_304 }
     : { ...offlineHost(), storage, enableDht: false, reserveListenPort: false })
   for (let i = 0; i < 30; i++) session.tick()
 

@@ -5,6 +5,9 @@ import { offlineHost } from 'libtorrent-wasm'
 // how long the relay gets to answer each close, and each bind still on its way, before the worker is ended anyway
 const CLOSE_MS = 1_000
 
+/** Any of FKN's servers. In FKN Desktop, a call that names none may leave over the person's own connection. */
+export const FKN_SERVERS = { relay: {} }
+
 // `on` alone, which is all the engine asks of a host's sockets
 type Emitter = { on: (event: string, listener: (...args: any[]) => void) => unknown }
 type Connection = Emitter & { destroy: () => unknown }
@@ -55,16 +58,17 @@ export const relaySockets = ({ net, dgram }: { net: any, dgram: any } = { net: f
 
   return {
     net: {
-      connect: (...args: unknown[]) => nothing ? nothing.net.connect() : connection(net.connect(...args)),
+      connect: (options: object) => nothing ? nothing.net.connect() : connection(net.connect({ ...options, ...FKN_SERVERS })),
       createServer: () => {
         if (nothing) return nothing.net.createServer()
-        const server = bound(net.createServer(), 'listen')
+        const server = bound(net.createServer(FKN_SERVERS), 'listen')
         server.on('connection', connection)
         return server
       },
     },
     dgram: {
-      createSocket: (...args: unknown[]) => nothing ? nothing.dgram.createSocket() : bound(dgram.createSocket(...args), 'bind'),
+      createSocket: (type: string | object) => nothing ? nothing.dgram.createSocket()
+        : bound(dgram.createSocket({ ...(typeof type === 'string' ? { type } : type), ...FKN_SERVERS }), 'bind'),
     },
     close: (): Promise<unknown> => {
       nothing ??= offlineHost()

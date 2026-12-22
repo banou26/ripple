@@ -187,7 +187,8 @@ person picks another language. `buttons` is asked once in each language, and aga
 
 `vpn` says whether the person's VPN is on, and the `vpn` event says when it changes. While it is on, send every request
 to a third party through FKN's relay: `fetch` from `@fkn/lib/cloud`, or `@fkn/lib/websocket`, `@fkn/lib/net` and
-`@fkn/lib/dgram`.
+`@fkn/lib/dgram`. Pass `relay: {}`, any of FKN's servers, to `connect`, `createServer` and `createSocket`: in FKN
+Desktop, one that names none may leave from the person's own address.
 Never the root `fetch` of `@fkn/lib`, which prefers the browser extension, and load no third-party image, font, style,
 frame or script and open no WebRTC connection. While it is off, reach sites with open CORS from the browser itself.
 Ripple cannot check any of this, and its privacy page tells the person so.

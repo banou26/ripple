@@ -17,7 +17,7 @@ vi.mock('../../src/torrent/vpn-config', async (importOriginal) => ({
 vi.mock('@fkn/lib/net', () => ({ connect: engine.asked.connect }))
 vi.mock('@fkn/lib/dgram', () => ({ createSocket: engine.asked.createSocket }))
 vi.mock('@fkn/lib/websocket', () => ({ WebSocket: class {} }))
-vi.mock('@fkn/lib/dns', () => ({ lookup: async () => undefined }))
+vi.mock('@fkn/lib/dns', () => ({ lookup: vi.fn(async () => undefined) }))
 vi.mock('libtorrent-wasm/webrtc', () => ({ createWebRTC: engine.asked.createWebRTC }))
 vi.mock('libtorrent-wasm/webtorrent', () => ({
   webtorrentPeers: engine.asked.webtorrentPeers,
@@ -49,8 +49,9 @@ it('starts the engine behind the relay and looks for no WebRTC peer, even in a w
   // two pumps, so anything started after the session had its chance
   await vi.waitFor(() => expect(rig.of('state').length).toBeGreaterThan(2), { timeout: 3_000 })
 
-  const options = engine.created[0] as { net: { connect: (to: unknown) => unknown }, dgram: { createSocket: (type: unknown) => unknown }, dnsLookup: unknown }
-  expect(options.dnsLookup).toBe((await import('@fkn/lib/dns')).lookup)
+  const options = engine.created[0] as { net: { connect: (to: unknown) => unknown }, dgram: { createSocket: (type: unknown) => unknown }, dnsLookup: (name: string, options: object) => Promise<unknown> }
+  await options.dnsLookup('tracker.example', { family: 4 })
+  expect((await import('@fkn/lib/dns')).lookup).toHaveBeenCalledWith('tracker.example', { family: 4, relay: {} })
   expect(Object.keys(options).sort()).toEqual(['dgram', 'dnsLookup', 'net', 'storage', 'utpReceiveBufferBytes'])
   expect(rig.of('state').at(-1)!.transport).toBe('relay')
   expect(rig.of('peer-links')).toEqual([])
@@ -59,5 +60,5 @@ it('starts the engine behind the relay and looks for no WebRTC peer, even in a w
   // and what the engine opens through the host it was given is FKN's
   options.dgram.createSocket('udp4')
   options.net.connect({ host: '198.51.100.20', port: 6881 })
-  expect([engine.asked.createSocket.mock.calls, engine.asked.connect.mock.calls]).toEqual([[['udp4']], [[{ host: '198.51.100.20', port: 6881 }]]])
+  expect([engine.asked.createSocket.mock.calls, engine.asked.connect.mock.calls]).toEqual([[[{ type: 'udp4', relay: {} }]], [[{ host: '198.51.100.20', port: 6881, relay: {} }]]])
 })

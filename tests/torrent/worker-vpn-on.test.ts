@@ -117,7 +117,7 @@ vi.mock('@fkn/lib/net', () => ({
   },
 }))
 vi.mock('@fkn/lib/websocket', () => ({ WebSocket: RelayWebSocket }))
-vi.mock('@fkn/lib/dns', () => ({ lookup: async () => undefined }))
+vi.mock('@fkn/lib/dns', () => ({ lookup: vi.fn(async () => undefined) }))
 vi.mock('libtorrent-wasm/webrtc', () => ({
   createWebRTC: async (options: Record<string, unknown>) => {
     const factory = { options, RTCPeerConnection: class {}, close: vi.fn() }
@@ -186,7 +186,8 @@ it('starts the engine behind the relay as before, with nothing asked of the page
   const options = engine.created[0]!
   expect(engine.offline.asked, 'an engine behind the relay was given the host that reaches nothing').toBe(0)
   // the relay looks every name up: with none passed the engine asks 1.1.1.1 from the browser itself
-  expect(options.dnsLookup).toBe((await import('@fkn/lib/dns')).lookup)
+  await (options.dnsLookup as (name: string, options: object) => Promise<unknown>)('tracker.example', { family: 4 })
+  expect((await import('@fkn/lib/dns')).lookup).toHaveBeenCalledWith('tracker.example', { family: 4, relay: {} })
   expect(Object.keys(options).sort()).toEqual(['dgram', 'dnsLookup', 'net', 'storage', 'utpReceiveBufferBytes'])
   expect(rig.of('peer-links')).toEqual([])
   expect(engine.pageLinks).toHaveBeenCalledTimes(0)
@@ -202,9 +203,9 @@ it('makes its WebRTC stack with the first torrent, over one more UDP socket of t
   rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` })
   await vi.waitFor(() => expect(engine.factories).toHaveLength(1))
   expect(engine.udp).toHaveLength(1)
-  expect(engine.udp[0]!.type).toBe('udp4')
+  expect(engine.udp[0]!.type).toEqual({ type: 'udp4', relay: {} })
   expect(engine.udp[0]!.bound).toEqual([[0]])
-  expect(engine.tcp).toEqual([{ options: { host: 'tracker.openwebtorrent.com', port: 443 }, destroyed: true }])
+  expect(engine.tcp).toEqual([{ options: { host: 'tracker.openwebtorrent.com', port: 443, relay: {} }, destroyed: true }])
 
   const { socket, address, port, wasm } = engine.factories[0]!.options
   expect(socket).toBe(engine.udp[0])
@@ -288,7 +289,7 @@ it('reads the address off the next tracker\'s host when the first is out of reac
   await vi.advanceTimersByTimeAsync(500)
   await vi.waitFor(() => expect(engine.factories).toHaveLength(stacks + 1))
 
-  expect(engine.tcp.slice(probes)).toEqual(TRACKERS.map((tracker) => ({ options: { host: new URL(tracker).hostname, port: 443 }, destroyed: true })))
+  expect(engine.tcp.slice(probes)).toEqual(TRACKERS.map((tracker) => ({ options: { host: new URL(tracker).hostname, port: 443, relay: {} }, destroyed: true })))
   expect(engine.factories.at(-1)!.options.address).toBe('192.0.2.9')
   engine.down.length = 0
 })
