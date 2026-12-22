@@ -1,4 +1,4 @@
-import { sha256 } from './merkle'
+import { sha256 } from '../../src/torrent/merkle'
 
 /**
  * The bytes the reference torrents describe, regenerated rather than shipped.

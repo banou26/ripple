@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { buildGroupLink, GROUP_LINK_PREFIX, type LinkedGroup, MAX_LINK_TORRENTS, readGroupLink } from '../../src/router/group-link'
 import { DICTIONARY, fromBase64Url, hexDecode, toBase64Url } from '../../src/router/magnet-codec'
 import { hexInfoHash, magnetInfoHash } from '../../src/torrent/magnet'
-import { REFERENCE_CASES } from '../../src/torrent/reference-torrents'
+import { REFERENCE_CASES } from '../torrent/reference-torrents'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
 import THOUSAND_LINK from './group-link-1000.txt?raw'
 

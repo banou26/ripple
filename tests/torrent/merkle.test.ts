@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { REFERENCE_CASES } from '../../src/torrent/reference-torrents'
-import { referenceBytes } from '../../src/torrent/reference-content'
+import { REFERENCE_CASES } from './reference-torrents'
+import { referenceBytes } from './reference-content'
 import { V2_BLOCK_BYTES, blocksPerPiece, merkleTree, merkleTreeOf, padHashFor, paddedLeafCount, sha256 } from '../../src/torrent/merkle'
 
 /**

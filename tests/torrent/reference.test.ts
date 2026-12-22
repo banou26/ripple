@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { TorrentFormat } from '../../src/torrent/make-torrent'
 
-import { REFERENCE_CASES } from '../../src/torrent/reference-torrents'
+import { REFERENCE_CASES } from './reference-torrents'
 import { contentFiles, encodeTorrent, plan } from '../../src/torrent/make-torrent'
 import { hashPieces } from '../../src/torrent/hash-pieces'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
-import { referenceBytes } from '../../src/torrent/reference-content'
+import { referenceBytes } from './reference-content'
 
 // each case parses or hashes a lot: up to 11 s on this machine at load 40 (2026-11-06), past the default 5 s
 vi.setConfig({ testTimeout: 30_000 })

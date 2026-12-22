@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { REFERENCE_CASES } from '../../src/torrent/reference-torrents'
+import { REFERENCE_CASES } from './reference-torrents'
 import { buildTorrentFile, infoFromResume, magnetExtras } from '../../src/torrent/torrent-export'
 import { magnetInfoHash, magnetParams } from '../../src/torrent/magnet'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
