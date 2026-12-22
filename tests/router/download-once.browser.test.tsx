@@ -37,7 +37,7 @@ vi.mock('../../src/utils/reload', () => ({ reloadPage: () => { reloads.count++ }
 // the runner puts every test in a frame, and the page a link opens is not in one
 vi.mock('../../src/utils/framed', () => ({ isFramed: () => false }))
 vi.mock('@fkn/lib', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@fkn/lib')>()), shell: { onUpdateTaken: () => () => {} },
+  ...(await importOriginal<typeof import('@fkn/lib')>()), shell: { onUpdateTaken: () => () => {}, setIdle: () => {} },
 }))
 vi.mock('../../src/torrent/use-quota', () => ({ useQuota: () => null }))
 vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, useThumbnailGeneration: () => {} }))

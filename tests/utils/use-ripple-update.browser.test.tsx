@@ -19,12 +19,15 @@ vi.mock('../../src/utils/framed', () => ({ isFramed: () => framed.value }))
 
 /** page work (a save, a create, a move) running in this page or any other Ripple page */
 const work = { running: false }
-vi.mock('../../src/utils/page-work', () => ({ pageWorkRunning: async () => work.running }))
+vi.mock('../../src/utils/page-work', () => ({ pageWorkRunning: async () => work.running, pageWorkHere: () => work.running }))
 
 /** the handler ripple hands to @fkn/lib for "fkn.app's update was taken", captured so a test can fire it */
 const shellUpdate = { taken: null as (() => void) | null, unsubscribed: 0 }
+/** what the page last told FKN Desktop, which asks before it restarts behind a hidden window */
+const told = { idle: undefined as boolean | undefined }
 vi.mock('@fkn/lib', () => ({
   shell: {
+    setIdle: (idle?: boolean) => { told.idle = idle },
     onUpdateTaken: (handler: () => void) => {
       shellUpdate.taken = handler
       return () => { shellUpdate.unsubscribed++; shellUpdate.taken = null }
@@ -110,6 +113,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 afterEach(() => {
   reloaded.count = 0
+  told.idle = undefined
   framed.value = false
   work.running = false
   sessionStorage.clear()
@@ -420,6 +424,41 @@ describe('fkn.app\'s update taken', () => {
     const before = shellUpdate.unsubscribed
     screen.unmount()
     expect(shellUpdate.unsubscribed).toBe(before + 1)
+  })
+})
+
+/** Its updates restart it behind a hidden window, and the page it opens again starts from nothing. */
+describe('FKN Desktop asking to restart', () => {
+  it('may while the library is open, and waits for page work and a playing film', async () => {
+    fakeContainer().install()
+    await mount(OPEN)
+    expect(told.idle).toBe(true)
+
+    work.running = true
+    await expect.poll(() => told.idle).toBe(false)
+    work.running = false
+    await expect.poll(() => told.idle).toBe(true)
+
+    const video = document.body.appendChild(document.createElement('video'))
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    await expect.poll(() => told.idle).toBe(false)
+  })
+
+  it.each([
+    ['a paused film, which would start again from its beginning', '/watch#m=abc'],
+    ['a link\'s download page, which would save its file again', '/download/#m=abc'],
+  ])('waits on %s', async (_, path) => {
+    const startPath = location.pathname + location.search + location.hash
+    try {
+      history.replaceState(null, '', path)
+      fakeContainer().install()
+      await mount(OPEN)
+      expect(told.idle).toBe(false)
+      history.replaceState(null, '', '/')
+      await expect.poll(() => told.idle).toBe(true)
+    } finally {
+      history.replaceState(null, '', startPath)
+    }
   })
 })
 

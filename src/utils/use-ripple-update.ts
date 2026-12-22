@@ -2,7 +2,7 @@ import { shell } from '@fkn/lib'
 import { useEffect, useState } from 'react'
 
 import { isFramed } from './framed'
-import { pageWorkRunning } from './page-work'
+import { pageWorkHere, pageWorkRunning } from './page-work'
 import { reloadPage } from './reload'
 
 /**
@@ -114,6 +114,15 @@ const takeOver = (container: ServiceWorkerContainer, worker: ServiceWorker, wait
  */
 export const useRippleUpdate = (timing: UpdateTiming = UPDATE_TIMING): boolean => {
   const [updating, setUpdating] = useState(false)
+
+  // FKN Desktop restarts into an update of its own while its window is hidden, and opens this page in a new tab. It may
+  // while that loses nothing, also with torrents running, which go on after it. A new tab saves a link's file again.
+  useEffect(() => {
+    const tell = () => shell.setIdle(!busy() && !pageWorkHere() && !/^\/download\/*$/i.test(location.pathname))
+    tell()
+    const timer = window.setInterval(tell, timing.recheckMs)
+    return () => window.clearInterval(timer)
+  }, [timing])
 
   useEffect(() => {
     const container = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null

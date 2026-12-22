@@ -27,9 +27,12 @@ export const pageWork = async <T>(work: () => Promise<T>): Promise<T> => {
   }
 }
 
+/** Whether page work runs in this page. */
+export const pageWorkHere = (): boolean => running > 0
+
 /** Whether page work runs in this page or in another Ripple page of this origin. */
 export const pageWorkRunning = async (): Promise<boolean> => {
-  if (running > 0) return true
+  if (pageWorkHere()) return true
   if (!hasWebLocks()) return false
   const { held = [] } = await navigator.locks.query().catch(() => ({ held: [] }))
   return held.some((lock) => lock.name === LOCK)
