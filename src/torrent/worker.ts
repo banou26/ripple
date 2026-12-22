@@ -3636,11 +3636,13 @@ const handleMessage = async (session: Session, m: any) => {
              * Metadata is the exception, and only to FILL A GAP. An entry added before metadata was
              * synced, or on a device that never reached the swarm, has no name and no size, and the
              * incoming copy is the only place either exists. Never an overwrite: a local value was
-             * read off the torrent itself and is at least as good as a mirrored one.
+             * read off the torrent itself and is at least as good as a mirrored one, but for a file
+             * list stored before 2026-12-23, which does not say its files' numbers in the engine's list.
              */
             if (mine.name === undefined && meta.name !== undefined) { mine.name = meta.name; changed = true }
             if (mine.size === undefined && meta.size !== undefined) { mine.size = meta.size; changed = true }
-            if (mine.files === undefined && meta.files !== undefined) { mine.files = meta.files; changed = true }
+            const numbered = (files?: Persisted['files']) => files?.some((f) => f.index !== undefined)
+            if (meta.files && (!mine.files || (numbered(meta.files) && !numbered(mine.files)))) { mine.files = meta.files; changed = true }
             if (e.private === true && mine.private !== true) {
               mine.private = true
               newlyPrivate.push(mine.infoHash)

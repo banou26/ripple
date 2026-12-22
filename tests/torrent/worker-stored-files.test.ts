@@ -46,3 +46,14 @@ it('says each file\'s number in the engine\'s list where the padding before it m
   expect(filesOf(SONGS)).toEqual(Array.from({ length: SYNCED_FILE_CAP }, (_, i) => ({ name: `Songs/${i}.flac`, size: 1_000 })))
   expect(rig.of('worker-error')).toEqual([])
 })
+
+it('takes the account\'s list for one stored without those numbers, and keeps its own otherwise', async () => {
+  const [OLD, NEW] = ['c'.repeat(40), 'd'.repeat(40)]
+  const entry = (infoHash: string, files: Persisted['files']): Persisted => ({ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl', addedAt: 1, files })
+  const unnumbered = STORED_FILES.map(({ name, size }) => ({ name, size }))
+  rig.send({ type: 'import-list', list: [entry(OLD, unnumbered), entry(NEW, STORED_FILES)] })
+  await vi.waitFor(() => expect(filesOf(OLD)).toEqual(unnumbered))
+  rig.send({ type: 'import-list', list: [entry(OLD, STORED_FILES), entry(NEW, unnumbered)] })
+  await vi.waitFor(() => expect(filesOf(OLD)).toEqual(STORED_FILES))
+  expect(filesOf(NEW)).toEqual(STORED_FILES)
+})
