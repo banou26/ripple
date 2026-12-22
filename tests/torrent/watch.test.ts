@@ -8,7 +8,8 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { canOfferWatch, pickVideoFile } from '../../src/torrent/watch'
+import { rowsForEntriesNotInTheEngine } from '../../src/torrent/use-torrents'
+import { canOfferWatch, pickVideoFile, watchHref } from '../../src/torrent/watch'
 
 const file = (name: string, size: number, pad = false) => ({ name, size, pad })
 
@@ -48,6 +49,13 @@ describe('choosing the file a row acts on', () => {
     expect(pickVideoFile([])).toBe(0)
     expect(pickVideoFile(undefined)).toBe(0)
     expect(pickVideoFile([file('.pad/1', 1, true)])).toBe(0)
+  })
+
+  it('opens the film of a row still starting, whose list leaves the padding out', () => {
+    const infoHash = 'a'.repeat(40)
+    const files = [{ name: 'notes.txt', size: 5 }, { name: 'film.mkv', size: 10, index: 2 }]
+    const [row] = rowsForEntriesNotInTheEngine([{ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl', addedAt: 1, files }], new Set())
+    expect(watchHref(row!)).toContain('fileIndex=2')
   })
 
   /** A list with no video is not a list that has not arrived, and the two must not read alike. */

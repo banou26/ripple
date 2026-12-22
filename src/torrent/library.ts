@@ -46,9 +46,10 @@ export type Persisted = {
    * metadata is a property of the torrent, not of the machine, so it travels.
    *
    * `files` is capped when it is written; see the writer for why and for what a truncated list
-   * means to a reader.
+   * means to a reader. It holds no pads, so a file after one has another number in the engine's list
+   * than its place here, and `index` says it. Absent, the two are the same.
    */
-  name?: string, size?: number, files?: { name: string, size: number }[],
+  name?: string, size?: number, files?: { name: string, size: number, index?: number }[],
   /**
    * Which metainfo format this torrent was CREATED in, for a torrent Ripple made.
    *
@@ -283,8 +284,9 @@ export const syncedMetadata = (e: Partial<Persisted>): Pick<Persisted, 'name' | 
   size: typeof e.size === 'number' && Number.isFinite(e.size) && e.size >= 0 ? e.size : undefined,
   files: Array.isArray(e.files)
     ? e.files
-      .filter((f): f is { name: string, size: number } =>
-        !!f && typeof f.name === 'string' && typeof f.size === 'number' && Number.isFinite(f.size))
+      .filter((f): f is { name: string, size: number, index?: number } =>
+        !!f && typeof f.name === 'string' && typeof f.size === 'number' && Number.isFinite(f.size)
+        && (f.index === undefined || (Number.isSafeInteger(f.index) && f.index >= 0)))
       .slice(0, SYNCED_FILE_CAP)
     : undefined,
 })

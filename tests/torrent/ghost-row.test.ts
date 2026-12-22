@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Persisted } from '../../src/torrent/library'
 import { ghostToTorrent, rowsForEntriesNotInTheEngine, waitsForItsSource } from '../../src/torrent/use-torrents'
+import { STORED_FILES } from './padded-pack'
 
 /**
  * The row for a torrent this device does not have.
@@ -38,6 +39,10 @@ describe('a library row for a torrent that is not on this device', () => {
   it('carries the synced file list, with nothing downloaded', () => {
     const t = ghostToTorrent(entry({ files: [{ name: 'a.mkv', size: 10 }, { name: 'b.srt', size: 2 }] }))
     expect(t.files).toEqual([{ name: 'a.mkv', size: 10, index: 0 }, { name: 'b.srt', size: 2, index: 1 }])
+  })
+
+  it('numbers the files as the engine does, which counts the padding the list leaves out', () => {
+    expect(ghostToTorrent(entry({ files: STORED_FILES })).files?.map((file) => file.index)).toEqual([0, 2, 4, 6, 8])
   })
 
   /** the regression, stated as the thing that was on screen */

@@ -200,10 +200,12 @@ describe('the metadata carried between devices', () => {
       null,
       'nope',
       { name: 'bad size', size: 'big' },
-      { name: 'also good.srt', size: 2 },
+      { name: 'bad number', size: 3, index: -1 },
+      { name: 'no number', size: 3, index: '2' },
+      { name: 'also good.srt', size: 2, index: 7 },
     ] as unknown as { name: string, size: number }[]
     expect(syncedMetadata({ files })).toMatchObject({
-      files: [{ name: 'good.mkv', size: 10 }, { name: 'also good.srt', size: 2 }],
+      files: [{ name: 'good.mkv', size: 10 }, { name: 'also good.srt', size: 2, index: 7 }],
     })
   })
 

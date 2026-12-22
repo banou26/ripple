@@ -14,7 +14,7 @@ export const VIDEO_RE = /\.(mp4|mkv|webm|avi|mov|m4v|ts|flv|wmv|mpg|mpeg|ogv)$/i
 export const canOfferWatch = (files?: readonly { name: string }[]): boolean =>
   !files || files.some((file) => VIDEO_RE.test(file.name))
 
-// The array index IS the engine's file index (order preserved)
+// Answers with a place in the list given, which is the engine's file index only while the list has its pads
 // only `name`, `size` and `pad` are read, so anything carrying those qualifies: the share dialog
 // builds its file list from a .torrent in the page and never has a TorrentFile
 /**

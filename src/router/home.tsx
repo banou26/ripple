@@ -39,7 +39,7 @@ import {
 } from '../torrent/save-location'
 import type { InboundNow } from '../torrent/inbound'
 import type { SaveLocation } from '../torrent/library'
-import { copiedKey, savePathFor } from '../torrent/library'
+import { SYNCED_FILE_CAP, copiedKey, savePathFor } from '../torrent/library'
 import { RateLimitDialog } from '../components/rate-limit-dialog'
 import { NO_LIMITS, formatLimit, isLimit, limitNote } from '../torrent/rate-limits'
 import type { RateLimits } from '../torrent/rate-limits'
@@ -2924,17 +2924,23 @@ const Home = () => {
   }, [])
 
   /** a torrent already in the library, in the same shape a parsed file produces */
-  const subjectOf = useCallback(async (t: Torrent): Promise<ShareSubject> => ({
-    magnet: (await shareableMagnet(t)) ?? '',
-    name: t.name,
-    size: t.size,
-    // pads are not the person's files, and a share link listing one would offer a `.pad` to watch.
-    // `index` comes along because the link names files by ENGINE index: dropping it left the dialog
-    // numbering a filtered list 0..n-1 and emitting positions, which pointed at the wrong files.
-    files: t.files ? contentFiles(t.files).map((f) => ({ name: f.name, size: f.size, index: f.index })) : null,
-    fileCount: t.files?.length ?? 0,
-    private: t.private === true || await knownPrivate(t.infoHash),
-  }), [])
+  const subjectOf = useCallback(async (t: Torrent): Promise<ShareSubject> => {
+    // a row no engine runs has the list its library entry kept, cut at this many: a choice made in it would leave out the rest
+    const cut = (t.state === 'missing' || t.state === 'starting') && t.files?.length === SYNCED_FILE_CAP
+    const files = cut ? undefined : t.files
+    return {
+      magnet: (await shareableMagnet(t)) ?? '',
+      name: t.name,
+      size: t.size,
+      // pads are not the person's files, and a share link listing one would offer a `.pad` to watch.
+      // `index` comes along because the link names files by ENGINE index: dropping it left the dialog
+      // numbering a filtered list 0..n-1 and emitting positions, which pointed at the wrong files.
+      files: files ? contentFiles(files).map((f) => ({ name: f.name, size: f.size, index: f.index })) : null,
+      // not the length: the list a library entry kept has no pads
+      fileCount: (files?.at(-1)?.index ?? -1) + 1,
+      private: t.private === true || await knownPrivate(t.infoHash),
+    }
+  }, [])
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {

@@ -13,6 +13,14 @@ const LAYOUT: [string, number, boolean?][] = [
   ['Pack/Subs/E01.srt', 1_000], ['.pad/15384', 15_384, true],
   ['Pack/empty', 0],
 ]
+/** The pack's files as its library entry stores them: without the pads, so a file after one says its number in the engine's list. */
+export const STORED_FILES = [
+  { name: 'Pack/E01.mkv', size: 200_000 },
+  { name: 'Pack/E02.mkv', size: 150_000, index: 2 },
+  { name: 'Pack/E03.mkv', size: 100_000, index: 4 },
+  { name: 'Pack/Subs/E01.srt', size: 1_000, index: 6 },
+  { name: 'Pack/empty', size: 0, index: 8 },
+]
 const offsets = LAYOUT.map((_, i) => LAYOUT.slice(0, i).reduce((sum, [, size]) => sum + size, 0))
 const TOTAL = offsets.at(-1)! + LAYOUT.at(-1)![1]
 const PIECES = Math.ceil(TOTAL / PIECE)

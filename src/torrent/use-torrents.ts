@@ -313,8 +313,8 @@ export const ghostToTorrent = (e: Persisted): Torrent => ({
   created: e.created === true,
   ...(e.private === true ? { private: true } : {}),
   // a ghost's list came from `Persisted`, which the writer already stripped of pads, so every entry
-  // here is content and its position is its index
-  files: e.files?.map((f, index) => ({ name: f.name, size: f.size, index })),
+  // here is content, and one after a pad carries its index
+  files: e.files?.map((f, place) => ({ name: f.name, size: f.size, index: f.index ?? place })),
 })
 
 /**

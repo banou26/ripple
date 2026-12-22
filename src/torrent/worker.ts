@@ -2657,8 +2657,9 @@ const init = async () => {
          * of exactly the cap as possibly incomplete, which is why `size` is stored separately
          * rather than summed from the list: the total stays right even when the list is cut.
          */
-        // pads excluded: this list is read by people and by other devices, never by index
-        files: files?.files.filter((f) => !f.pad).slice(0, SYNCED_FILE_CAP).map((f) => ({ name: f.path, size: f.size })),
+        // pads excluded, so a file after one says its number in the engine's list, by which a share link and a plugin name it
+        files: files?.files.map((f, index) => ({ ...f, index })).filter((f) => !f.pad).slice(0, SYNCED_FILE_CAP)
+          .map(({ path, size, index }, place) => ({ name: path, size, ...(index === place ? {} : { index }) })),
         ...(session.isPrivate?.(h) === true ? { private: true } : {}),
         // Announced, not quiet. It was quiet while this wrote only rootEntry, which nothing renders
         // and no other device reads. It now carries the name, size and file list, and the cloud
