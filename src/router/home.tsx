@@ -90,6 +90,7 @@ import { badgeRules, stateHues } from './badge-style'
 import { STATE_LABEL, chosenBytes, retryLine, speed, withWhole } from './torrent-format'
 import { TorrentTable } from './torrent-table'
 import { useOrderedEntries } from './use-ordered-entries'
+import { HISTORY, ROW_HISTORY, useRates } from './use-rates'
 import {
   buildNewGroupTopOrder, canDropInto, computeDropPlace, decodeDrag, encodeDrag, moveEntryByStep,
   resolveDrop, ROW_DRAG_MIME, rowDragAttrs, type DragPayload, type DropIndicator, type DropPlace, type RowDragActions,
@@ -367,16 +368,6 @@ export const SpeedStat = ({ dir, big, bps, room, label }: { dir: 'down' | 'up', 
     <strong data-room={room}>{speed(bps)}</strong>
   </div>
 )
-
-const HISTORY = 120
-
-/**
- * Samples kept per row, against the page graph's 120.
- *
- * Half the history because it is drawn in a tenth of the width: at 120 samples across 80 pixels each
- * one is well under a pixel, so the line stops being a shape and becomes a texture.
- */
-const ROW_HISTORY = 60
 
 /**
  * Exported so a row can be measured on its own.
@@ -2002,7 +1993,7 @@ type RowProps = {
   onPick: (t: Torrent, shift: boolean) => void
   /** Whether this torrent's files are already in the folder the user chose. Hides the save button. */
   savedToUserStorage: boolean
-  /** This row's recent transfer, newest last. Absent until the second state tick has been seen. */
+  /** This row's recent transfer, newest last. */
   rates?: { down: number[], up: number[] }
   /** What carries the engine's peers, which the line of a download that found nobody names. */
   transport?: EngineTransport | null
@@ -3692,39 +3683,9 @@ const Home = () => {
     }
   }
 
-  const [history, setHistory] = useState<number[]>([])
-  // since the page opened, so neither the graph's window moving on nor a new engine lowers it
-  const [peak, setPeak] = useState(0)
-  useEffect(() => {
-    const down = torrents.reduce((n, t) => n + t.down, 0)
-    setHistory((prev) => [...prev.slice(-(HISTORY - 1)), down])
-    setPeak((prev) => Math.max(prev, down))
-  }, [torrents])
-
-  /**
-   * The same running history, per torrent.
-   *
-   * Rebuilt from the CURRENT list each tick rather than patched, so a torrent that is removed takes
-   * its samples with it. Patching would leave the series of every torrent ever seen in this tab
-   * accumulating behind the page for as long as it stays open.
-   */
-  const [rowRates, setRowRates] = useState<Record<string, { down: number[], up: number[] }>>({})
-  useEffect(() => {
-    setRowRates((prev) => {
-      const next: Record<string, { down: number[], up: number[] }> = {}
-      for (const t of torrents) {
-        const was = prev[t.id]
-        next[t.id] = {
-          down: [...(was?.down ?? []).slice(-(ROW_HISTORY - 1)), t.down],
-          up: [...(was?.up ?? []).slice(-(ROW_HISTORY - 1)), t.up],
-        }
-      }
-      return next
-    })
-  }, [torrents])
-
   const totalDown = torrents.reduce((n, t) => n + t.down, 0)
   const totalUp = torrents.reduce((n, t) => n + t.up, 0)
+  const { history, peak, rows: rowRates } = useRates(torrents, totalDown)
   const speedRoom = room(speed, WIDEST_SPEEDS)
 
   /**
