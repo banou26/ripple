@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {Oluşturduğunuz bir torrent dosyalarına yeniden erişmek istiyor} other {Oluşturduğunuz {count} torrent dosyalarına yeniden erişmek istiyor}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {Tüm {count} dosya} other {Tüm {count} dosya}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {{count} dosyayı .zip olarak indir} other {{count} dosyayı .zip olarak indir}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {Dosyayı bul} other {Dosyaları bul}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {Bağlantı kopyalandı, {count} özel torrent dışarıda bırakıldı} other {Bağlantı kopyalandı, {count} özel torrent dışarıda bırakıldı}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {Klasör okunuyor, şimdiye kadar {count} dosya…} other {Klasör okunuyor, şimdiye kadar {count} dosya…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {{count} torrent kaldırılsın mı?} other {{count} torrent kaldırılsın mı?}}",

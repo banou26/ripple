@@ -18,7 +18,7 @@ import { ChevronDown, ChevronRight, CircleDashed, CirclePlay, Clock, Download, E
 import { hexInfoHash, magnetInfoHash, readMagnets, sameInfoHash } from '../torrent/magnet'
 import { ghostToTorrent, useTorrents } from '../torrent/use-torrents'
 import { onSettingApplied, recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
-import { useFolder } from '../torrent/use-folder'
+import { findFiles, useFolder } from '../torrent/use-folder'
 import { useQuota } from '../torrent/use-quota'
 import { useAccount, type Account } from '../torrent/use-account'
 import { LOW_STORAGE_BYTES, useStorageUsage } from '../torrent/use-storage-usage'
@@ -3275,6 +3275,7 @@ const Home = () => {
     embed: () => { void subjectOf(t).then(openEmbed) },
     retryNow: () => retry(Number(t.id)),
     start: () => { if (t.infoHash) start(t.infoHash) },
+    ...(folderSupported ? { findFiles: () => { void onFindFiles(t) } } : {}),
     setInGroup: (id, on) => { const g = groups?.find((one) => one.id === id); if (g && t.infoHash) putIn(g, [t.infoHash], on) },
     newGroup: () => newGroup(() => (t.infoHash ? [t.infoHash] : [])),
     ...(upStep ? { moveUp: () => arrange(upStep) } : {}),
@@ -3324,6 +3325,12 @@ const Home = () => {
 
   const { supported: folderSupported, folder, permitted, asks, pick: pickFolder, allow: allowFolder } = useFolder()
 
+  // Called synchronously from the click so the picker keeps the user gesture
+  const onFindFiles = async (t: Torrent) => {
+    if (!t.infoHash) return
+    const found = await findFiles({ client, infoHash: t.infoHash, files: t.lost ?? [], startIn: folder })
+    if (found === false) showToast(intl.formatMessage({ id: 'No matching files', defaultMessage: 'No matching files' }))
+  }
 
   /**
    * Where torrents go by default, and where each one goes when it says otherwise.

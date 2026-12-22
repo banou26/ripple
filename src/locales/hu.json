@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {Egy általad létrehozott torrentnek ismét hozzáférés kell a fájljaihoz} other {{count} általad létrehozott torrentnek ismét hozzáférés kell a fájljaihoz}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {{count} fájl} other {Mind a(z) {count} fájl}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {{count} fájl letöltése .zip-ként} other {{count} fájl letöltése .zip-ként}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {Fájl keresése} other {Fájlok keresése}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {Link másolva, {count} privát torrent kihagyva} other {Link másolva, {count} privát torrent kihagyva}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {Mappa beolvasása, eddig {count} fájl…} other {Mappa beolvasása, eddig {count} fájl…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {Eltávolítasz {count} torrentet?} other {Eltávolítasz {count} torrentet?}}",

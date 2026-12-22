@@ -1,5 +1,5 @@
 import type { Torrent } from '../../src/torrent/types'
-import type { TorrentOptionContext } from '../../src/torrent/torrent-options'
+import type { TorrentOptionActions, TorrentOptionContext } from '../../src/torrent/torrent-options'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,7 @@ import { TORRENT_FLAG } from 'libtorrent-wasm'
 
 import { startLanguage } from '../../src/i18n'
 import de from '../../src/locales/de.json'
+import fr from '../../src/locales/fr.json'
 import { buildTorrentOptions, removalWords } from '../../src/torrent/torrent-options'
 
 /**
@@ -94,6 +95,7 @@ const actions = () => ({
   saveTorrentFile: vi.fn(),
   retryNow: vi.fn(),
   start: vi.fn(),
+  findFiles: vi.fn(),
   setKept: vi.fn(),
   setInGroup: vi.fn(),
   newGroup: vi.fn(),
@@ -357,6 +359,20 @@ describe('the torrent option list', () => {
     it('still offers it for an ordinary ghost', () => {
       expect(flat(ghost).map((item) => item.id)).toContain('start')
       expect(flat(torrent({ state: 'missing', saveTo: 'browser' })).map((item) => item.id)).toContain('start')
+    })
+
+    it('offers to find the files of one that was in a folder, right under Download', () => {
+      const lost = [{ name: 'a.mkv', size: 1e9, index: 0 }]
+      const offered = (over: Partial<Torrent>, a: TorrentOptionActions = actions()) => {
+        const items = buildTorrentOptions(torrent({ state: 'missing', ...over }), a).flatMap((group) => group.items)
+        const at = items.findIndex((item) => item.id === 'find-files')
+        return at < 0 ? null : [items[at - 1]?.label, items[at]?.label]
+      }
+      expect(offered({ lost })).toEqual(['Download to this device', 'Find the file'])
+      expect(offered({ lost: [...lost, ...lost] })).toEqual(['Download to this device', 'Find the files'])
+      expect(offered({}), 'its files were in browser storage').toBeNull()
+      expect(offered({ lost }, { ...actions(), findFiles: undefined }), 'no picker can open here').toBeNull()
+      expect(offered({ lost, saveTo: 'source' }), 'the person made it').toBeNull()
     })
 
     /**
@@ -935,7 +951,7 @@ describe('in the language of the page', () => {
     [{ state: 'seeding', progress: 1, files: [{ name: 'a.mkv', size: 1e9, index: 0 }, { name: 'b.mkv', size: 1e9, index: 1 }] }, { savedToUserStorage: false }],
     [{ state: 'seeding', progress: 1, files: [{ name: 'a.mkv', size: 1e9, index: 0 }, { name: 'b.mkv', size: 1e9, index: 1 }], wantedFiles: [0] }, { savedToUserStorage: false }],
     [{ state: 'seeding', progress: 1, files: [{ name: 'a.mkv', size: 1e9, index: 0 }] }, { savedToUserStorage: false }],
-    [{ state: 'missing', files: [] }, { savedToUserStorage: false }],
+    [{ state: 'missing', files: [], lost: [] }, { savedToUserStorage: false }],
     [{ state: 'starting', files: undefined }, { savedToUserStorage: false }],
     [{ state: 'retrying' }, { savedToUserStorage: false }],
     [{ state: 'checking', infoHash: undefined }, { savedToUserStorage: false }],
@@ -956,6 +972,11 @@ describe('in the language of the page', () => {
     expect(german).toHaveLength(english.length)
     expect(english.filter((text, i) => german[i] === text)).toEqual([])
     expect(german).toContain('Position 3 in der Warteschlange')
+  })
+
+  it('has several files to find where this device has no list of them, in French too, which counts none as one', async () => {
+    await startLanguage({ language: 'fr', languages: ['fr-FR'], catalogues: { '../locales/fr.json': async () => fr } })
+    expect(find(torrent({ state: 'missing', lost: [] }), 'find-files')!.label).toBe('Rechercher les fichiers')
   })
 
   it('includes Custom list-order Move up and Move down actions only when supplied', () => {

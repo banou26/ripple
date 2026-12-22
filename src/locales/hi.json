@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {आपके बनाए {count} टॉरेंट को फिर से अपनी फ़ाइलों का ऐक्सेस चाहिए} other {आपके बनाए {count} टॉरेंट को फिर से अपनी फ़ाइलों का ऐक्सेस चाहिए}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {{count} फ़ाइल} other {सभी {count} फ़ाइलें}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {{count} फ़ाइल .zip के रूप में डाउनलोड करें} other {{count} फ़ाइलें .zip के रूप में डाउनलोड करें}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {फ़ाइल खोजें} other {फ़ाइलें खोजें}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {लिंक कॉपी हो गया, {count} प्राइवेट टॉरेंट छोड़ा गया} other {लिंक कॉपी हो गया, {count} प्राइवेट टॉरेंट छोड़े गए}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {फ़ोल्डर पढ़ा जा रहा है, अब तक {count} फ़ाइल…} other {फ़ोल्डर पढ़ा जा रहा है, अब तक {count} फ़ाइलें…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {{count} टॉरेंट हटाएं?} other {{count} टॉरेंट हटाएं?}}",

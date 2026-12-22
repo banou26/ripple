@@ -50,6 +50,14 @@ describe('a library row for a torrent that is not on this device', () => {
     expect(ghostToTorrent(entry({ files: STORED_FILES })).files?.map((file) => file.index)).toEqual([0, 2, 4, 6, 8])
   })
 
+  it('says which files to look for, where they were in a folder', () => {
+    const inFolder = { savePath: `/native/${HASH}`, files: [{ name: 'a.mkv', size: 10 }, { name: 'b.srt', size: 2 }] }
+    expect(ghostToTorrent(entry(inFolder)).lost).toEqual([{ name: 'a.mkv', size: 10, index: 0 }, { name: 'b.srt', size: 2, index: 1 }])
+    expect(ghostToTorrent(entry({ ...inFolder, wantedFiles: [1] })).lost).toEqual([{ name: 'b.srt', size: 2, index: 1 }])
+    expect(ghostToTorrent(entry({ ...inFolder, files: undefined })).lost).toEqual([])
+    expect(ghostToTorrent(entry({ ...inFolder, savePath: `/dl/${HASH}` })).lost).toBeUndefined()
+  })
+
   /** the regression, stated as the thing that was on screen */
   it('no longer falls back to eight hex characters when metadata is present', () => {
     expect(ghostToTorrent(entry({ name: 'Single File 13.mkv' })).name).not.toBe(HASH.slice(0, 8))

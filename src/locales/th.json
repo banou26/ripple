@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, other {ทอร์เรนต์ที่คุณสร้าง {count} รายการต้องการสิทธิ์เข้าถึงไฟล์อีกครั้ง}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, other {ทั้ง {count} ไฟล์}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, other {ดาวน์โหลด {count} ไฟล์เป็น .zip}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, other {ค้นหาไฟล์}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, other {คัดลอกลิงก์แล้ว ละทอร์เรนต์ส่วนตัว {count} รายการไว้}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, other {กำลังอ่านโฟลเดอร์ พบ {count} ไฟล์แล้ว…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, other {นำทอร์เรนต์ {count} รายการออกไหม}}",

@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {{count} torrent bạn đã tạo cần quyền truy cập lại vào các tệp của chúng} other {{count} torrent bạn đã tạo cần quyền truy cập lại vào các tệp của chúng}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {Tất cả {count} tệp} other {Tất cả {count} tệp}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {Tải xuống {count} tệp dạng .zip} other {Tải xuống {count} tệp dạng .zip}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {Tìm tệp} other {Tìm tệp}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {Đã sao chép liên kết, bỏ qua {count} torrent riêng tư} other {Đã sao chép liên kết, bỏ qua {count} torrent riêng tư}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {Đang đọc thư mục, đã thấy {count} tệp…} other {Đang đọc thư mục, đã thấy {count} tệp…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {Gỡ {count} torrent?} other {Gỡ {count} torrent?}}",

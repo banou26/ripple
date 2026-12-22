@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {Ένα torrent που δημιουργήσατε χρειάζεται ξανά πρόσβαση στα αρχεία του} other {{count} torrent που δημιουργήσατε χρειάζονται ξανά πρόσβαση στα αρχεία τους}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {{count} αρχείο} other {Και τα {count} αρχεία}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {Λήψη {count} αρχείου ως .zip} other {Λήψη {count} αρχείων ως .zip}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {Εύρεση αρχείου} other {Εύρεση αρχείων}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {Ο σύνδεσμος αντιγράφηκε, παραλείφθηκε {count} ιδιωτικό torrent} other {Ο σύνδεσμος αντιγράφηκε, παραλείφθηκαν {count} ιδιωτικά torrent}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {Ανάγνωση του φακέλου, {count} αρχείο μέχρι στιγμής…} other {Ανάγνωση του φακέλου, {count} αρχεία μέχρι στιγμής…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {Αφαίρεση {count} torrent;} other {Αφαίρεση {count} torrent;}}",

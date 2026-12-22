@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {En torrent du skapade behöver åtkomst till sina filer igen} other {{count} torrenter du skapade behöver åtkomst till sina filer igen}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {{count} fil} other {Alla {count} filer}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {Hämta {count} fil som .zip} other {Hämta {count} filer som .zip}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {Hitta filen} other {Hitta filerna}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {Länken kopierad, {count} privat torrent utelämnad} other {Länken kopierad, {count} privata torrenter utelämnade}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {Läser mappen, {count} fil hittills…} other {Läser mappen, {count} filer hittills…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {Ta bort {count} torrent?} other {Ta bort {count} torrenter?}}",

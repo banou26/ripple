@@ -879,6 +879,63 @@ test('a torrent moved into the folder moves back into browser storage when asked
 })
 
 /*
+ * Another folder is chosen and then auto-save ended, each before a visit that starts a new engine. Then the person takes
+ * the files out of every folder Ripple knows, under other names, and points at the folder they are in.
+ */
+test('a torrent reads from a folder chosen before, and once its files left it from where the person points', async ({ page, context }) => {
+  test.setTimeout(240_000)
+  await watchEngines(context)
+  const button = (name: string) => page.getByRole('button', { name, exact: true }).first()
+  const settings = () => page.getByRole('link', { name: 'Settings', exact: true }).click({ timeout: 30_000 })
+  /** What the folder picker gives from now on in this visit. */
+  const picks = (folder: string) => page.evaluate((folder) => {
+    Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true }) })
+  }, folder)
+  /** The next visit, once its engine runs. */
+  const visit = async () => {
+    await page.goto('/')
+    await expect.poll(() => enginesIn(page), { timeout: 60_000 }).toBe(1)
+  }
+  await chooseFolder(page)
+  await place(page, INFO_HASH, NAME, FILES)
+  await addToFolder(page, NAME, TORRENT)
+  // THE CONTROL: it reads from the folder it moved to
+  expect(await readInFolder(page)).toEqual(WHOLE)
+
+  await settings()
+  await picks('another')
+  await button('picked').click({ timeout: 10_000 })
+  await button('another').waitFor({ timeout: 10_000 })
+  await visit()
+  expect(await readInFolder(page), 'the torrent was lost with another folder chosen').toEqual(WHOLE)
+
+  await settings()
+  await button('Stop').click({ timeout: 10_000 })
+  await button('Choose folder').waitFor({ timeout: 10_000 })
+  await visit()
+  expect(await readInFolder(page), 'the torrent was lost with Stop').toEqual(WHOLE)
+
+  await page.evaluate(async ({ name, paths }) => {
+    const root = await navigator.storage.getDirectory()
+    const dir = await (await root.getDirectoryHandle('picked')).getDirectoryHandle(name)
+    const elsewhere = await root.getDirectoryHandle('elsewhere', { create: true })
+    for (const path of paths) await (await dir.getFileHandle(path) as FileSystemFileHandle & { move: (to: FileSystemDirectoryHandle, name: string) => Promise<void> }).move(elsewhere, `My ${path}`)
+  }, { name: NAME, paths: FILES.map((f) => f.path) })
+  await visit()
+  await expect(page.locator('.torrent', { hasText: NAME }).first()).toContainText('Files missing', { timeout: 60_000 })
+
+  const pointAt = async (folder: string) => {
+    await picks(folder)
+    await button(`Options for ${NAME}`).click()
+    await page.getByRole('dialog').last().getByRole('button', { name: 'Find the files', exact: true }).click({ timeout: 10_000 })
+  }
+  await pointAt('another')
+  await expect(page.locator('.toast')).toHaveText('No matching files', { timeout: 30_000 })
+  await pointAt('elsewhere')
+  expect(await readInFolder(page), 'the torrent was not read from where the person pointed').toEqual(WHOLE)
+})
+
+/*
  * Whole is moved into the folder, Copied stays in browser storage and is copied into the folder, and Spare is set for
  * the folder but has no bytes anywhere, so it never finishes and its files stay in browser storage, waiting to move. A
  * reload with `ripple:test-no-grant` set finds the folder without its grant, as one does until the person allows it

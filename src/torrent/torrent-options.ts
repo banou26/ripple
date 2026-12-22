@@ -169,6 +169,8 @@ export interface TorrentOptionActions {
   retryNow: () => void
   /** Add a library entry back to the session, for a torrent this device knows and is not running. */
   start: () => void
+  /** Share such a torrent from the files the person points at (present only where the browser can open them). */
+  findFiles?: () => void
   /** Put this torrent in the group, or take it out. */
   setInGroup: (id: string, on: boolean) => void
   /** Ask for a name, and make a group of this torrent. */
@@ -254,6 +256,15 @@ export const buildTorrentOptions = (
       label: intl.formatMessage({ id: 'Download to this device', defaultMessage: 'Download to this device' }),
       run: a.start,
     })
+    if (t.lost && a.findFiles) {
+      actions.push({
+        kind: 'action',
+        id: 'find-files',
+        // with no list of them here there may be any number, and 0 would read as one in French
+        label: intl.formatMessage({ id: '{count, plural, one {Find the file} other {Find the files}}', defaultMessage: '{count, plural, one {Find the file} other {Find the files}}' }, { count: t.lost.length || Infinity }),
+        run: a.findFiles,
+      })
+    }
   }
   if (!hasNoHandle(t) && t.saveTo !== 'source' && context.current !== 'folder' && (leavesFilesOut(t) || isIncomplete(t))) {
     actions.push({
@@ -458,7 +469,7 @@ export const buildTorrentOptions = (
           kind: 'action',
           id: 'pick-folder',
           label: intl.formatMessage({ id: 'Choose another folder...', defaultMessage: 'Choose another folder...' }),
-          // Ripple holds ONE granted directory, so this changes it for everything rather than for
+          // Ripple saves to ONE granted directory, so this changes it for everything rather than for
           // this torrent alone, which a per-torrent menu would otherwise imply
           hint: intl.formatMessage({ id: 'Applies to every torrent', defaultMessage: 'Applies to every torrent' }),
           run: a.pickFolder,

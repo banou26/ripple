@@ -179,6 +179,11 @@ export type Torrent = {
   downloadLimit?: number
   uploadLimit?: number
   files?: TorrentFile[]
+  /**
+   * The chosen files of a torrent the engine does not run, where they were in a folder of the person's, on this device
+   * or another, so they may point at them. Empty where this device has no list of them, and absent for any other torrent.
+   */
+  lost?: TorrentFile[]
   /** True once a download has gone long enough with nobody connected for its row to say so. See `no-peers.ts`. */
   noPeers?: boolean
   /** True once connected peers have gone long enough without holding every needed piece. See `unavailable.ts`. */

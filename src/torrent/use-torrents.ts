@@ -10,6 +10,7 @@ import { useIntl } from 'react-intl'
 import { intl } from '../i18n'
 import { getTorrentClient } from './client'
 import { DEMO_MAGNET, DEMO_SAVE_PATH, DEMO_SEEDED_KEY } from './constants'
+import { isNativeSavePath } from './hybrid-storage'
 import { NO_INBOUND } from './inbound'
 import { magnetInfoHash, magnetName } from './magnet'
 import { noPeersFound } from './no-peers'
@@ -18,6 +19,7 @@ import { CHECKING_STATES, pauseLanded } from './recovery'
 import { heldBytes } from './downloaded-ranges'
 import { cloudRestoreSettled } from './use-cloud-backup'
 import { keepSyncedTorrentFile } from './torrent-file-sync'
+import { chosenFiles } from './types'
 import { holdWhileStored } from '../utils/page-work'
 import { writeDuration } from './uptime'
 
@@ -282,6 +284,9 @@ export const rowsForEntriesNotInTheEngine = (
   ]
 }
 
+// the writer of `Persisted` already stripped the list of pads, so every entry is content, and one after a pad carries its index
+const listedFiles = (e: Persisted) => e.files?.map((f, place) => ({ name: f.name, size: f.size, index: f.index ?? place }))
+
 export const ghostToTorrent = (e: Persisted): Torrent => ({
   id: 'missing:' + e.infoHash,
   magnet: e.magnet,
@@ -313,9 +318,8 @@ export const ghostToTorrent = (e: Persisted): Torrent => ({
   saveTo: e.saveTo,
   created: e.created === true,
   ...(e.private === true ? { private: true } : {}),
-  // a ghost's list came from `Persisted`, which the writer already stripped of pads, so every entry
-  // here is content, and one after a pad carries its index
-  files: e.files?.map((f, place) => ({ name: f.name, size: f.size, index: f.index ?? place })),
+  files: listedFiles(e),
+  ...(isNativeSavePath(e.savePath) ? { lost: chosenFiles({ files: listedFiles(e), wantedFiles: e.wantedFiles }) } : {}),
 })
 
 /**

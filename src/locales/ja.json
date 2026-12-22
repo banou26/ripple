@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, other {作成した Torrent {count}件に、もう一度ファイルへのアクセスが必要です}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, other {{count}個のファイルすべて}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, other {{count}個のファイルを .zip でダウンロード}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, other {ファイルを探す}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, other {リンクをコピー、プライベート Torrent {count}件を除外しました}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, other {フォルダを読み込んでいます（これまでに{count}個のファイル）…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, other {Torrent {count}件を削除しますか？}}",

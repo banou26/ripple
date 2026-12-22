@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, other {내가 만든 토렌트 {count}개에 파일 접근 권한이 다시 필요해요}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, other {파일 {count}개 모두}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, other {파일 {count}개를 .zip으로 다운로드}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, other {파일 찾기}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, other {링크를 복사하고 비공개 토렌트 {count}개는 제외했어요}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, other {폴더를 읽는 중, 지금까지 파일 {count}개…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, other {토렌트 {count}개를 제거할까요?}}",

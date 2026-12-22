@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, one {Un torrent que vous avez créé a de nouveau besoin d’accéder à ses fichiers} other {{count} torrents que vous avez créés ont de nouveau besoin d’accéder à leurs fichiers}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, one {{count} fichier} other {Les {count} fichiers}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, one {Télécharger {count} fichier en .zip} other {Télécharger {count} fichiers en .zip}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, one {Rechercher le fichier} other {Rechercher les fichiers}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, one {Lien copié, {count} torrent privé exclu} other {Lien copié, {count} torrents privés exclus}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, one {Lecture du dossier, {count} fichier pour l’instant…} other {Lecture du dossier, {count} fichiers pour l’instant…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, one {Retirer {count} torrent ?} other {Retirer {count} torrents ?}}",

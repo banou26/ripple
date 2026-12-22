@@ -1,14 +1,17 @@
+import type { TorrentClient } from './client'
 import type { Persisted } from './library'
 import type { Places } from './moved-files'
+import type { TorrentFile } from './types'
 
 import { useEffect, useState } from 'react'
-import { showDirectoryPicker } from '@banou/ponyfill'
+import { showDirectoryPicker, showOpenFilePicker } from '@banou/ponyfill'
 import { del, get, set } from 'idb-keyval'
 
 import { isFramed } from '../utils/framed'
-import { pageWorkRunning } from '../utils/page-work'
+import { pageWork, pageWorkRunning } from '../utils/page-work'
 import { isNativeSavePath } from './hybrid-storage'
 import { LIST_KEY, placesKey } from './library'
+import { keepSyncedTorrentFile } from './torrent-file-sync'
 
 const KEY = 'ripple:folder'
 /** The other folders films may be in, each once: {@link keepFolders}. */
@@ -46,12 +49,14 @@ type PermissionCapableHandle = (FileSystemDirectoryHandle | FileSystemFileHandle
 export const folderPickerSupported = (): boolean =>
   typeof window !== 'undefined' && 'showDirectoryPicker' in window && !isFramed()
 
+/** Undefined for a picker the person closed. */
+const closed = (error: unknown): undefined => {
+  if ((error as Error)?.name !== 'AbortError') throw error
+}
+
 const pickDirectory = async (): Promise<FileSystemDirectoryHandle | undefined> => {
   if (!folderPickerSupported()) return undefined
-  return showDirectoryPicker({ id: 'ripple-downloads', mode: 'readwrite' }).catch((error: unknown) => {
-    if ((error as Error)?.name === 'AbortError') return undefined
-    throw error
-  })
+  return showDirectoryPicker({ id: 'ripple-downloads', mode: 'readwrite' }).catch(closed)
 }
 
 /** Whether the browser lets this page do so right now, asked without a prompt. */
@@ -70,10 +75,12 @@ const isAmong = async (folder: FileSystemDirectoryHandle, folders: (FileSystemDi
 }
 
 /**
- * Keeps the folders films are in besides the one new films go to, with `add`, and none once the library has no film in
- * a folder. Every tab then reads again what it may do.
+ * Keeps the folders films are in besides the one new films go to, with `add` and without `drop`, and none once the
+ * library has no film in a folder. Every tab then reads again what it may do. Says whether `add` is new among them.
  */
-export const keepFolders = async (add?: FileSystemDirectoryHandle): Promise<void> => {
+export const keepFolders = async (
+  { add, drop }: { add?: FileSystemDirectoryHandle, drop?: FileSystemDirectoryHandle } = {},
+): Promise<boolean> => {
   const [current, kept = [], list = []] = await Promise.all([
     get<FileSystemDirectoryHandle>(KEY), get<FileSystemDirectoryHandle[]>(FOLDERS), get<Persisted[]>(LIST_KEY),
   ])
@@ -81,12 +88,13 @@ export const keepFolders = async (add?: FileSystemDirectoryHandle): Promise<void
   // the library says a film is in a folder only once its move there is over
   if (list.some((e) => isNativeSavePath(e.savePath)) || await pageWorkRunning()) {
     for (const folder of [...kept, add]) {
-      if (folder && !(await isAmong(folder, [current, ...next]))) next.push(folder)
+      if (folder && !(await isAmong(folder, [current, drop, ...next]))) next.push(folder)
     }
   }
   // nothing to change is nothing written, as another tab may be adding one
   if (add || next.length !== kept.length) await (next.length ? set(FOLDERS, next) : del(FOLDERS))
   announce()
+  return !!add && next.includes(add)
 }
 
 type Access = {
@@ -130,11 +138,44 @@ const readAccess = async (before?: Access) => {
   }
 }
 
+/**
+ * Has the person point at the files of a torrent that was in a folder, the one file or a folder they are all in, and the
+ * engine share it from there. False when they do not fit, and then nothing of the pick is kept. Undefined when the
+ * person closed the picker, which opens before the first await and so keeps the click's activation.
+ */
+export const findFiles = (
+  { client, infoHash, files, startIn }: { client: TorrentClient, infoHash: string, files: TorrentFile[], startIn: FileSystemDirectoryHandle | null },
+): Promise<boolean | undefined> => pageWork(async () => {
+  const engineFinds = async () => {
+    // the engine reads which files to look for in the .torrent
+    await keepSyncedTorrentFile(infoHash)
+    const { folders, waiting } = await readAccess()
+    client.setFolders(folders, waiting)
+    return client.findFiles(infoHash).catch(() => false)
+  }
+  const [file] = files
+  if (file && files.length === 1) {
+    const [picked] = await showOpenFilePicker({ startIn: startIn ?? undefined }).catch(closed) ?? []
+    if (!picked) return undefined
+    if ((await picked.getFile()).size !== file.size) return false
+    await set(placesKey(infoHash), { [file.index]: picked } satisfies Places)
+    if (await engineFinds()) return true
+    await del(placesKey(infoHash))
+  } else {
+    const picked = await showDirectoryPicker({ mode: 'read', startIn: startIn ?? undefined }).catch(closed)
+    if (!picked) return undefined
+    const added = await keepFolders({ add: picked })
+    if (await engineFinds()) return true
+    if (added) await keepFolders({ drop: picked })
+  }
+  return false
+})
+
 /** Has films saved to this folder from now on, or with none ends it. Those in the folder before stay there. */
 const choose = async (folder?: FileSystemDirectoryHandle) => {
   const before = await get<FileSystemDirectoryHandle>(KEY)
   await (folder ? set(KEY, folder) : del(KEY))
-  await keepFolders(before)
+  await keepFolders({ add: before })
 }
 
 export type UseFolder = Access & {

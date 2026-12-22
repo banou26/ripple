@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, other {你创建的{count}个 torrent 需要重新访问其文件}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, other {全部{count}个文件}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, other {以 .zip 下载{count}个文件}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, other {查找文件}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, other {已复制链接，已排除{count}个私有 torrent}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, other {正在读取文件夹，目前已找到{count}个文件…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, other {要移除{count}个 torrent 吗？}}",

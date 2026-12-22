@@ -566,6 +566,7 @@
   "{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}": "{count, plural, other {{count} torrent yang Anda buat perlu akses ke filenya lagi}}",
   "{count, plural, one {All {count} files} other {All {count} files}}": "{count, plural, other {Semua {count} file}}",
   "{count, plural, one {Download {count} file as .zip} other {Download {count} files as .zip}}": "{count, plural, other {Unduh {count} file sebagai .zip}}",
+  "{count, plural, one {Find the file} other {Find the files}}": "{count, plural, other {Cari file}}",
   "{count, plural, one {Link copied, {count} private torrent left out} other {Link copied, {count} private torrents left out}}": "{count, plural, other {Tautan disalin, {count} torrent pribadi tidak disertakan}}",
   "{count, plural, one {Reading the folder, {count} files so far…} other {Reading the folder, {count} files so far…}}": "{count, plural, other {Membaca folder, sejauh ini {count} file…}}",
   "{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}": "{count, plural, other {Hapus {count} torrent?}}",
