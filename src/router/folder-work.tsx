@@ -177,7 +177,8 @@ const Work = () => {
        * alone stopped being enough the moment that existed, and the cost of missing it is the whole
        * pick written to their disk a third time.
        */
-      if (!mirrorsToFolder(t, currentLocation(t.stats?.savePath))) continue
+      const current = currentLocation(t.stats?.savePath)
+      if (!mirrorsToFolder(t, current)) continue
       // a move copies the files itself, and drops the ones a copy beside it would still be reading, so the copy also
       // waits out a failed move's wait: it would still be writing when the move tries again
       if (t.infoHash && (movingRef.current.has(t.infoHash) || now < (moveAtRef.current.get(t.infoHash) ?? 0))) continue
@@ -187,7 +188,10 @@ const Work = () => {
       if (attempt !== undefined && (attempt === DONE || now < attempt)) continue
       syncingRef.current.add(t.id)
       const generation = folderGenerationRef.current
-      copyUnderLock(t, () => syncTorrentToDirectory(client, t, folder, copies))
+      // files already in the folder are only checked: the engine reports a torrent there whole until it has looked, so a
+      // copy would make an empty file of the old name for one the person renamed or deleted
+      const writes = copies && current !== 'folder'
+      copyUnderLock(t, () => syncTorrentToDirectory(client, t, folder, writes))
         .then((written) => {
           if (generation !== folderGenerationRef.current) return
           if (written === null) return
@@ -200,7 +204,7 @@ const Work = () => {
         .catch(() => {
           if (generation !== folderGenerationRef.current) return
           syncAtRef.current.set(key, Date.now() + (copies ? SYNC_RETRY : CHECK_RETRY))
-          if (copies) tell(intl.formatMessage({ id: 'Saving {name} to {folder} failed, retrying', defaultMessage: 'Saving {name} to {folder} failed, retrying' }, { name: t.name, folder: folder.name }))
+          if (writes) tell(intl.formatMessage({ id: 'Saving {name} to {folder} failed, retrying', defaultMessage: 'Saving {name} to {folder} failed, retrying' }, { name: t.name, folder: folder.name }))
         })
         .finally(() => syncingRef.current.delete(t.id))
     }
