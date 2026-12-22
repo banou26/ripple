@@ -2216,8 +2216,7 @@ const runStorageBudget = async () => {
       owed = await owedByViewers(space, { evictable: candidates, graced })
     }
     // A watched torrent stopped on a refused write restarts into the room now, not at its backoff's
-    // next try: that can be minutes away, past the 108 s a player's first read waits before the
-    // player gives up for good.
+    // next try, which can be minutes away.
     if (gaveUp) for (const h of viewers.keys()) recovery.retry(h, Date.now())
     replanAll()
     // Out of torrents it may give up, but bytes nothing owns are always fair game and are exactly

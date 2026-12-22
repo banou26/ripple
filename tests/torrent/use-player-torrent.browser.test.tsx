@@ -273,6 +273,27 @@ describe('a read across a change of engine', () => {
     await screen.unmount()
   })
 
+  it('goes on waiting for the start of a film that comes slowly, until a seek asks for another part', async () => {
+    // how the engine ends a read whose piece did not come in 18 rounds of 6 s, the torrent still downloading
+    const late = new Error('piece 0 of torrent 7 did not arrive within 6000ms')
+    listeners.read.mockReset()
+    const screen = await render(<Reader />)
+    listed(7)
+    listeners.read.mockRejectedValueOnce(late).mockRejectedValueOnce(late).mockImplementation(answer)
+    expect(new Uint8Array(await reader.read(0, 100))).toEqual(new Uint8Array(100).fill(7))
+    expect(listeners.read).toHaveBeenCalledTimes(3)
+
+    let fail = (_: Error) => {}
+    listeners.read.mockImplementationOnce(() => new Promise<Uint8Array>((_, reject) => { fail = reject }))
+    const left = reader.read(200, 100)
+    await expect.poll(() => listeners.read.mock.calls).toHaveLength(4)
+    await reader.read(500, 100)
+    fail(late)
+    await expect(left, 'asked again for a part nobody waits for').rejects.toThrow('did not arrive')
+    expect(listeners.read).toHaveBeenCalledTimes(5)
+    await screen.unmount()
+  })
+
   it('gives a read up when no engine lists the torrent again', async () => {
     listeners.read.mockReset()
     const screen = await render(<Reader />)

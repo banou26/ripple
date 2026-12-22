@@ -51,6 +51,8 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   const [snapshot, setSnapshot] = useState<TorrentSnapshot | null>(null)
   const [engineError, setEngineError] = useState<string | null>(null)
   const [storageFull, setStorageFull] = useState<StorageFull>(false)
+  // counts the reads playback asked for, so only the last one is asked again
+  const askedRef = useRef(0)
   // playback only; the thumbnailer seeks all over the file and would evict the windows the player needs
   const readWindows = useRef(makeReadWindowStore())
   // Every read of this torrent ends with the player: a read left behind kept its pieces urgent and went on
@@ -149,12 +151,15 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
    * A read outlives a change of engine: one that finds no engine waits for the next to know the torrent's
    * files, and one the engine was replaced under is asked again of the next. A failed read is an error the
    * player shows over the picture and keeps in its list, and a person who switched the VPN did nothing wrong.
+   * One whose pieces only came too slowly is asked again too, unless a seek has asked for others since: the
+   * player asks for the start of a film once, and stays black when that fails.
    */
   const readAt = async (offset: number, size: number, prioritize: boolean): Promise<ArrayBuffer> => {
     // clamp to the file boundary or a read near EOF awaits pieces that never land
     const fileSize = currentSnapshot?.files?.files[fileIndex]?.size
     const clamped = fileSize != null ? Math.max(0, Math.min(size, fileSize - offset)) : size
     if (clamped === 0) return new ArrayBuffer(0)
+    const asked = prioritize ? ++askedRef.current : 0
     for (;;) {
       const handle = await held()
       const engine = engineRef.current
@@ -165,7 +170,8 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
           : u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)
         return buf as ArrayBuffer
       } catch (error) {
-        if (engine === engineRef.current) throw error
+        const late = asked === askedRef.current && /did not arrive/.test(String(error))
+        if (engine === engineRef.current && !late) throw error
       }
     }
   }
