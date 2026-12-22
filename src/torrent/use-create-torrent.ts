@@ -156,6 +156,16 @@ const canBeReopened = (root: FileSystemDirectoryHandle | FileSystemFileHandle): 
 const changedWhileRead = (path: string) =>
   intl.formatMessage({ id: '{path} changed while it was being read. Try again.', defaultMessage: '{path} changed while it was being read. Try again.' }, { path })
 
+/** `say`, ten times a second at most: each report has the library page drawn, which takes longer than what it reports. */
+const tenTimesASecond = <T,>(say: (value: T) => void) => {
+  let saidAt = 0
+  return (value: T) => {
+    if (performance.now() - saidAt < 100) return
+    saidAt = performance.now()
+    say(value)
+  }
+}
+
 /** Reads a pick into the list of files a torrent would be built from. */
 const readPick = async (
   root: FileSystemDirectoryHandle | FileSystemFileHandle,
@@ -286,7 +296,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
     try {
       const read = await readPick(root, {
         signal: controller.signal,
-        onFound: (filesFound) => setState((prev) => (prev.stage === 'reading' ? { ...prev, filesFound } : prev)),
+        onFound: tenTimesASecond((filesFound) => setState((prev) => (prev.stage === 'reading' ? { ...prev, filesFound } : prev))),
       })
       accept(read, root.name, root)
     } catch (error) { fail(error) }
@@ -344,7 +354,6 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
         pieceLength: options.pieceLength,
         format: options.format,
       })
-      let saidAt = 0
       const hashed = await hashPieces(built, async (file, offset, length) => {
         const path = file.path.join('/')
         const match = pick.files.find((candidate) => candidate.path.join('/') === path)
@@ -358,12 +367,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
         return bytes
       }, {
         signal: controller.signal,
-        // ten times a second, not once a piece: each has the library page drawn, which takes longer than a small piece does to hash
-        onProgress: (progress) => {
-          if (performance.now() - saidAt < 100) return
-          saidAt = performance.now()
-          setState((prev) => ({ ...prev, progress }))
-        },
+        onProgress: tenTimesASecond((progress) => setState((prev) => ({ ...prev, progress }))),
       })
 
       setState((prev) => ({ ...prev, stage: 'checking' }))

@@ -356,6 +356,22 @@ it('draws its progress ten times a second at most, however many pieces it hashes
   expect(drawn.size).toBeLessThanOrEqual(2 + (performance.now() - from) / 100)
 })
 
+it('draws the count of a picked folder ten times a second at most, however many files it finds', async () => {
+  const drawn = new Set<number>()
+  const api = await mount(fakeClient().client, ({ state }) => { if (state.stage === 'reading') drawn.add(state.filesFound) })
+  // a real folder answers for each file in a task of its own, which lets a draw in between
+  class SlowDirectory extends NativeLikeDirectory {
+    async * entries () { for await (const entry of super.entries()) { await new Promise((resolve) => setTimeout(resolve)); yield entry } }
+  }
+  const files = Array.from({ length: 200 }, (_, i) => pick(`${i}.txt`, new Uint8Array(1)))
+  ;(window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker = async () => new SlowDirectory('Many Files', files)
+  const from = performance.now()
+  await api().pickFolder()
+  await expect.poll(() => api().state.stage).toBe('ready')
+  expect(api().state.filesFound).toBe(200)
+  expect(drawn.size).toBeLessThanOrEqual(3 + (performance.now() - from) / 100)
+})
+
 describe('a create holds updates', () => {
   it('while it reads the pick, while it publishes and while the engine stores it, and not in between', async () => {
     const { client } = fakeClient()
