@@ -16,7 +16,7 @@ import { personFolder } from '../utils/person-folder'
 import { installWorkerGlobals } from '../utils/worker-rig'
 
 /**
- * Films in the person's folders that they rename or sort into sub folders, and that another program changes.
+ * Films in the person's folders that they rename, sort into sub folders or look for, and that another program changes.
  *
  * On the real worker and the real engine, with a second engine as the peer that asks for them. The cases run in order on
  * one worker (one import per file, see worker-rig), each from where the last left it.
@@ -24,7 +24,8 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 
 const PIECE = 16_384
 const store = vi.hoisted(() => new Map<string, unknown>())
-const engine = vi.hoisted(() => ({ worker: null as Session | null }))
+/** `busy` holds up every write of the list, and with it the commands after it. */
+const engine = vi.hoisted(() => ({ worker: null as Session | null, busy: Promise.resolve() }))
 // with the VPN off the engine has a host with no network, and its peers are the ones a test hands it
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }), name: 'direct' })
 
@@ -39,7 +40,7 @@ vi.mock('idb-keyval', () => ({
   get: async (key: string) => store.get(key),
   set: async (key: string, value: unknown) => { store.set(key, value) },
   del: async (key: string) => { store.delete(key) },
-  update: async (key: string, fn: (prev: unknown) => unknown) => { store.set(key, fn(store.get(key))) },
+  update: async (key: string, fn: (prev: unknown) => unknown) => { await engine.busy; store.set(key, fn(store.get(key))) },
 }))
 // the engine prints each read a folder has no file for
 vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -82,6 +83,7 @@ const older = await film('Ran.mkv', { 'Ran.mkv': 70_000 }, { saveTo: 'browser' }
 const lookalike = await film('Gone.mkv', { 'Gone.mkv': 80_000 })
 // whole pieces, as a piece shared with a file that is gone cannot pass
 const partly = await film('Season', { 'e1.mkv': 4 * PIECE, 'e2.mkv': 3 * PIECE }, { wantedFiles: [0] })
+const listed = await film('Stalker.mkv', { 'Stalker.mkv': 95_000 }, { started: false })
 const native = [playing, swapped, known, altered, renamed, sorted, twin, older, lookalike, partly]
 
 const movies = personFolder({
@@ -97,7 +99,7 @@ const movies = personFolder({
   'Season/e1.mkv': partly.files[0]!,
 })
 const before = personFolder({ 'Ran.mkv': older.files[0]! })
-const desktop = personFolder({ 'mirror (1975).mkv': known.files[0]! })
+const desktop = personFolder({ 'mirror (1975).mkv': known.files[0]!, 'stalker.mkv': listed.files[0]! })
 store.set(placesKey(known.infoHash), { 0: await desktop.handle.getFileHandle('mirror (1975).mkv') })
 
 const row = ({ infoHash }: Film) =>
@@ -125,6 +127,11 @@ const read = async (of: Film, fileIndex = 0) => {
     return said!
   })
   return answer.data ?? 'refused'
+}
+const findFiles = async ({ infoHash }: Film) => {
+  const id = ++asked
+  rig.send({ type: 'find-files', id, infoHash })
+  return (await until(() => { const answer = rig.of('answer').find((each) => each.id === id); expect(answer).toBeDefined(); return answer! })).value
 }
 const pumps = (n: number) => new Promise((resolve) => setTimeout(resolve, n * 500 + 100))
 /** A peer that wants a film: what it got, how much of that is the film's, and a way to meet the engine. */
@@ -269,9 +276,50 @@ it('leaves a film as it is while a folder cannot be read, and goes through the o
   await filesMissing(sorted)
 }, 30_000)
 
-it('forgets where a film was found once it is removed or moved into the browser', async () => {
+it('shares a film the person points at, in their folders or outside them, and says when it is in neither', async () => {
+  store.set(placesKey(listed.infoHash), { 0: await desktop.handle.getFileHandle('mirror (1975).mkv') })
+  expect(await findFiles(listed)).toBe(false)
+  expect([row(listed), placesOf(listed)]).toEqual([undefined, undefined])
+
+  // a file of its own, and a folder offered just before, whatever else the engine is at
+  store.set(placesKey(listed.infoHash), { 0: await desktop.handle.getFileHandle('stalker.mkv') })
+  rig.send({ type: 'set-folders', folders: [before.handle], waiting: false })
+  let done = () => {}
+  engine.busy = new Promise((resolve) => { done = resolve })
+  rig.send({ type: 'set-location', infoHash: elsewhere.infoHash, to: 'folder' })
+  rig.send({ type: 'set-folders', folders: [movies.handle, before.handle], waiting: false })
+  const found = Promise.all([findFiles(listed), findFiles(elsewhere)])
+  await pumps(1)
+  done()
+  expect(await found).toEqual([true, true])
+  await Promise.all([shared(listed), shared(elsewhere)])
+  expect(await read(listed)).toEqual(listed.files[0]!.slice(0, 32))
+  expect(placesOf(elsewhere)).toEqual({ 0: 'A/Alien.mkv' })
+  for (const each of [listed, elsewhere]) {
+    expect(entryOf(each)).toMatchObject({ started: true, savePath: nativeSavePathFor(each.infoHash), saveTo: 'folder' })
+    expect(row(each)!.status!.flags & TORRENT_FLAG.uploadMode).not.toBe(0)
+  }
+}, 30_000)
+
+it('says Files missing again when what the person pointed at is another film', async () => {
+  expect(await findFiles(lookalike)).toBe(true)
+  await filesMissing(lookalike)
+}, 30_000)
+
+it('forgets where a film was found once it is removed, moved into the browser or downloaded again', async () => {
   rig.send({ type: 'remove', handle: row(renamed)!.handle, deleteFiles: true })
   rig.send({ type: 'relocate', infoHash: twin.infoHash, to: 'browser' })
   await until(() => expect([placesOf(renamed), placesOf(twin)]).toEqual([undefined, undefined]))
   expect(movies.files.get('Dune (2021).mkv')).toEqual(renamed.files[0])
+
+  for (const [each, download] of [
+    [altered, { type: 'start', infoHash: altered.infoHash }],
+    [lookalike, { type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${lookalike.infoHash}` }],
+    [swapped, { type: 'add-torrent-file', bytes: swapped.torrent, savePath: '/dl/' + swapped.infoHash }],
+  ] as const) {
+    store.set(placesKey(each.infoHash), {})
+    rig.send(download)
+    await until(() => expect(entryOf(each)).toMatchObject({ started: true, savePath: '/dl/' + each.infoHash }))
+    expect(placesOf(each), download.type).toBeUndefined()
+  }
 }, 30_000)

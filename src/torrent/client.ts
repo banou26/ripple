@@ -48,6 +48,8 @@ export type TorrentSnapshot = WorkerTorrentSnapshot & { displayDownloadRate: num
 const READ_TIMEOUT = 240_000
 // how long any other question to the engine waits for its answer
 const ASK_TIMEOUT = 120_000
+// and find-files, which may go through every file of the person's folders first
+const FIND_FILES_TIMEOUT = 600_000
 // how long the engine gets to write its resume data before a change of the VPN replaces it
 const FLUSH_TIMEOUT = 2_000
 // how long an engine worker gets to close what it holds at the relay before it is ended, its own limit being 1 s
@@ -381,6 +383,12 @@ export type TorrentClient = {
    */
   setFolders: (folders: FileSystemDirectoryHandle[], waiting: boolean) => void
   /**
+   * Share a listed torrent that does not run here from the person's own files: those in its `placesKey`, at its paths in
+   * the folders offered, or found there by size. False when a file it needs is in none of them. Whether they are the right
+   * ones is seen in the check that follows, which ends in Files missing when they are not.
+   */
+  findFiles: (infoHash: string) => Promise<boolean>
+  /**
    * Hand a cache torrent to Ripple's own tab: its resume blob and the chunk files holding bytes, or
    * null when there is none to hand over. From here until `exportEnd` its window drops no chunk.
    */
@@ -653,7 +661,7 @@ export const createTorrentClient = (): EngineClient => {
     gate.wait(attempt)
   }
 
-  const ask = (msg: { type: string, [key: string]: unknown }, ms = ASK_TIMEOUT) => new Promise<unknown>((resolve, reject) => {
+  const ask = (msg: { type: string, [key: string]: unknown }, ms = msg.type === 'find-files' ? FIND_FILES_TIMEOUT : ASK_TIMEOUT) => new Promise<unknown>((resolve, reject) => {
     if (fatal) { reject(fatal); return }
     const id = ++readId
     const timer = window.setTimeout(() => settleRead(id)?.reject(new Error(`${msg.type} timed out after ${ms}ms`)), ms)
@@ -899,6 +907,7 @@ export const createTorrentClient = (): EngineClient => {
       offeredFolders = offers
       send({ type: 'set-folders', folders, waiting })
     },
+    findFiles: (infoHash) => ask({ type: 'find-files', infoHash }) as Promise<boolean>,
     exportStart: (infoHash) => ask({ type: 'export-start', infoHash }) as Promise<Offer | null>,
     exportChunk: (infoHash, { fileIndex, chunk }) => ask({ type: 'export-chunk', infoHash, fileIndex, chunk }) as Promise<Uint8Array>,
     exportEnd: (infoHash) => send({ type: 'export-end', infoHash }),

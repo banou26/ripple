@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 
 import clientSource from '../../src/torrent/client.ts?raw'
+import { ASKS } from '../../src/torrent/engine-protocol'
 import protocolSource from '../../src/torrent/engine-protocol.ts?raw'
 import workerSource from '../../src/torrent/worker.ts?raw'
 
@@ -65,6 +66,13 @@ describe('the follower broadcast allowlist', () => {
   it('found the list, so a rename cannot make this vacuous', () => {
     expect(broadcast().length).toBeGreaterThan(5)
     expect(clientHandles().length).toBeGreaterThan(5)
+  })
+
+  it('gives a borrowing tab the answer to every question the client asks', () => {
+    const asked = [...clientSource.matchAll(/\bask\(\{ type: '([^']+)'/g)].map((m) => m[1]!)
+    expect(asked.length).toBeGreaterThan(5)
+    // asked only by the tab that runs the engine, as it is about to replace it
+    expect(asked.filter((type) => !ASKS.has(type) && type !== 'flush-resume')).toEqual([])
   })
 })
 

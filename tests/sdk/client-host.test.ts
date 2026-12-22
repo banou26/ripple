@@ -250,6 +250,7 @@ const createMockTorrentClient = (options?: { storageUnavailable?: boolean }) => 
     deleteFile: () => {},
     deleteLocalFiles: () => {},
     setFolders: () => {},
+    findFiles: async () => false,
     exportStart: async () => null,
     exportChunk: async () => new Uint8Array(0),
     exportEnd: () => {},

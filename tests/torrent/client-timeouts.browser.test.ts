@@ -1,6 +1,6 @@
 // How long the client waits on the engine: a read outlasts the worker's longest one, a wait through a
-// relay outage included, and any other question still gives up after 2 minutes. A browser test because
-// the client registers window listeners as it is built.
+// relay outage included, a search of the person's folders gets 10 minutes, and any other question still
+// gives up after 2. A browser test because the client registers window listeners as it is built.
 
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -52,6 +52,18 @@ it('a read the worker answers at the end of its longest wait still resolves', as
   say({ type: 'read-result', id: posted.at(-1)!.id, data: new Uint8Array(16) })
   await vi.advanceTimersByTimeAsync(0)
   expect(read()).toBe('resolved')
+})
+
+it('a search of large folders is still waited for after 5 minutes, and says what it found', async () => {
+  vi.useFakeTimers()
+  const { client, say, posted } = running()
+  const found = client.findFiles('a'.repeat(40))
+  const asked = watch(found)
+  await vi.advanceTimersByTimeAsync(300_000)
+  expect(asked()).toBe('waiting')
+  expect(posted.at(-1)).toEqual({ type: 'find-files', id: posted.at(-1)!.id, infoHash: 'a'.repeat(40) })
+  say({ type: 'answer', id: posted.at(-1)!.id, value: true })
+  expect(await found).toBe(true)
 })
 
 it('any other question to the engine still gives up after 2 minutes', async () => {

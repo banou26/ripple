@@ -58,7 +58,7 @@ import { FKN_SERVERS, relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'close-sockets'])
 
 export type TorrentSnapshot = {
   handle: number
@@ -2988,8 +2988,10 @@ const keptSaveTo = (e: Persisted, ephemeral = false) =>
 /**
  * Download on rows this device is not running, in the order asked: one read of the list, one state and one write of it
  * for any number of rows, so Download all of a large group has each tab draw the list once rather than once per torrent.
+ *
+ * With `places`, from the files the person has in a folder instead, some of them found elsewhere than at their path there.
  */
-const startEntries = async (session: Session, infoHashes: unknown[]) => {
+const startEntries = async (session: Session, infoHashes: unknown[], places?: Places) => {
   const byHash = new Map((await loadList()).map((e) => [e.infoHash, e]))
   const patches = new Map<string, Partial<Persisted>>()
   for (const infoHash of infoHashes) {
@@ -3013,12 +3015,14 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
       post({ type: 'add-failed', message: forPage.formatMessage({ id: 'Nothing to download this from. Create it again from the same files.', defaultMessage: 'Nothing to download this from. Create it again from the same files.' }) })
       continue
     }
-    const savePath = fetchesToBrowser(e) ? savePathFor(e.infoHash) : e.savePath || SHARED_ROOT
+    const savePath = places ? nativeSavePathFor(e.infoHash) : fetchesToBrowser(e) ? savePathFor(e.infoHash) : e.savePath || SHARED_ROOT
     const bytes = (await get(torrentKey(e.infoHash)))
     if (e.private === true && !bytes?.byteLength) {
       post({ type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
       continue
     }
+    if (places) await keepPlaces(e.infoHash, places)
+    else if (fetchesToBrowser(e)) await forgetPlaces(e.infoHash)
     dropReader(session, e.infoHash)
     const h = bytes && bytes.byteLength
       ? session.addTorrentFile(bytes, savePath)
@@ -3032,6 +3036,7 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
     const wantedFiles = keptChoice(e, false)
     applyEntry(h, { ...e, wantedFiles })
     needsPriorityReset.add(h)
+    if (places) session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
     recovery.hold(h, Date.now())
     patches.set(e.infoHash, {
       savePath, saveTo: keptSaveTo(e), wantedFiles,
@@ -3043,6 +3048,26 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
   postState()
   // a patch, as an upsert keeps the save path the entry had
   await patchEntries(patches)
+}
+
+/**
+ * Adds a listed torrent that does not run here from the files the person pointed at, when each one it needs is found by
+ * its place, its path or a search, and says whether it runs. The check that follows decides whether they are the right ones.
+ */
+const startFromFolders = async (live: Session, ih: string): Promise<boolean> => {
+  const entry = (await loadList()).find((e) => e.infoHash === ih)
+  const bytes = await get<Uint8Array>(torrentKey(ih))
+  const listed = (bytes && (await readTorrentFile(bytes))?.files) || []
+  const files = needed(listed.map(({ name, size, index }) => ({ path: name, size, index })), entry?.wantedFiles)
+  const places = await get<Places>(placesKey(ih))
+  const [found] = files.length ? await findFilms(folders, [{ files, places }]) : []
+  await inLane(async () => {
+    if (handleOf(ih) !== undefined) return
+    if (typeof found === 'object') await startEntries(live, [ih], { ...places, ...found })
+    // or a page would go on asking for access to a file that is not the torrent's
+    else await forgetPlaces(ih)
+  })
+  return handleOf(ih) !== undefined
 }
 
 // an add a plugin made carries an id, and its answer names it, so the tab that asked can settle it and no tab shows it;
@@ -3150,6 +3175,7 @@ const handleMessage = async (session: Session, m: any) => {
           }
         }
         recovery.hold(h, Date.now())
+        if (elsewhere) await forgetPlaces(known.infoHash)
         const at = Date.now()
         // started/paused written explicitly: this add is what clears an eviction's tombstone
         if (ih) await upsertList({ infoHash: ih, magnet, savePath, addedAt: at, lastUsedAt: at, ephemeral, started: true, paused: false }, elsewhere ? { savePath, saveTo: keptSaveTo(known, ephemeral) } : undefined)
@@ -3402,6 +3428,7 @@ const handleMessage = async (session: Session, m: any) => {
       if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
       if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)
       await set(torrentKey(ih), bytes)
+      if (known && fetchesToBrowser(known)) await forgetPlaces(ih)
       const addedAt = Date.now()
       // the session's pause, not the add's: a Pause sent during the poll above had no entry to write itself into
       await upsertList(
@@ -3620,6 +3647,8 @@ const handleMessage = async (session: Session, m: any) => {
       nextLook.clear()
       // what stopped for want of a folder goes on at once
       if (folders.length) recovery.retryNow(Date.now())
+    } else if (m.type === 'find-files') {
+      post({ type: 'answer', id: m.id, value: await startFromFolders(session, m.infoHash) })
     } else if (m.type === 'set-temporary') {
       /**
        * The one place a PERSON changes this, and the only writer that has to move both halves.
@@ -4017,8 +4046,9 @@ const handleMessage = async (session: Session, m: any) => {
 // command handlers read, modify and write one shared IndexedDB list across awaits, so two of them interleaving can drop an entry or post a stale list
 // add-torrent-file is unqueued because its infohash poll can hold the lane for ten seconds; it guards itself instead, with the handle re-check after the poll
 // read, export-chunk and torrent-detail are unqueued because reads are pure, and playback must never wait behind a list mutation
-// read-magnet too, which waits minutes for a magnet nobody shares
-const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet'])
+// read-magnet too, which waits minutes for a magnet nobody shares, and find-files, whose walk may take as long
+// set-folders, so that a find-files sent after it looks in the folders it names
+const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder'])
 let commands: Promise<void> = Promise.resolve()
 /** A step of the engine's own in the commands' lane. */
 const inLane = (step: () => Promise<void>) =>
