@@ -331,8 +331,9 @@ const sessionUptimeOf = (h: number) => {
 const loadList = async (): Promise<Persisted[]> => (await get(LIST_KEY)) ?? []
 
 /*
- * Chrome keeps a value over 64 KB, which the list of a few dozen torrents is, in a file of its own, and can lose that
- * file in a power cut. Every read of it then fails for good, and an `update` of it never ends. So the list has a copy.
+ * Chrome keeps a value over 64 KB, which the list is from about 150 torrents on, in a file of its own, and can lose that
+ * file in a power cut. Every read of it then fails for good, and an `update` of it never ends, but it can be written anew
+ * (Chromium 149). So the list has a copy.
  */
 const LIST_COPY_KEY = `${LIST_KEY}:copy`
 const LIST_COPY_MS = 10 * 60_000
