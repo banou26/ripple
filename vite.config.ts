@@ -5,7 +5,7 @@ import { playwright } from 'vite-plus/test/browser-playwright'
 import { execFileSync, execSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
-import polyfills from './vite-plugin-node-stdlib-browser.mjs'
+import { fileURLToPath } from 'node:url'
 import jassubOwnAssets from './vite-plugin-jassub-own-assets.mjs'
 import { MESSAGE_RULES } from './scripts/i18n-check.mjs'
 
@@ -117,6 +117,25 @@ const serveServiceWorkerInDev = () => ({
         .catch(() => next())
     })
   },
+})
+
+const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+
+/** What `@fkn/lib` imports from Node, as packages a browser can run, and nothing for the `module` libtorrent's glue asks for under Node alone. */
+const nodeShims = () => ({
+  name: 'ripple-node-shims',
+  // not in the unit project, which runs in Node and has the real ones
+  apply: (config: { test?: { name?: string } }) => config.test?.name !== 'unit',
+  config: () => ({
+    resolve: {
+      alias: {
+        buffer: at('./node_modules/buffer'),
+        events: at('./node_modules/events'),
+        stream: at('./node_modules/stream-browserify'),
+        module: at('./scripts/empty.js'),
+      },
+    },
+  }),
 })
 
 // unpkg answers 500 for a 0-byte file (0.0.76's empty chunk, 2026-11-19), and a device verifies every file through it
@@ -352,7 +371,7 @@ export default defineConfig((env) => ({
   worker: {
     format: 'es',
     // No React plugin here: Fast Refresh's import.meta.hot injection into the worker's @fkn/lib graph corrupts the osra relay
-    plugins: () => [polyfills(), noEmptyChunks()],
+    plugins: () => [nodeShims(), noEmptyChunks()],
   },
   define: {
     'process.env.NODE_ENV': JSON.stringify(env.mode),
@@ -363,8 +382,7 @@ export default defineConfig((env) => ({
     react({
       jsxImportSource: '@emotion/react',
     }),
-    // Not in the unit project: its aliases turn node:fs and node:child_process into empty objects there
-    { ...polyfills(), apply: (config: { test?: { name?: string } }) => config.test?.name !== 'unit' },
+    nodeShims(),
     jassubOwnAssets(),
     noEmptyChunks(),
     serveServiceWorkerInDev(),
