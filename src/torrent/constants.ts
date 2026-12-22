@@ -4,6 +4,8 @@ import { magnetInfoHash } from './magnet'
 export const DEMO_SEEDED_KEY = 'ripple:demo-seeded'
 /** localStorage: the name of the account this browser's list and groups belong to, set once its backup was read. */
 export const SYNC_ACCOUNT_KEY = 'ripple:sync-account'
+/** localStorage: FKN's ID for that account, once FKN gave one. Unlike the name it never changes, and no two accounts share it. */
+export const SYNC_ACCOUNT_ID_KEY = 'ripple:sync-account-id'
 /** The volume and mute last set on the player's video element. */
 export const PLAYER_VOLUME_KEY = 'ripple:player-volume'
 

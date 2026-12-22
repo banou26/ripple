@@ -190,7 +190,7 @@ const makePartition = ({
   writeGate,
 }: {
   cloud: { payload: Record<string, SyncedEntry> | null, state?: 'ok' | 'locked' | 'error' }
-  account: { name: string | null, available: boolean | null }
+  account: { name: string | null, id?: string | null, available: boolean | null }
   clock: () => number
   readGate?: () => Promise<void>
   writeGate?: () => Promise<void>
@@ -208,7 +208,7 @@ const makePartition = ({
       local = { ...local, ...patch }
       appliedPatches.push(patch)
     },
-    accountInfo: async () => account.name,
+    accountInfo: async () => (account.name === null ? null : { id: account.id ?? null, name: account.name }),
     fsAvailable: async () => account.available,
     readCloud: async (): Promise<CloudReadResult> => {
       readCalls += 1
@@ -353,6 +353,49 @@ describe('createSettingsSyncController', () => {
     expect(await part.controller.sync()).toBe('synced')
     expect(part.counts().readCalls - readsBeforeMismatch).toBeLessThanOrEqual(2)
     expect(part.getLocal().listView).toBe('table')
+  })
+
+  it('tells two accounts with the same name apart, and knows a renamed one by its ID', async () => {
+    let tick = 9_000
+    const cloud: { payload: Record<string, SyncedEntry> | null } = { payload: null }
+    const account = { name: 'alice', id: null as string | null, available: true as boolean | null }
+    const part = makePartition({ cloud, account, clock: () => ++tick })
+    await part.setSetting('language', 'fr')
+
+    // chosen while FKN did not answer, before a browser that kept the name alone hears the ID
+    account.available = null
+    await part.setSetting('listView', 'table')
+    Object.assign(account, { available: true, id: 'first' })
+    expect(await part.controller.sync()).toBe('synced')
+    expect(cloud.payload).toMatchObject({ language: { value: 'fr' }, listView: { value: 'table' } })
+
+    account.available = null
+    await part.setSetting('listView', 'cards')
+    Object.assign(account, { available: true, name: 'alice again' })
+    expect(await part.controller.sync()).toBe('synced')
+    expect(part.getLocal(), 'the new name dropped a choice its account never got').toMatchObject({ language: 'fr', listView: 'cards' })
+
+    // an answer without the ID says nothing of another account, and the ID stays known through it
+    account.id = null
+    expect(await part.controller.sync()).toBe('synced')
+    expect(part.getLocal().language).toBe('fr')
+
+    Object.assign(account, { id: 'second' })
+    cloud.payload = null
+    part.controller.noteAccountSwitch()
+    expect(await part.controller.sync()).toBe('synced')
+    expect(cloud.payload, 'the first account\'s settings went into the second one').toBeNull()
+    expect(part.getLocal().language).toBe(baseLocal().language)
+  })
+
+  it('keeps the account\'s ID once FKN gives it, with nothing else to write', async () => {
+    let tick = 9_000
+    const account = { name: 'alice', id: null as string | null, available: true }
+    const part = makePartition({ cloud: { payload: null }, account, clock: () => ++tick })
+    await part.setSetting('language', 'fr')
+    account.id = 'first'
+    expect(await part.controller.sync()).toBe('synced')
+    expect(part.stored()?.id).toBe('first')
   })
 
   it('lets an existing cloud entry overwrite an unrecorded local change', async () => {

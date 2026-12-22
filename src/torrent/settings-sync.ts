@@ -76,6 +76,8 @@ export type SyncedEntries = { [K in SettingKey]?: SyncedEntry<SettingsValues[K]>
 export type PendingVpnOff = { account: string, updatedAt: number }
 export type StoredSettingsSync = {
   account: string | null
+  /** FKN's ID for that account, once FKN gave one. */
+  id?: string
   entries: SyncedEntries
   declinedVpnOffAt?: number
 }
@@ -483,7 +485,7 @@ const cleanEntry = <T>(entry: SyncedEntry<T>): SyncedEntry<T> => ({ value: entry
 
 const sameStored = (a: StoredSettingsSync | undefined, b: StoredSettingsSync | undefined): boolean => {
   if (a === b) return true
-  if (!a || !b || a.account !== b.account) return false
+  if (!a || !b || a.account !== b.account || a.id !== b.id) return false
   if (a.declinedVpnOffAt !== b.declinedVpnOffAt) return false
   return SYNCED_SETTING_KEYS.every((key) => sameEntry(key, a.entries[key], b.entries[key]))
 }
@@ -494,7 +496,8 @@ const sameStored = (a: StoredSettingsSync | undefined, b: StoredSettingsSync | u
  * preserving unrecognized future values in `extra`, and requiring local confirmation for `vpn: false`.
  */
 export const resolveSettingsSync = ({
-  account: accountId,
+  account: accountTag,
+  id,
   local,
   stored,
   remote,
@@ -503,7 +506,10 @@ export const resolveSettingsSync = ({
   preserveLocalKeys,
   now = Date.now(),
 }: {
+  /** The tag of the account's name, which can change and which two accounts can share. */
   account: string
+  /** FKN's ID for the account, which tells for certain. Null when FKN does not say, never that it is another account. */
+  id?: string | null
   local: SettingsValues
   stored: StoredSettingsSync | undefined
   remote: SyncedEntries | null
@@ -517,7 +523,7 @@ export const resolveSettingsSync = ({
   const apply: Partial<SettingsValues> = {}
   let writeCloud = false
   const remoteEntries = remote ?? {}
-  const accountSwitched = !!stored?.account && stored.account !== accountId
+  const accountSwitched = !!stored?.account && (id && stored.id ? stored.id !== id : stored.account !== accountTag)
   const signedOutCarryover = !stored?.account
   let nextDeclinedVpnOffAt: number | undefined = accountSwitched ? undefined : stored?.declinedVpnOffAt
   let pendingVpnOffAt: number | undefined
@@ -657,7 +663,8 @@ export const resolveSettingsSync = ({
   if (cloudVpnOverride) cloudPayload.vpn = cleanEntry(cloudVpnOverride)
 
   const record: StoredSettingsSync = {
-    account: accountId,
+    account: accountTag,
+    id: id ?? (accountSwitched ? undefined : stored?.id),
     entries: nextEntries,
     ...(nextDeclinedVpnOffAt !== undefined ? { declinedVpnOffAt: nextDeclinedVpnOffAt } : {}),
   }
@@ -681,7 +688,7 @@ export type SettingsSyncDeps = {
   vpnOffAvailable: () => boolean
   readLocal: () => Promise<SettingsValues> | SettingsValues
   applyLocal: (patch: Partial<SettingsValues>) => Promise<void> | void
-  accountInfo: () => Promise<string | null>
+  accountInfo: () => Promise<{ id: string | null, name: string } | null>
   fsAvailable: () => Promise<boolean | null>
   readCloud: () => Promise<CloudReadResult>
   writeCloud: (payload: Record<string, SyncedEntry>) => Promise<'ok' | 'locked' | 'error'>
@@ -757,15 +764,15 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
     const switchAtStart = pendingAccountSwitch
     const preservedAtStart = switchAtStart ? new Set(postSwitchKeys) : undefined
 
-    const [available, name] = await Promise.all([deps.fsAvailable(), deps.accountInfo()])
+    const [available, who] = await Promise.all([deps.fsAvailable(), deps.accountInfo()])
     if (gen !== accountGen) return 'stale'
     if (available !== true) {
-      if (name === null) setPendingVpnOff(null)
-      return available === null || name !== null ? 'retry' : 'signed-out'
+      if (who === null) setPendingVpnOff(null)
+      return available === null || who !== null ? 'retry' : 'signed-out'
     }
-    if (!name) return 'retry'
+    if (!who) return 'retry'
 
-    const tag = await deps.tagAccount(name)
+    const tag = await deps.tagAccount(who.name)
     if (gen !== accountGen || !tag) return 'stale'
 
     const cloudRead = await deps.readCloud()
@@ -827,6 +834,7 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
 
     const res = resolveSettingsSync({
       account: tag,
+      id: who.id,
       local,
       stored,
       remote,
@@ -898,8 +906,8 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
     if (pendingAccountSwitch) postSwitchKeys.add(key)
     const stamp = Math.max(deps.now(), lastSeenRemoteAt + 1)
     recordQueue = recordQueue.then(async () => {
-      const accountName = await deps.accountInfo().catch(() => null)
-      const activeTag = accountName ? await deps.tagAccount(accountName).catch(() => null) : null
+      const who = await deps.accountInfo().catch(() => null)
+      const activeTag = who ? await deps.tagAccount(who.name).catch(() => null) : null
       await deps.writeStored((prev) => {
         const prevEntries = prev?.entries ?? {}
         const prevMax = maxEntryAt(prevEntries)
@@ -912,6 +920,7 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
         const declinedVpnOffAt = key === 'vpn' ? undefined : prev?.declinedVpnOffAt
         return {
           account: prev?.account ?? activeTag ?? null,
+          id: prev?.id,
           entries: nextEntries,
           ...(declinedVpnOffAt !== undefined ? { declinedVpnOffAt } : {}),
         }
@@ -939,6 +948,7 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
         }
         return {
           account: current.account,
+          id: prev?.id,
           entries: nextEntries,
         }
       }).catch(() => {})
@@ -955,6 +965,7 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
         if (prev?.account && prev.account !== current.account) return prev
         return {
           account: current.account,
+          id: prev?.id,
           entries: prev?.entries ?? {},
           declinedVpnOffAt: current.updatedAt,
         }
@@ -1051,7 +1062,7 @@ const defaultController = createSettingsSyncController({
   vpnOffAvailable,
   readLocal: readLocalSettings,
   applyLocal: applyLocalSettings,
-  accountInfo: () => bounded(account.info().then((info) => info?.name ?? null), null, ACCOUNT_TIMEOUT).catch(() => null),
+  accountInfo: () => bounded(account.info(), null, ACCOUNT_TIMEOUT).catch(() => null),
   fsAvailable: () => bounded<boolean | null>(cloudFs.available().then(Boolean), null, BROKER_TIMEOUT).catch(() => null),
   readCloud: defaultReadCloud,
   writeCloud: async (payload) => {

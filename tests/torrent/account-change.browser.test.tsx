@@ -5,9 +5,9 @@ import { clear, set } from 'idb-keyval'
 import type { Persisted } from '../../src/torrent/library'
 
 /**
- * An FKN account can be renamed, and its name is all the page is told about it. A new name must not cost this device its
- * downloads, while another account's list must still be cleared before the next one's arrives, however often the page
- * is closed on the way.
+ * An FKN account can be renamed, and two can have the same name. FKN gives each an ID that tells them apart, except to a
+ * browser that still runs an older fkn.app. A new name must not cost this device its downloads, while another account's
+ * list must still be cleared before the next one's arrives, however often the page is closed on the way.
  */
 
 const HASH = 'a'.repeat(40)
@@ -16,6 +16,7 @@ const entry: Persisted = { infoHash: HASH, magnet: 'magnet:?xt=urn:btih:' + HASH
 // the signed-in account's storage: another account is another Map
 let cloud = new Map<string, string | Uint8Array>()
 let accountName = 'someone'
+let accountId: string | null = null
 let keyReadFails = false
 let engineStarts = true
 let cleared = 0
@@ -27,7 +28,7 @@ const notFound = () => Object.assign(new Error('Not found'), { code: 'FKN_STORAG
 
 vi.mock('@fkn/lib', () => ({
   account: {
-    info: async () => ({ name: accountName }),
+    info: async () => ({ id: accountId, name: accountName }),
     onChange: async (cb: () => void) => { accountChanged = cb; return () => {} },
   },
 }))
@@ -61,7 +62,7 @@ vi.mock('../../src/torrent/client', () => ({ getTorrentClient: () => client }))
 
 const { useCloudBackup } = await import('../../src/torrent/use-cloud-backup')
 const { LIST_KEY, torrentKey } = await import('../../src/torrent/library')
-const { SYNC_ACCOUNT_KEY } = await import('../../src/torrent/constants')
+const { SYNC_ACCOUNT_ID_KEY, SYNC_ACCOUNT_KEY } = await import('../../src/torrent/constants')
 
 const Harness = () => { statuses.push(useCloudBackup().status); return null }
 const signedInAs = () => localStorage.getItem(SYNC_ACCOUNT_KEY)
@@ -72,6 +73,7 @@ beforeEach(async () => {
   localStorage.setItem(SYNC_ACCOUNT_KEY, 'someone')
   cloud = new Map([['ripple/torrents.json', '[]']])
   accountName = 'someone'
+  accountId = null
   keyReadFails = false
   engineStarts = true
   cleared = 0
@@ -79,7 +81,7 @@ beforeEach(async () => {
   await set(LIST_KEY, [entry])
   await set(torrentKey(HASH), new Uint8Array([1, 2, 3]))
 })
-afterEach(() => { localStorage.removeItem(SYNC_ACCOUNT_KEY) })
+afterEach(() => { for (const key of [SYNC_ACCOUNT_KEY, SYNC_ACCOUNT_ID_KEY]) localStorage.removeItem(key) })
 
 // one library sync, after which the account holds the list and the torrent's file
 const syncOnce = async () => {
@@ -148,4 +150,56 @@ it('clears the list at the next visit when Ripple was closed before its engine d
   await render(<Harness/>)
   await expect.poll(signedInAs, { timeout: 15_000 }).toBe('someone else')
   expect(cleared).toBe(2)
+}, 60_000)
+
+const signInAs = async (id: string | null, name: string) => {
+  accountId = id
+  accountName = name
+  statuses.length = 0
+  accountChanged!()
+  await expect.poll(() => statuses.at(-1), { timeout: 15_000 }).toBe('synced')
+}
+
+it('tells two accounts with the same name apart', async () => {
+  accountId = 'first'
+  await syncOnce()
+  expect(cleared, 'a browser that kept the name alone was taken for another account\'s').toBe(0)
+
+  const first = cloud
+  cloud = new Map([['ripple/torrents.json', '[]']])
+  await signInAs('second', 'someone')
+  expect(cleared, 'the first account\'s torrents went into the second one\'s list').toBe(1)
+
+  // its connect token was renewed, and an answer without the ID says nothing of another account
+  await signInAs('second', 'someone')
+  await signInAs(null, 'someone')
+  expect(cleared).toBe(1)
+
+  // back to the first, whose storage has a file of a torrent the second one lists too
+  cloud = first
+  await signInAs('first', 'someone')
+  expect(cleared, 'the second account\'s list was taken for the first one\'s').toBe(2)
+}, 60_000)
+
+it('knows a renamed account by its ID, also when no torrent\'s file ever reached it', async () => {
+  accountId = 'first'
+  await set(torrentKey(HASH), undefined)
+  await render(<Harness/>)
+  await expect.poll(() => statuses.at(-1), { timeout: 15_000 }).toBe('synced')
+
+  await signInAs('first', 'someone new')
+  expect(signedInAs()).toBe('someone new')
+  expect(cleared).toBe(0)
+}, 60_000)
+
+it('forgets the ID with the account it belonged to', async () => {
+  accountId = 'first'
+  await syncOnce()
+
+  // another account, in a browser that does not say its ID
+  cloud = new Map([['ripple/torrents.json', '[]']])
+  await signInAs(null, 'someone else')
+  expect(cleared).toBe(1)
+  await signInAs('second', 'someone else')
+  expect(cleared, 'the account\'s own list was cleared once its ID was known').toBe(1)
 }, 60_000)

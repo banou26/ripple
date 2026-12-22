@@ -9,7 +9,7 @@ import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { getTorrentClient } from './client'
 import { isUnreadable } from './cloud-errors'
-import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_KEY } from './constants'
+import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_ID_KEY, SYNC_ACCOUNT_KEY } from './constants'
 import { elect } from './engine-election'
 import { hasWebLocks } from './engine-protocol'
 import { accountTag, subscribeGroups, takeGroups, type TorrentGroup } from './groups'
@@ -172,8 +172,7 @@ const emptied = (client: TorrentClient): Promise<true> => new Promise((resolve) 
   const off = client.onList((list, synced) => { if (synced && !list.length) { off(); resolve(true) } })
 })
 
-const accountName = (): Promise<string | null> =>
-  bounded(account.info().then((a) => a?.name ?? null), null, 4_000).catch(() => null)
+const signedIn = () => bounded(account.info(), null, 4_000).catch(() => null)
 
 /**
  * The cloud's removals, `[]` when there are none yet, and null when they could not be read, which
@@ -436,9 +435,8 @@ export const useCloudBackup = (): SyncState => {
     let promptedUnlock = false
     let passedAt = 0
 
-    const currentAccount = (): string | null => {
-      try { return localStorage.getItem(SYNC_ACCOUNT_KEY) } catch { return null }
-    }
+    const kept = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
+    const currentAccount = () => kept(SYNC_ACCOUNT_KEY)
 
     const writeNow = async () => {
       pending = false
@@ -524,7 +522,8 @@ export const useCloudBackup = (): SyncState => {
       // asked BEFORE the availability is judged, because a `false` means opposite things depending
       // on the answer: no account is the correct resting state, an account is a grant that should
       // be there and is not
-      const name = await accountName()
+      const who = await signedIn()
+      const name = who?.name ?? null
       if (stale()) return
 
       const verdict = classifyAvailability(available, name !== null)
@@ -575,12 +574,15 @@ export const useCloudBackup = (): SyncState => {
 
       // The list on this device belongs to whichever account was last synced, so drop it only once this account's backup has actually been read
       const previous = currentAccount()
-      let switched = !!name && !!previous && previous !== name
+      const previousId = kept(SYNC_ACCOUNT_ID_KEY)
+      // FKN's ID tells for certain. Where it is missing, now or then, there are only the names
+      const certain = !!who?.id && !!previousId
+      let switched = certain ? who.id !== previousId : !!name && !!previous && previous !== name
       let verified = text !== null || missing
       // before the check below, which would otherwise find the last account's key still held
       resetThumbnailSync()
       // another name is another account or the same one renamed, and a list synced with this account stays
-      if (switched && verified) {
+      if (switched && verified && !certain) {
         const same = await bounded<boolean | null>(listIsThisAccounts(), null).catch(() => null)
         if (stale()) return
         verified = same !== null
@@ -599,7 +601,11 @@ export const useCloudBackup = (): SyncState => {
         if (stale()) return
         if (!cleared) { setStatus('error', 'switch-unverified'); retryLater(attempt); return }
       }
-      if (name) { try { localStorage.setItem(SYNC_ACCOUNT_KEY, name) } catch {} }
+      try {
+        if (name) localStorage.setItem(SYNC_ACCOUNT_KEY, name)
+        if (who?.id) localStorage.setItem(SYNC_ACCOUNT_ID_KEY, who.id)
+        else if (switched) localStorage.removeItem(SYNC_ACCOUNT_ID_KEY)
+      } catch {}
       writesFor = name
       // this pass's account, read or known empty: the torrent files follow it until the next restore begins
       if (text !== null || missing) followAccount(() => !stale())
