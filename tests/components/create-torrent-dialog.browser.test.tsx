@@ -4,6 +4,7 @@ import type { ShareSubject } from '../../src/torrent/torrent-file'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { userEvent } from '@vitest/browser/context'
 
 import { CreateTorrentDialog } from '../../src/components/create-torrent-dialog'
 import { IntlRoot } from '../../src/i18n'
@@ -176,6 +177,29 @@ describe('the create dialog\'s share link', () => {
     expect(shared.map((subject) => subject?.magnet)).toEqual([BUILT.magnet, BUILT.magnet])
     // with its files, or the panel says 0 bytes and waits for them for good
     expect(shared.map((subject) => [subject?.size, subject?.files])).toEqual(Array(2).fill([5, [{ name: 'Holiday', size: 5, index: 0 }]]))
+  })
+})
+
+describe('a click beside the create dialog, and Escape', () => {
+  /** What the two ask of the page and of the work, in the state named. */
+  const asked = async (name: string) => {
+    const calls: string[] = []
+    const cancel = () => { calls.push('cancel') }
+    const screen = await render(<CreateTorrentDialog create={{ ...create(STATES[name]!), cancel }} onClose={() => { calls.push('close') }} onShare={() => {}} onToast={() => {}}/>, { wrapper: IntlRoot })
+    await expect.poll(dialog).not.toBeNull()
+    // the click also leaves the focus in the dialog, where Escape is read
+    await userEvent.click(dialog(), { position: { x: 5, y: 5 } })
+    await userEvent.keyboard('{Escape}')
+    await screen.unmount()
+    return calls
+  }
+
+  it.each(['reading', 'hashing, under way', 'checking', 'copying, under way', 'adding'])('stop no work under way: %s', async (name) => {
+    expect(await asked(name)).toEqual([])
+  })
+
+  it.each(['idle', 'ready', 'done', 'refused without a plan'])('close it otherwise: %s', async (name) => {
+    expect(await asked(name)).toEqual(['close', 'close'])
   })
 })
 

@@ -3165,9 +3165,7 @@ const Home = () => {
    * Creating a torrent from something on this device.
    *
    * The hook owns the pickers, the hashing and the durable handle; this page owns when the dialog is
-   * on screen. Closing it does NOT cancel a pass in flight, which is deliberate: hashing a large
-   * folder takes minutes and the dialog is not the only thing somebody wants to look at while it
-   * runs. Cancel is its own button.
+   * on screen. The dialog does not close while a pass runs: only its own Cancel ends one.
    */
   const create = useCreateTorrent(client)
   const [createOpen, setCreateOpen] = useState(false)

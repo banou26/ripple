@@ -297,7 +297,8 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
   const starting = intl.formatMessage({ id: 'starting…', defaultMessage: 'starting…' })
 
   return (
-    <Modal labelledBy="create-torrent-title" onClose={working ? create.cancel : onClose} initialFocus={first}>
+    // only its own Cancel stops it while it works: a slip beside the window, or Escape, would cost minutes of hashing
+    <Modal labelledBy="create-torrent-title" onClose={working ? () => {} : onClose} initialFocus={first}>
       <div css={style}>
       <div className="card">
         <header>
