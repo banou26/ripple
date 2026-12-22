@@ -30,7 +30,7 @@ import { storage as originStorage } from '@banou/ponyfill'
 import { sweepProbes, sweepSaveRoot } from './opfs-sweep'
 import { ASKS } from './engine-protocol'
 import { DEMO_SAVE_PATH } from './constants'
-import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, isCacheSavePath, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
+import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, mergeEntry, mergeRemovals, ownsItsDirectory, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
 import { createHybridStorage, folderLacks, isGrantedSavePath, isNativeSavePath, isSourceSavePath, sourceSavePathFor } from './hybrid-storage'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import { buildTorrentFile, infoFromResume, magnetExtras, resumeHasPrivateInfo } from './torrent-export'
@@ -358,6 +358,7 @@ const forgetStored = async (ih: string) => {
   await del(addedTrackersKey(ih)).catch(() => {})
   // the page drops it on a Remove too, but a row taken by another device's removal has no page action
   await del(thumbnailKey(ih)).catch(() => {})
+  await del(copiedKey(ih)).catch(() => {})
 }
 const removeFromList = async (ih: string) => {
   let list: Persisted[] = []
@@ -1839,6 +1840,8 @@ const releaseStorage = async (live: Session, h: number, ih: string, reason: Said
   untrack(h)
   // the saved have-set now describes files that do not exist
   await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
+  // downloaded again, it is copied to the person's folder again
+  await del(copiedKey(ih)).catch(() => {})
   if (pendingResume) {
     void pendingResume.then(() => {
       if (!handles.some((x) => infoHashByHandle.get(x) === ih)) void withIdbRetry(() => del(resumeKey(ih))).catch(() => {})

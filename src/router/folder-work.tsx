@@ -1,35 +1,56 @@
 import type { IntlShape } from 'react-intl'
 
+import type { TorrentClient } from '../torrent/client'
 import type { SaveLocation } from '../torrent/library'
 import type { Torrent } from '../torrent/types'
 
+import { get, set } from 'idb-keyval'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useIntl } from 'react-intl'
 import { useLocation } from 'react-router-dom'
 
 import { runningTorrentClient } from '../torrent/client'
+import { copiedKey } from '../torrent/library'
 import { moveTorrentFiles } from '../torrent/move-files'
 import { currentLocation, intendedLocation, mirrorsToFolder, moveReadiness, readGlobalDefault } from '../torrent/save-location'
 import { copyKey, holdsChosen, syncTorrentToDirectory } from '../torrent/sync'
-import { finished, leavesFilesOut } from '../torrent/types'
+import { chosenFiles, finished, leavesFilesOut } from '../torrent/types'
 import { useFolder } from '../torrent/use-folder'
 import { useTorrents } from '../torrent/use-torrents'
 
-// A torrent already copied to the folder is parked on DONE, and a failed copy or move waits SYNC_RETRY before the next attempt
+// A torrent found whole in the folder is parked on DONE, and one not there, or whose copy or move failed, waits SYNC_RETRY
 const DONE = Number.POSITIVE_INFINITY
 const SYNC_RETRY = 30_000
 // A tab not running the engine only checks the copy, which stops at the first file not there, so it looks again sooner
 const CHECK_RETRY = 3_000
 
 // Resolves to null when another tab already holds it, which is a skip rather than a success or a failure
-const copyUnderLock = (torrent: Torrent, copy: () => Promise<number>): Promise<number | null> => {
-  const key = torrent.infoHash
-  if (!navigator.locks || !key) return copy()
+const copyUnderLock = <T,>(infoHash: string, copy: () => Promise<T>): Promise<T | null> => {
+  if (!navigator.locks) return copy()
   return navigator.locks.request(
-    `ripple:folder-sync:${key}`,
+    `ripple:folder-sync:${infoHash}`,
     { ifAvailable: true },
     (lock) => (lock ? copy() : Promise.resolve(null)),
   )
+}
+
+/** The files auto-save copied of a torrent, by index, and the folder they went to: another folder has none of them. */
+type Copied = { folder: FileSystemDirectoryHandle, files: number[] }
+
+/**
+ * Copies to the folder the chosen files not copied there before, so one the person renames there or takes out of it is
+ * not written again until they choose it again. Gives how many it wrote.
+ */
+const copyOnce = async (client: TorrentClient, t: Torrent, infoHash: string, folder: FileSystemDirectoryHandle): Promise<number> => {
+  const copied = await get<Copied>(copiedKey(infoHash))
+  const before = new Set(copied && await folder.isSameEntry(copied.folder) ? copied.files : [])
+  const files = chosenFiles(t).map((file) => file.index)
+  const wantedFiles = files.filter((index) => !before.has(index))
+  if (!wantedFiles.length && before.size === files.length) return 0
+  const written = wantedFiles.length ? await syncTorrentToDirectory(client, { ...t, wantedFiles }, folder) : 0
+  // the copy landed, whether or not there is room here to remember it
+  await set(copiedKey(infoHash), { folder, files } satisfies Copied).catch(() => {})
+  return written
 }
 
 let saved: ReadonlySet<string> = new Set()
@@ -162,7 +183,8 @@ const Work = () => {
     const copies = client.owns()
     const now = Date.now()
     for (const t of torrents) {
-      if (!finished(t) || !holdsChosen(t)) continue
+      const { infoHash } = t
+      if (!infoHash || !finished(t) || !holdsChosen(t)) continue
       /*
        * A created torrent is never mirrored.
        *
@@ -181,30 +203,30 @@ const Work = () => {
       if (!mirrorsToFolder(t, current)) continue
       // a move copies the files itself, and drops the ones a copy beside it would still be reading, so the copy also
       // waits out a failed move's wait: it would still be writing when the move tries again
-      if (t.infoHash && (movingRef.current.has(t.infoHash) || now < (moveAtRef.current.get(t.infoHash) ?? 0))) continue
+      if (movingRef.current.has(infoHash) || now < (moveAtRef.current.get(infoHash) ?? 0)) continue
       if (!t.files?.length || syncingRef.current.has(t.id)) continue
       const key = copyKey(t)
       const attempt = syncAtRef.current.get(key)
       if (attempt !== undefined && (attempt === DONE || now < attempt)) continue
       syncingRef.current.add(t.id)
       const generation = folderGenerationRef.current
-      // files already in the folder are only checked: the engine reports a torrent there whole until it has looked, so a
-      // copy would make an empty file of the old name for one the person renamed or deleted
-      const writes = copies && current !== 'folder'
-      copyUnderLock(t, () => syncTorrentToDirectory(client, t, folder, writes))
-        .then((written) => {
-          if (generation !== folderGenerationRef.current) return
-          if (written === null) return
-          syncAtRef.current.set(key, DONE)
-          // `written` is false for a copy that was already there, which is still "it is in the
-          // folder" and still the thing the removal options need to know
-          setSaved((prev) => (prev.has(key) ? prev : new Set(prev).add(key)))
-          if (written) tell(intl.formatMessage({ id: '{name} saved to {folder}', defaultMessage: '{name} saved to {folder}' }, { name: t.name, folder: folder.name }))
+      copyUnderLock(infoHash, async () => {
+        // files already in the folder are only looked for: the engine reports a torrent there whole until it has looked,
+        // so a copy would make an empty file of the old name for one the person renamed or deleted
+        const written = copies && current !== 'folder' ? await copyOnce(client, t, infoHash, folder) : 0
+        const there = await syncTorrentToDirectory(client, t, folder, false).then(() => true, () => false)
+        return { written, there }
+      })
+        .then((done) => {
+          if (generation !== folderGenerationRef.current || !done) return
+          syncAtRef.current.set(key, done.there ? DONE : Date.now() + (copies ? SYNC_RETRY : CHECK_RETRY))
+          if (done.there) setSaved((prev) => (prev.has(key) ? prev : new Set(prev).add(key)))
+          if (done.written) tell(intl.formatMessage({ id: '{name} saved to {folder}', defaultMessage: '{name} saved to {folder}' }, { name: t.name, folder: folder.name }))
         })
         .catch(() => {
           if (generation !== folderGenerationRef.current) return
-          syncAtRef.current.set(key, Date.now() + (copies ? SYNC_RETRY : CHECK_RETRY))
-          if (writes) tell(intl.formatMessage({ id: 'Saving {name} to {folder} failed, retrying', defaultMessage: 'Saving {name} to {folder} failed, retrying' }, { name: t.name, folder: folder.name }))
+          syncAtRef.current.set(key, Date.now() + SYNC_RETRY)
+          tell(intl.formatMessage({ id: 'Saving {name} to {folder} failed, retrying', defaultMessage: 'Saving {name} to {folder} failed, retrying' }, { name: t.name, folder: folder.name }))
         })
         .finally(() => syncingRef.current.delete(t.id))
     }

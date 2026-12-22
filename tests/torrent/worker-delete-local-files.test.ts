@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 
 import { isSessionScoped } from '../../src/torrent/engine-protocol'
+import { copiedKey } from '../../src/torrent/library'
 import { installWorkerGlobals, sessions } from '../utils/worker-rig'
 
 const state = vi.hoisted(() => {
@@ -88,6 +89,7 @@ describe('deleting local files while keeping the library entry', () => {
     const hash = hashOf(state.pubInfo)
     const { h } = await add({ hash, savePath: `/cache/${hash}`, ephemeral: false })
     state.store.set(`ripple:resume:${hash}`, state.blob(state.pubInfo))
+    state.store.set(copiedKey(hash), { files: [0] })
     rig.send({ type: 'set-plan', handle: h, wanted: [0], firstLast: true })
     await vi.waitFor(() => expect(entry(hash)?.wantedFiles).toEqual([0]))
 
@@ -96,6 +98,7 @@ describe('deleting local files while keeping the library entry', () => {
 
     expect(sessions.at(-1)!.removed).toContain(h)
     expect(state.store.has(`ripple:resume:${hash}`)).toBe(false)
+    expect(state.store.has(copiedKey(hash)), 'downloaded again, it would not be copied to the folder').toBe(false)
     expect(state.store.get(`ripple:torrent:${hash}`)).toBeInstanceOf(Uint8Array)
     expect(state.store.get('ripple:removed')).toBeUndefined()
     expect(entry(hash)).toMatchObject({

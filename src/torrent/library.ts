@@ -371,3 +371,6 @@ export const torrentKey = (infoHash: string) => 'ripple:torrent:' + infoHash
 
 /** Where a torrent's picture lives. The page writes it; the worker drops it with a row it removes. */
 export const thumbnailKey = (infoHash: string) => 'ripple:thumb:' + infoHash
+
+/** Where auto-save keeps what it copied of a torrent. The page writes it; the worker drops it with a row it removes. */
+export const copiedKey = (infoHash: string) => 'ripple:copied:' + infoHash

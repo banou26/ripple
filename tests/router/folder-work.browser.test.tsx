@@ -3,43 +3,54 @@ import type { TorrentSnapshot } from '../../src/torrent/client'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
-import { del, set } from 'idb-keyval'
+import { delMany, set } from 'idb-keyval'
+import { flushSync } from 'react-dom'
 import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
+import { copiedKey } from '../../src/torrent/library'
 
 /**
  * What a visit to Ripple does in the person's folder, which is a directory of browser storage here, with one finished
- * film on a made-up engine.
+ * torrent on a made-up engine: a film, and its extras when they are ticked too.
  */
 
 const SIZE = 100_000
 const HASH = 'a'.repeat(40)
 const MAGNET = 'magnet:?xt=urn:btih:' + HASH
 
-/** Where the engine has the film: moved to the folder, or in browser storage. */
+/** Where the engine has the torrent: moved to the folder, or in browser storage. */
 let savePath: string
+let ticked: number[]
+/** Whether the engine answers a read. */
+let reads: boolean
 let picked: FileSystemDirectoryHandle
 
 const entry = (): Persisted => ({
   infoHash: HASH, magnet: MAGNET, savePath, saveTo: savePath.startsWith('/native/') ? 'folder' : undefined,
-  addedAt: 1, started: true, paused: false, ephemeral: false,
+  addedAt: 1, started: true, paused: false, ephemeral: false, wantedFiles: ticked,
 })
 // a torrent restored from its saved state is reported whole, whatever is on disk, until the engine has looked there
 const film = () => ({
   handle: 1, magnet: MAGNET + '&dn=Film',
-  files: { storageIndex: 1, pieceLength: SIZE, numPieces: 1, totalSize: SIZE, contentSize: SIZE, files: [{ path: 'Film.mkv', size: SIZE, offset: 0, pad: false }] },
-  status: { state: 5, progress: 1, totalDone: SIZE, totalWanted: SIZE, totalWantedDone: SIZE, downloadRate: 0, uploadRate: 0, numPeers: 0, numSeeds: 0, paused: false, flags: 0, activeSeconds: 0, seedingSeconds: 0, savePath, numPiecesTotal: 1, numPiecesHave: 1 },
-  bitfield: { numPieces: 1, pieceLength: SIZE, length: SIZE, pieces: Uint8Array.of(0x80) },
+  files: {
+    storageIndex: 1, pieceLength: SIZE, numPieces: 2, totalSize: 2 * SIZE, contentSize: 2 * SIZE,
+    files: ['Film.mkv', 'Extras.mkv'].map((path, index) => ({ path, size: SIZE, offset: index * SIZE, pad: false })),
+  },
+  status: { state: 5, progress: 1, totalDone: 2 * SIZE, totalWanted: 2 * SIZE, totalWantedDone: 2 * SIZE, downloadRate: 0, uploadRate: 0, numPeers: 0, numSeeds: 0, paused: false, flags: 0, activeSeconds: 0, seedingSeconds: 0, savePath, numPiecesTotal: 2, numPiecesHave: 2 },
+  bitfield: { numPieces: 2, pieceLength: SIZE, length: 2 * SIZE, pieces: Uint8Array.of(0xc0) },
   recovery: null, userPaused: false, displayDownloadRate: 0,
 } as unknown as TorrentSnapshot)
 
+const heard = new Set<(state: TorrentSnapshot[]) => void>()
+const report = () => { for (const cb of heard) cb([film()]) }
 const client = new Proxy({}, {
   get: (_, key) => {
     if (key === 'onList') return (cb: (list: Persisted[]) => void) => { cb([entry()]); return () => {} }
-    if (key === 'onState') return (cb: (state: TorrentSnapshot[]) => void) => { cb([film()]); return () => {} }
+    if (key === 'onState') return (cb: (state: TorrentSnapshot[]) => void) => { heard.add(cb); cb([film()]); return () => { heard.delete(cb) } }
     if (typeof key === 'string' && key.startsWith('on')) return () => () => {}
     if (key === 'read') return async (_handle: number, _file: number, offset: number, length: number) => {
+      if (!reads) throw new Error('no answer')
       if (!savePath.startsWith('/native/')) return new Uint8Array(length).fill(7)
       const held = await (await picked.getFileHandle('Film.mkv')).getFile()
       if (held.size < offset + length) throw new Error('Film.mkv ended early')
@@ -55,6 +66,14 @@ vi.mock('../../src/torrent/client', async (importOriginal) => ({
 
 const { FolderWork, onFolderNews, useSavedToFolder } = await import('../../src/router/folder-work')
 
+/** The person picks a folder with nothing in it. */
+const pick = async (name: string) => {
+  const root = await navigator.storage.getDirectory()
+  await root.removeEntry(name, { recursive: true }).catch(() => {})
+  picked = await root.getDirectoryHandle(name, { create: true })
+  await set('ripple:folder', picked)
+}
+
 const put = async (name: string) => {
   const writable = await (await picked.getFileHandle(name, { create: true })).createWritable()
   await writable.write(new Uint8Array(SIZE).fill(7))
@@ -62,16 +81,18 @@ const put = async (name: string) => {
 }
 
 beforeEach(async () => {
-  const root = await navigator.storage.getDirectory()
-  await root.removeEntry('picked', { recursive: true }).catch(() => {})
-  picked = await root.getDirectoryHandle('picked', { create: true })
-  await set('ripple:folder', picked)
+  ticked = [0]
+  reads = true
+  await pick('picked')
 })
-afterEach(() => del('ripple:folder'))
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await delMany(['ripple:folder', copiedKey(HASH)])
+})
 
 const Counted = () => <output>{useSavedToFolder().size}</output>
 
-/** One visit with the folder allowed: what it said, the folder after it, and whether the film counts as saved there. */
+/** One visit with the folder allowed: what it said, the folder after it, and whether the torrent counts as saved there. */
 const visit = async () => {
   const said: string[] = []
   const quiet = onFolderNews((text) => { said.push(text) })
@@ -80,6 +101,12 @@ const visit = async () => {
   const works = () => locks.mock.calls.flatMap(([name], at) => (name === `ripple:folder-sync:${HASH}` ? [locks.mock.results[at]!.value as Promise<unknown>] : []))
   const screen = await render(<IntlRoot><MemoryRouter><FolderWork/><Counted/></MemoryRouter></IntlRoot>)
   await expect.poll(() => works().length).toBeGreaterThan(0)
+  // the engine reports twice a second, and no later report may write again
+  for (let reports = 0; reports < 3; reports++) {
+    await Promise.allSettled(works())
+    await new Promise((resolve) => setTimeout(resolve))
+    flushSync(report)
+  }
   await Promise.allSettled(works())
   const folder: string[] = []
   for await (const [name, handle] of (picked as unknown as { entries: () => AsyncIterable<[string, FileSystemFileHandle]> }).entries()) {
@@ -103,5 +130,55 @@ describe('a film moved to the folder', () => {
   it('leaves no empty file of its old name once the person renamed it, and says nothing', async () => {
     await put('My film.mkv')
     expect(await visit()).toEqual({ said: [], folder: ['My film.mkv: 100000'], saved: false })
+  })
+})
+
+describe('a film auto-save copies to the folder', () => {
+  const copied = { said: ['Film saved to picked'], folder: ['Film.mkv: 100000'], saved: true }
+
+  beforeEach(() => { savePath = '/dl/' + HASH })
+
+  it('is copied once, so one the person takes out stays out and no longer counts as there', async () => {
+    expect(await visit()).toEqual(copied)
+    expect(await visit()).toEqual({ ...copied, said: [] })
+    await picked.removeEntry('Film.mkv')
+    expect(await visit()).toEqual({ said: [], folder: [], saved: false })
+  })
+
+  it('is copied to another folder too', async () => {
+    expect(await visit()).toEqual(copied)
+    await pick('other')
+    expect(await visit()).toEqual({ ...copied, said: ['Film saved to other'] })
+  })
+
+  it('is followed by a file ticked later, and stays out if the person took it out', async () => {
+    expect(await visit()).toEqual(copied)
+    await picked.removeEntry('Film.mkv')
+    ticked = [0, 1]
+    const extrasOnly = { folder: ['Extras.mkv: 100000'], saved: false }
+    expect(await visit()).toEqual({ ...extrasOnly, said: ['Film saved to picked'] })
+    expect(await visit()).toEqual({ ...extrasOnly, said: [] })
+  })
+
+  it('is copied again once the person ticks it again', async () => {
+    ticked = [0, 1]
+    expect(await visit()).toMatchObject({ folder: ['Extras.mkv: 100000', 'Film.mkv: 100000'] })
+    await picked.removeEntry('Film.mkv')
+    ticked = [1]
+    expect(await visit()).toMatchObject({ said: [], folder: ['Extras.mkv: 100000'] })
+    ticked = [0, 1]
+    expect(await visit()).toMatchObject({ said: ['Film saved to picked'], folder: ['Extras.mkv: 100000', 'Film.mkv: 100000'] })
+  })
+
+  it('is copied at the next visit when a copy failed', async () => {
+    reads = false
+    expect(await visit()).toMatchObject({ said: ['Saving Film to picked failed, retrying'], saved: false })
+    reads = true
+    expect(await visit()).toEqual(copied)
+  })
+
+  it('is said to be saved even when the browser has no room left to remember it', async () => {
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('no room', 'QuotaExceededError') })
+    expect(await visit()).toEqual(copied)
   })
 })
