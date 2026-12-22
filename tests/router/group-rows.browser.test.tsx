@@ -14,7 +14,7 @@ import {
   DEFAULT_ICON, GROUP_APPEARANCE_KEY, clearGroupAppearance, groupImageKey, saveGroupImage, setGroupIcon,
 } from '../../src/torrent/group-appearance'
 import { summarizeGroup } from '../../src/torrent/group-rows'
-import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, saveGroupMemberOrder, saveTopOrder } from '../../src/torrent/list-order'
+import { LIST_ORDER_KEY } from '../../src/torrent/list-order'
 import { loadCachedThumbnails, saveCustomThumbnail } from '../../src/torrent/thumbnail-store'
 
 const hash = (c: string) => c.repeat(40)
@@ -205,10 +205,6 @@ describe('TorrentTable inline groups', () => {
       </IntlRoot>,
     )
     expect(expanded.container.querySelectorAll('tbody tr.group-child')).toHaveLength(2)
-
-    await saveTopOrder(['g:g1'])
-    await saveGroupMemberOrder('g1', [hash('b'), hash('a')])
-    expect(EMPTY_LIST_ORDER.top).toEqual([])
   })
 
   it('styles a 1-torrent group row in TorrentTable with folder surface, 2x2 mini icon, and folder count badge', async () => {

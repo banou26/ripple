@@ -93,7 +93,7 @@ import { useOrderedEntries } from './use-ordered-entries'
 import { HISTORY, ROW_HISTORY, useRates } from './use-rates'
 import {
   buildNewGroupTopOrder, canDropInto, computeDropPlace, decodeDrag, encodeDrag, moveEntryByStep,
-  resolveDrop, ROW_DRAG_MIME, rowDragAttrs, type DragPayload, type DropIndicator, type DropPlace, type RowDragActions,
+  resolveDrop, ROW_DRAG_MIME, rowDragAttrs, unarrangedLists, type DragPayload, type DropIndicator, type DropPlace, type RowDragActions,
 } from './list-drag'
 import { ListToolbar } from '../components/list-toolbar'
 import { BulkBar, RowCheck, pickedRowStyle, rowClicks } from '../components/bulk-actions'
@@ -106,8 +106,8 @@ import type { LinkedGroup } from './group-link'
 import { createGroup, deleteGroup, putInGroup, renameGroup, takeOutOfGroup, torrentsIn } from '../torrent/groups'
 import type { TorrentGroup } from '../torrent/groups'
 import { DEFAULT_ICON, type GroupIcon, clearGroupAppearance, saveGroupImage, setGroupIcon, useGroupAppearance } from '../torrent/group-appearance'
-import { removeFromListOrder, saveGroupMemberOrder, saveTopOrder, useListOrder } from '../torrent/list-order'
-import { cardEntryGroups, rowKey, summarizeGroup, visibleEntryTorrents, type GroupEntry, type GroupSummary } from '../torrent/group-rows'
+import { removeFromListOrder, saveListOrder, useListOrder, type ListOrder, type OrderKey } from '../torrent/list-order'
+import { buildLibraryEntries, cardEntryGroups, rowKey, summarizeGroup, visibleEntryTorrents, type GroupEntry, type GroupSummary } from '../torrent/group-rows'
 import {
   GROUP_LABEL, INCOMPLETE_HINT, LIST_GROUPS, NO_COLLAPSED, TEMPORARY_HINT,
   filterCounts, readCollapsed, readFilter, readSort, readView, reclaimable, toggleCollapsed,
@@ -3275,8 +3275,8 @@ const Home = () => {
     start: () => { if (t.infoHash) start(t.infoHash) },
     setInGroup: (id, on) => { const g = groups?.find((one) => one.id === id); if (g && t.infoHash) putIn(g, [t.infoHash], on) },
     newGroup: () => newGroup(() => (t.infoHash ? [t.infoHash] : [])),
-    ...(upStep ? { moveUp: () => commitStepMove(upStep, true) } : {}),
-    ...(downStep ? { moveDown: () => commitStepMove(downStep, true) } : {}),
+    ...(upStep ? { moveUp: () => arrange(upStep) } : {}),
+    ...(downStep ? { moveDown: () => arrange(downStep) } : {}),
     }
   }
 
@@ -3828,21 +3828,30 @@ const Home = () => {
       intl.formatMessage({ id: 'Could not copy the link', defaultMessage: 'Could not copy the link' }),
     )
   }
-  const stepMoveFor = (payload: DragPayload, direction: 'up' | 'down', cur = { entries, listOrder, entryGroups, listView }) => {
-    const topKeys = payload.kind === 'top' && cur.listView === 'cards'
-      ? cur.entryGroups.find((c) => c.rows.some((r) => r.key === payload.key))?.rows.map((r) => r.key)
-      : undefined
-    return moveEntryByStep({ target: payload, direction, entries: cur.entries, listOrder: cur.listOrder, topKeys })
+  const custom = listSort.key === 'custom'
+  /** What a move starts from: the lists arranged by hand, and the others as they are `drawn`, with the rows a search or a filter hides. */
+  const startOfMove = () => {
+    const drawn = unarrangedLists(buildLibraryEntries({
+      torrents, groups: groups ?? [], filter: 'all', searchText: '', sortKey: listSort.key, sortDir: listSort.dir, order: listOrder,
+    }), listOrder)
+    return { drawn, order: { ...listOrder, ...drawn, groups: { ...listOrder.groups, ...drawn.groups } } }
   }
-
-  const commitStepMove = (step: NonNullable<ReturnType<typeof moveEntryByStep>>, switchToCustom = true) => {
-    if (step.kind === 'top') void saveTopOrder(step.top)
-    else void saveGroupMemberOrder(step.groupId, step.members)
-    if (switchToCustom) chooseSort('custom', 'asc')
+  const stepMoveFor = (payload: DragPayload, direction: 'up' | 'down', start = startOfMove()) => {
+    const topKeys = payload.kind === 'top' && listView === 'cards'
+      ? entryGroups.find((c) => c.rows.some((r) => r.key === payload.key))?.rows.map((r) => r.key)
+      : undefined
+    return moveEntryByStep({ target: payload, direction, entries, listOrder: start.order, topKeys })
+  }
+  /** Saves the list a move changed, and shows the lists as arranged by hand. */
+  const arrange = (moved: { top: OrderKey[] } | { groupId: string, members: string[] }, { drawn } = startOfMove()) => {
+    // Custom draws a list nobody arranged newest first, so one that another sort drew is saved along, or it would jump
+    const others: Partial<ListOrder> = custom ? {} : drawn
+    void saveListOrder('top' in moved ? { ...others, top: moved.top } : { ...others, groups: { ...others.groups, [moved.groupId]: moved } })
+      // not before it is saved, or Custom draws the old order first
+      .then(() => chooseSort('custom', 'asc'))
   }
 
   const buildGroupOptions = (entry: GroupEntry): OptionGroup[] => {
-    const custom = listSort.key === 'custom'
     const upStep = custom ? stepMoveFor({ kind: 'top', key: entry.key }, 'up') : null
     const downStep = custom ? stepMoveFor({ kind: 'top', key: entry.key }, 'down') : null
     return [
@@ -3882,8 +3891,8 @@ const Home = () => {
         id: 'list-order',
         label: intl.formatMessage({ id: 'List order', defaultMessage: 'List order' }),
         items: [
-          ...(upStep ? [{ kind: 'action' as const, id: 'list-move-up', label: intl.formatMessage({ id: 'Move up', defaultMessage: 'Move up' }), run: () => commitStepMove(upStep, true) }] : []),
-          ...(downStep ? [{ kind: 'action' as const, id: 'list-move-down', label: intl.formatMessage({ id: 'Move down', defaultMessage: 'Move down' }), run: () => commitStepMove(downStep, true) }] : []),
+          ...(upStep ? [{ kind: 'action' as const, id: 'list-move-up', label: intl.formatMessage({ id: 'Move up', defaultMessage: 'Move up' }), run: () => arrange(upStep) }] : []),
+          ...(downStep ? [{ kind: 'action' as const, id: 'list-move-down', label: intl.formatMessage({ id: 'Move down', defaultMessage: 'Move down' }), run: () => arrange(downStep) }] : []),
         ],
       }] : []),
     ]
@@ -3892,8 +3901,8 @@ const Home = () => {
   const activeDragRef = useRef<{ payload: DragPayload, key: string } | null>(null)
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dropIndicator, setDropIndicator] = useState<DropIndicator>(null)
-  const dragCtxRef = useRef({ entries, entryGroups, listView, listOrder, groups, chooseSort, expandGroup, putIn, moveBetweenGroups, newGroup })
-  dragCtxRef.current = { entries, entryGroups, listView, listOrder, groups, chooseSort, expandGroup, putIn, moveBetweenGroups, newGroup }
+  const dragCtxRef = useRef({ entries, listOrder, groups, custom, startOfMove, stepMoveFor, arrange, expandGroup, putIn, moveBetweenGroups, newGroup })
+  dragCtxRef.current = { entries, listOrder, groups, custom, startOfMove, stepMoveFor, arrange, expandGroup, putIn, moveBetweenGroups, newGroup }
 
   const dragActions = useMemo<RowDragActions>(() => ({
     onStart: (payload, key, e) => {
@@ -3940,26 +3949,24 @@ const Home = () => {
       const cur = dragCtxRef.current
       const canInto = canDropInto(payload, targetKey, allowInto)
       const place = computeDropPlace(e.clientY, (e.currentTarget as HTMLElement).getBoundingClientRect(), canInto)
+      const start = cur.startOfMove()
       const action = resolveDrop({
         payload,
         targetKey,
         place,
         entries: cur.entries,
         groups: cur.groups ?? [],
-        listOrder: cur.listOrder,
+        listOrder: start.order,
       })
       if (!action) return
-
-      const placeNewGroup = async (targetHash: string, draggedHash: string, id: string) => {
-        const nextTop = buildNewGroupTopOrder(cur.entries, cur.listOrder.top, targetHash, draggedHash, id)
-        if (nextTop) await saveTopOrder(nextTop)
-        await saveGroupMemberOrder(id, [targetHash, draggedHash])
-      }
 
       if (action.kind === 'new-group') {
         cur.newGroup(() => [action.targetHash, action.draggedHash], async (id) => {
           if (action.removeFromGroupId) await takeOutOfGroup(action.removeFromGroupId, [action.draggedHash])
-          await placeNewGroup(action.targetHash, action.draggedHash, id)
+          const top = buildNewGroupTopOrder(cur.entries, cur.listOrder.top, action.targetHash, action.draggedHash, id)
+          // under another sort the group reads as that sort has it, and nobody arranged it
+          const groups = cur.custom ? { [id]: { members: [action.targetHash, action.draggedHash] } } : {}
+          await saveListOrder({ ...(top && { top }), groups })
         })
         return
       }
@@ -3980,15 +3987,11 @@ const Home = () => {
           cur.putIn(targetGroup, [action.infoHash], true)
           cur.expandGroup(action.toGroupId)
         }
-        if (action.membersOrder) {
-          void saveGroupMemberOrder(action.toGroupId, action.membersOrder)
-          cur.chooseSort('custom', 'asc')
-        }
+        if (action.membersOrder) cur.arrange({ groupId: action.toGroupId, members: action.membersOrder }, start)
         return
       }
       if (action.kind === 'reorder-members') {
-        void saveGroupMemberOrder(action.groupId, action.members)
-        cur.chooseSort('custom', 'asc')
+        cur.arrange(action, start)
         return
       }
       const removedFrom = action.removeFromGroup
@@ -3996,8 +3999,7 @@ const Home = () => {
         const fromGroup = cur.groups?.find((g) => g.id === removedFrom.groupId)
         if (fromGroup) cur.putIn(fromGroup, [removedFrom.infoHash], false)
       }
-      void saveTopOrder(action.top)
-      cur.chooseSort('custom', 'asc')
+      cur.arrange(action, start)
     },
     onKeyDown: (payload, e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
@@ -4005,16 +4007,12 @@ const Home = () => {
       const target = e.target
       if (target instanceof Element && target.closest('textarea, select, input:not([type="checkbox"]):not([type="radio"]), [contenteditable], [role="dialog"], [role="menu"]')) return
       const cur = dragCtxRef.current
-      const topKeys = payload.kind === 'top' && cur.listView === 'cards'
-        ? cur.entryGroups.find((c) => c.rows.some((r) => r.key === payload.key))?.rows.map((r) => r.key)
-        : undefined
-      const step = moveEntryByStep({ target: payload, direction: e.key === 'ArrowUp' ? 'up' : 'down', entries: cur.entries, listOrder: cur.listOrder, topKeys })
+      const start = cur.startOfMove()
+      const step = cur.stepMoveFor(payload, e.key === 'ArrowUp' ? 'up' : 'down', start)
       if (!step) return
       e.preventDefault()
       e.stopPropagation()
-      if (step.kind === 'top') void saveTopOrder(step.top)
-      else void saveGroupMemberOrder(step.groupId, step.members)
-      cur.chooseSort('custom', 'asc')
+      cur.arrange(step, start)
     },
     isDraggingActive: () => activeDragRef.current !== null,
   }), [])

@@ -246,33 +246,22 @@ export const removeFromListOrder = async (
   if (changed) await announce()
 }
 
-export const saveTopOrder = async (top: readonly OrderKey[]): Promise<void> => {
+/** Saves the lists given, each as arranged now, in one write. The others stay as they are. */
+export const saveListOrder = async (
+  { top, groups = {} }: { top?: readonly OrderKey[], groups?: Readonly<Record<string, { members: readonly string[] }>> },
+): Promise<void> => {
   const tag = await syncedTag()
-  const nextTop = dedup(top.filter(validOrderKey))
-  let changed = false
   await update<StoredListOrder | undefined>(LIST_ORDER_KEY, (stored) => {
     const base = mergeListOrder(heldFor(stored, tag))
-    const updatedAt = Math.max(Date.now(), base.updatedAt + 1)
-    changed = true
-    return { account: tag ?? stored?.account ?? null, order: { ...base, updatedAt, top: nextTop } }
-  })
-  if (changed) await announce()
-}
-
-export const saveGroupMemberOrder = async (groupId: string, members: readonly string[]): Promise<void> => {
-  if (!groupId) return
-  const tag = await syncedTag()
-  const nextMembers = dedup(members.filter(validMember))
-  let changed = false
-  await update<StoredListOrder | undefined>(LIST_ORDER_KEY, (stored) => {
-    const base = mergeListOrder(heldFor(stored, tag))
-    const prev = base.groups[groupId]
-    const updatedAt = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1)
-    changed = true
+    const after = (last = 0) => Math.max(Date.now(), last + 1)
     return {
       account: tag ?? stored?.account ?? null,
-      order: { ...base, groups: { ...base.groups, [groupId]: { updatedAt, members: nextMembers } } },
+      order: mergeListOrder(base, {
+        updatedAt: after(base.updatedAt),
+        top,
+        groups: Object.fromEntries(Object.entries(groups).map(([id, { members }]) => [id, { updatedAt: after(base.groups[id]?.updatedAt), members }])),
+      }),
     }
   })
-  if (changed) await announce()
+  await announce()
 }

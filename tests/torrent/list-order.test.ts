@@ -1,3 +1,5 @@
+import type { StoredListOrder } from '../../src/torrent/list-order'
+
 import { describe, expect, it, vi } from 'vitest'
 
 const store = vi.hoisted(() => new Map<string, unknown>())
@@ -10,7 +12,7 @@ vi.mock('idb-keyval', () => ({
   },
 }))
 
-import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, mergeListOrder, pruneListOrder, removeFromListOrder, reorderKeys, saveTopOrder, takeListOrder } from '../../src/torrent/list-order'
+import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, mergeListOrder, pruneListOrder, removeFromListOrder, reorderKeys, saveListOrder, takeListOrder } from '../../src/torrent/list-order'
 
 describe('custom list order', () => {
   it('merges top-level order and each group member order independently by latest updatedAt', () => {
@@ -107,9 +109,21 @@ describe('custom list order', () => {
     expect(await takeListOrder(null, order(20, ['h3', 'h2', 'h1']), false, live)).toEqual(order(20, ['h3', 'h1']))
   })
 
+  it('saves a list as the newest there is, even after a device whose clock runs ahead, and leaves the others as they were', async () => {
+    const now = Date.now()
+    const ahead = now + 3_600_000
+    const g1 = { updatedAt: 5, members: ['h1', 'h2'] }
+    store.clear()
+    store.set(LIST_ORDER_KEY, { account: null, order: { updatedAt: ahead, top: ['g:g1', 'g:g2'], groups: { g1, g2: { updatedAt: 5, members: ['h3', 'h4'] } } } })
+    await saveListOrder({ top: ['g:g2', 'g:g1'] })
+    await saveListOrder({ groups: { g2: { members: ['h4', 'h3'] } } })
+    const { order } = store.get(LIST_ORDER_KEY) as StoredListOrder
+    expect(order).toEqual({ updatedAt: ahead + 1, top: ['g:g2', 'g:g1'], groups: { g1, g2: { updatedAt: expect.any(Number), members: ['h4', 'h3'] } } })
+    expect(order.groups.g2!.updatedAt).toBeGreaterThanOrEqual(now)
+  })
+
   it('removes specified torrents and groups from stored IDB order', async () => {
     store.clear()
-    await saveTopOrder(['t:h1', 't:h2', 'g:g1', 'g:g2'])
     store.set(LIST_ORDER_KEY, {
       account: null,
       order: {

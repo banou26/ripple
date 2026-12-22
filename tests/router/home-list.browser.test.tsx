@@ -8,12 +8,14 @@ import { render } from 'vitest-browser-react'
 
 import { IntlRoot } from '../../src/i18n'
 import { GROUPS_KEY, createGroup } from '../../src/torrent/groups'
-import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY } from '../../src/torrent/list-view'
+import { LIST_ORDER_KEY, saveListOrder } from '../../src/torrent/list-order'
+import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_SORT_KEY } from '../../src/torrent/list-view'
 import { engineDouble, entry } from '../plugins/engine-double'
 
 /**
- * The library's list as somebody narrows it and groups what is in it. The page and its client are the real ones and only
- * the engine is made up: it runs four films and the three episodes of an open group, each added after the one before it.
+ * The library's list as somebody narrows it, arranges it and groups what is in it. The page and its client are the real
+ * ones and only the engine is made up: it runs four films, one of them temporary, and the three episodes of an open group,
+ * each added after the one before it.
  */
 const FILMS = ['Alpha', 'Bravo', 'Charlie', 'Delta']
 const EPISODES = ['Episode1', 'Episode2', 'Episode3']
@@ -36,7 +38,7 @@ const open = async (kept: Record<string, string> = {}, here = NAMES) => {
   localStorage.setItem(LIST_EXPANDED_GROUPS_KEY, JSON.stringify([id]))
   for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value)
   engine.start(
-    NAMES.map((name, i) => entry(hashOf(name), { name, magnet: magnetOf(name), addedAt: i + 1, started: here.includes(name) })),
+    NAMES.map((name, i) => entry(hashOf(name), { name, magnet: magnetOf(name), addedAt: i + 1, started: here.includes(name), ephemeral: name === 'Bravo' })),
     here.map((name, i) => ({ handle: i + 1, magnet: magnetOf(name) })), false,
   )
   await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
@@ -45,12 +47,14 @@ const open = async (kept: Record<string, string> = {}, here = NAMES) => {
 
 const field = page.getByPlaceholder('Add a magnet link, or search')
 const press = (text: string, within: string) => [...document.querySelectorAll<HTMLElement>(`${within} button`)].find((button) => button.textContent.trim() === text)!.click()
-/** The names of the rows on the page, a group's own among them. */
-const rows = () => [...document.querySelectorAll('main .title strong')].map((title) => title.textContent).toSorted()
+/** The names of the rows on the page from the top, a group's own among them. */
+const drawn = () => [...document.querySelectorAll('main .title strong')].map((title) => title.textContent)
+const rows = () => drawn().toSorted()
 
 const forget = async () => {
-  for (const key of [LIST_FILTER_KEY, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY]) localStorage.removeItem(key)
+  for (const key of [LIST_FILTER_KEY, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_SORT_KEY]) localStorage.removeItem(key)
   await del(GROUPS_KEY)
+  await del(LIST_ORDER_KEY)
 }
 beforeEach(async () => { await forget(); engine = engineDouble(real) })
 afterEach(async () => { engine.client.destroy(); await forget() })
@@ -117,4 +121,77 @@ it('removes one torrent that is not on this device from its own options without 
   press('Remove from the library', '[role="dialog"]')
   await expect.poll(removed).toBe(1)
   expect(question()).toBeUndefined()
+})
+
+const BY_NAME = [...FILMS, 'Series', ...EPISODES]
+const rowOf = (name: string) => [...document.querySelectorAll<HTMLElement>('main .torrent')].find((row) => row.querySelector('.title strong')!.textContent === name)!
+/** Lets go of a row on another: on its lower edge, which puts it under that one, or `into` it. */
+const drag = (name: string, other: string, into = false) => {
+  const dataTransfer = new DataTransfer()
+  for (const [type, row] of [['dragstart', rowOf(name)], ['dragover', rowOf(other)], ['drop', rowOf(other)], ['dragend', rowOf(name)]] as const) {
+    const { left, bottom, height } = row.getBoundingClientRect()
+    row.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, clientX: left + 5, clientY: bottom - (into ? height / 2 : 2) }))
+  }
+}
+const pressAltDown = (name: string) => rowOf(name).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }))
+
+it.each([
+  ['a film dragged', drag, 'Alpha', 'Bravo'],
+  ['an episode dragged', drag, 'Episode1', 'Episode2'],
+  ['a film moved with the keyboard', pressAltDown, 'Alpha', 'Bravo'],
+  ['an episode moved with the keyboard', pressAltDown, 'Episode1', 'Episode2'],
+])('moves one row and no other in a list sorted by name: %s', async (_, move, name, next) => {
+  await open({ [LIST_SORT_KEY]: 'name:asc' })
+  await expect.poll(drawn).toEqual(BY_NAME)
+  const seen = new Set([String(BY_NAME)])
+  const watcher = new MutationObserver(() => { seen.add(String(drawn())) })
+  watcher.observe(document.body, { childList: true, subtree: true })
+  move(name, next)
+  await expect.poll(() => [...seen]).toEqual([String(BY_NAME), String(BY_NAME.map((row) => (row === name ? next : row === next ? name : row)))])
+  watcher.disconnect()
+})
+
+it.each([
+  ['a search', {}, 'l'],
+  ['the Show menu', { [LIST_FILTER_KEY]: 'library' }, ''],
+  ['a search, under Custom with nothing arranged yet', { [LIST_SORT_KEY]: 'custom:asc' }, 'l'],
+])('leaves a hidden row where it was when another is moved: %s', async (_, kept, search) => {
+  await open(kept)
+  await field.fill(search)
+  await expect.poll(() => drawn().slice(-3)).toEqual(['Delta', 'Charlie', 'Alpha'])
+  drag('Delta', 'Charlie')
+  await expect.poll(() => drawn().slice(-3)).toEqual(['Charlie', 'Delta', 'Alpha'])
+  press('Show', '.hidden-note')
+  await expect.poll(() => drawn().slice(-4)).toEqual(['Charlie', 'Delta', 'Bravo', 'Alpha'])
+})
+
+it('goes back to the order given by hand earlier when a row of another list is moved', async () => {
+  const mine = ['Charlie', 'Alpha', 'Delta', 'Bravo']
+  await saveListOrder({ top: mine.map((name) => `t:${hashOf(name)}` as const) })
+  await open({ [LIST_SORT_KEY]: 'name:asc' })
+  await expect.poll(drawn).toEqual(BY_NAME)
+  drag('Episode1', 'Episode2')
+  await expect.poll(drawn).toEqual([...mine, 'Series', 'Episode2', 'Episode1', 'Episode3'])
+})
+
+it('moves no row of a group just made by dropping one torrent on another, nor the group, with a row elsewhere', async () => {
+  await open({ [LIST_SORT_KEY]: 'name:asc' })
+  await expect.poll(drawn).toEqual(BY_NAME)
+  drag('Alpha', 'Bravo', true)
+  await page.getByRole('dialog').getByRole('textbox').fill('Trilogy')
+  press('Save', '[role="dialog"]')
+  await expect.poll(() => document.querySelector('.toast')?.textContent).toContain('Trilogy')
+  await expect.poll(drawn).toEqual(['Charlie', 'Delta', 'Series', ...EPISODES, 'Trilogy', 'Alpha', 'Bravo'])
+  drag('Episode1', 'Episode2')
+  await expect.poll(drawn).toEqual(['Charlie', 'Delta', 'Series', 'Episode2', 'Episode1', 'Episode3', 'Trilogy', 'Alpha', 'Bravo'])
+})
+
+it('still puts what is new first in a list nobody arranged, after a move inside a group under Custom', async () => {
+  await open({ [LIST_SORT_KEY]: 'custom:asc' })
+  const films = FILMS.toReversed()
+  await expect.poll(drawn).toEqual(['Series', 'Episode3', 'Episode2', 'Episode1', ...films])
+  drag('Episode3', 'Episode2')
+  await expect.poll(drawn).toEqual(['Series', 'Episode2', 'Episode3', 'Episode1', ...films])
+  await createGroup('Newest', [hashOf('Alpha')])
+  await expect.poll(() => drawn()[0]).toBe('Newest')
 })

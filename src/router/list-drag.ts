@@ -247,6 +247,16 @@ export const resolveDrop = ({
   return null
 }
 
+/** The lists that `order` has nothing for, nobody having arranged them by hand yet, as `entries` has them. */
+export const unarrangedLists = (entries: readonly LibraryEntry[], order: ListOrder): Partial<ListOrder> => ({
+  ...(order.top.length ? {} : { top: visibleTopKeys(entries) }),
+  groups: Object.fromEntries(entries.flatMap((entry) => (
+    entry.kind === 'group' && !order.groups[entry.group.id]?.members.length
+      ? [[entry.group.id, { updatedAt: 0, members: groupMemberKeys(entry.summary) }]]
+      : []
+  ))),
+})
+
 /** Replaces `t:targetHash` with `g:groupId` and removes `t:draggedHash` when custom top order is active. */
 export const buildNewGroupTopOrder = (
   entries: readonly LibraryEntry[],

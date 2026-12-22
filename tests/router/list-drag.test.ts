@@ -6,7 +6,7 @@ import type { ListOrder } from '../../src/torrent/list-order'
 import type { Torrent } from '../../src/torrent/types'
 
 import { summarizeGroup } from '../../src/torrent/group-rows'
-import { buildNewGroupTopOrder, moveEntryByStep, parseChildKey, resolveDrop, rowDragAttrs, type RowDragActions } from '../../src/router/list-drag'
+import { buildNewGroupTopOrder, moveEntryByStep, parseChildKey, resolveDrop, rowDragAttrs, unarrangedLists, type RowDragActions } from '../../src/router/list-drag'
 
 const makeTorrent = (infoHash: string, name = infoHash): Torrent => ({
   id: infoHash,
@@ -268,6 +268,15 @@ describe('list-drag pure helpers', () => {
       draggedHash: H1,
       removeFromGroupId: 'g1',
     })
+  })
+
+  it('takes the order of a list from the rows only where nobody arranged it by hand', () => {
+    const top = ['g:g1', 'g:g2', `t:${H4}`]
+    const g2 = { updatedAt: 0, members: [H3] }
+    expect(unarrangedLists(entries, emptyOrder)).toEqual({ top, groups: { g1: { updatedAt: 0, members: [H1, H2] }, g2 } })
+    // g2 was arranged once, and none of its torrents are left in that order
+    const arranged = { g1: { updatedAt: 5, members: [H2, H1] }, g2: { updatedAt: 5, members: [] } }
+    expect(unarrangedLists(entries, { updatedAt: 5, top: [`t:${H4}`], groups: arranged })).toEqual({ groups: { g2 } })
   })
 
   it('builds replacement top order on new-group creation and computes step moves', () => {
