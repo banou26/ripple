@@ -12,6 +12,7 @@ import { NORMALIZE_VOLUME_KEY, normalizeVolumeSaved } from '../router/normalize-
 import { AUDIO_LANGUAGE_KEY, OFF, SUBTITLE_LANGUAGE_KEY } from '../router/track-languages'
 import { ADD_DIALOG_KEY, dialogEnabled } from './add-options'
 import * as clientModule from './client'
+import { isUnreadable } from './cloud-errors'
 import { PLAYER_VOLUME_KEY } from './constants'
 import { accountTag } from './groups'
 import {
@@ -697,11 +698,6 @@ const isAbsent = (err: unknown, message: string): boolean =>
   || (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND'
   || /not found/i.test(message)
   || /\(404\)/.test(message)
-
-const isUnreadable = (err: unknown): boolean => {
-  const message = (err as { message?: string } | null)?.message ?? ''
-  return message.startsWith('fkn:e2e-integrity') || message.startsWith('fkn:e2e-stale-epoch')
-}
 
 const bounded = <T>(work: Promise<T>, fallback: T, ms = BROKER_TIMEOUT): Promise<T> => {
   work.catch(() => {})

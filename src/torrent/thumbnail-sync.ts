@@ -2,6 +2,7 @@ import { get, set } from 'idb-keyval'
 
 import * as cloudFs from '@fkn/lib/cloud/fs'
 
+import { isUnreadable } from './cloud-errors'
 import { thumbnailKey } from './library'
 import { loadCachedThumbnails, thumbnailFor } from './thumbnail-store'
 
@@ -59,15 +60,16 @@ const readNameKey = async (): Promise<Uint8Array<ArrayBuffer> | null> => {
     const bytes = bytesOf(await cloudFs.promises.readFile(NAME_KEY_PATH))
     return bytes.byteLength === KEY_BYTES ? bytes : null
   } catch (err) {
-    if (cloudFs.isNotFound(err)) return null
+    if (cloudFs.isNotFound(err) || isUnreadable(err)) return null
     throw err
   }
 }
 
 /**
  * Made only when the store says there is none, since replacing a key renames every picture out of
- * reach. Read back after the write, which narrows but cannot close the window in which two devices
- * making one at once each keep their own: the store has no compare-and-swap.
+ * reach, or when the account's reset of its storage key has put them out of reach already. Read back
+ * after the write, which narrows but cannot close the window in which two devices making one at once
+ * each keep their own: the store has no compare-and-swap.
  */
 const loadNameKey = async (): Promise<CryptoKey> => {
   let bytes = await readNameKey()

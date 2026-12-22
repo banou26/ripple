@@ -8,6 +8,7 @@ import { account } from '@fkn/lib'
 import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { getTorrentClient } from './client'
+import { isUnreadable } from './cloud-errors'
 import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_KEY } from './constants'
 import { elect } from './engine-election'
 import { hasWebLocks } from './engine-protocol'
@@ -152,11 +153,6 @@ const isAbsent = (err: unknown, message: string): boolean =>
   (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND'
   || /not found/i.test(message)
   || /\(404\)/.test(message)
-
-const isUnreadable = (err: unknown): boolean => {
-  const message = (err as { message?: string })?.message ?? ''
-  return message.startsWith('fkn:e2e-integrity') || message.startsWith('fkn:e2e-stale-epoch')
-}
 
 const bounded = <T>(work: Promise<T>, fallback: T, ms = BROKER_TIMEOUT): Promise<T> =>
   Promise.race([
@@ -588,14 +584,10 @@ export const useCloudBackup = (): SyncState => {
       resetThumbnailSync()
       // another name is another account or the same one renamed, and a list synced with this account stays
       if (switched && verified) {
-        try {
-          const same = await bounded<boolean | null>(listIsThisAccounts(), null)
-          verified = same !== null
-          switched = !same
-        } catch (err) {
-          verified = isUnreadable(err)
-        }
+        const same = await bounded<boolean | null>(listIsThisAccounts(), null).catch(() => null)
         if (stale()) return
+        verified = same !== null
+        switched = !same
       }
       if (switched && !verified) {
         setStatus('error', 'switch-unverified')

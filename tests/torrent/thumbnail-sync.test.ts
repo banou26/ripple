@@ -23,6 +23,8 @@ let writeFails = false
 let listFails: (dir: string) => boolean = () => false
 /** Bytes another device's key write lands with, after this device's own. */
 let theirKey: Uint8Array | null = null
+/** The stored key was sealed before the account reset its storage key, so nothing opens it. */
+let keySealedBefore = false
 
 const notFound = () => Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
 
@@ -38,6 +40,7 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
     readFile: async (path: string) => {
       reads.push(String(path))
       if (readFails(String(path))) throw new Error('broker said no')
+      if (path === NAME_KEY_PATH && keySealedBefore) throw new Error('fkn:e2e-stale-epoch: this file is encrypted under a previous key you reset')
       const hit = cloudFiles.get(String(path))
       if (!hit) throw notFound()
       return hit
@@ -45,6 +48,7 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
     writeFile: async (path: string, data: Uint8Array) => {
       writes.push(String(path))
       if (writeFails) throw new Error('broker said no')
+      if (path === NAME_KEY_PATH) keySealedBefore = false
       cloudFiles.set(String(path), path === NAME_KEY_PATH && theirKey ? theirKey : data)
     },
     unlink: async (path: string) => {
@@ -90,7 +94,7 @@ const HASH = 'a'.repeat(40)
 beforeEach(() => {
   store.clear(); cloudFiles.clear(); local.clear()
   reads.length = 0; writes.length = 0; unlinks.length = 0; listings.length = 0; loaded.length = 0
-  readFails = () => false; writeFails = false; listFails = () => false; theirKey = null
+  readFails = () => false; writeFails = false; listFails = () => false; theirKey = null; keySealedBefore = false
   cloudFiles.set(NAME_KEY_PATH, KEY)
   resetThumbnailSync()
 })
@@ -260,6 +264,16 @@ describe('naming a picture so the account cannot tell which torrent it is', () =
     await syncThumbnails([HASH])
     expect(writes).toEqual([])
     expect(cloudFiles.get(NAME_KEY_PATH)).toBe(KEY)
+  })
+
+  it('makes a new key when the account reset its storage key, which nothing opens the old one after', async () => {
+    keySealedBefore = true
+    local.add(HASH)
+    store.set('ripple:thumb:' + HASH, blob())
+    await syncThumbnails([HASH])
+    const made = cloudFiles.get(NAME_KEY_PATH)!
+    expect(made).not.toBe(KEY)
+    expect(pictureWrites()).toEqual([await pathOf(HASH, made)])
   })
 
   it('ends on the key that landed when two devices make one at once', async () => {
