@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "メタデータはまだ届いていません",
   "The torrent this was built from is no longer stored": "これの作成元の Torrent はもう保存されていません",
   "There are no files in there to put in a torrent": "Torrent にできるファイルがありません",
+  "They leave your library on every device.": "すべてのデバイスのライブラリから削除されます。",
   "This deletes the {size} already downloaded.": "ダウンロード済みの{size}が削除されます。",
   "This deletes the {size} already downloaded. You can download it again later.": "ダウンロード済みの{size}が削除されます。後で再ダウンロードできます。",
   "This file is too large to save here.": "このファイルは大きすぎるため、ここでは保存できません。",

@@ -473,6 +473,10 @@ describe('the torrent option list', () => {
       expect(removalWords([torrent({ id: 'made', saveTo: 'source' })], inFolder)).toEqual(stay)
       expect(removalWords([torrent({ id: 'kept' }), torrent({ id: 'made', saveTo: 'source' })], inFolder)).toEqual(stay)
     })
+
+    it('says the library loses them everywhere when none is on this device, and offers no box to skip it', () => {
+      expect(removalWords([], inFolder)).toEqual({ body: 'They leave your library on every device.', confirmLabel: 'Remove' })
+    })
   })
 
   /**

@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "Meta veri henüz gelmedi",
   "The torrent this was built from is no longer stored": "Bunun oluşturulduğu torrent artık kayıtlı değil",
   "There are no files in there to put in a torrent": "Torrent'e konacak dosya yok",
+  "They leave your library on every device.": "Tüm cihazlarda kütüphanenizden kaldırılırlar.",
   "This deletes the {size} already downloaded.": "Bu işlem indirilmiş {size} veriyi siler.",
   "This deletes the {size} already downloaded. You can download it again later.": "Bu işlem indirilmiş {size} veriyi siler. Daha sonra yeniden indirebilirsiniz.",
   "This file is too large to save here.": "Bu dosya burada kaydedilemeyecek kadar büyük.",

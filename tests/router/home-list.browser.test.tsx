@@ -30,14 +30,14 @@ vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, u
 const real = await import('../../src/torrent/client')
 const { default: Home } = await import('../../src/router/home')
 
-/** Opens the library with the choices the page `kept`, by their storage keys. */
-const open = async (kept: Record<string, string> = {}) => {
+/** Opens the library with the choices the page `kept`, by their storage keys, on a device that has the torrents of `here`. */
+const open = async (kept: Record<string, string> = {}, here = NAMES) => {
   const id = await createGroup('Series', EPISODES.map(hashOf))
   localStorage.setItem(LIST_EXPANDED_GROUPS_KEY, JSON.stringify([id]))
   for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value)
   engine.start(
-    NAMES.map((name, i) => entry(hashOf(name), { name, magnet: magnetOf(name), addedAt: i + 1 })),
-    NAMES.map((name, i) => ({ handle: i + 1, magnet: magnetOf(name) })), false,
+    NAMES.map((name, i) => entry(hashOf(name), { name, magnet: magnetOf(name), addedAt: i + 1, started: here.includes(name) })),
+    here.map((name, i) => ({ handle: i + 1, magnet: magnetOf(name) })), false,
   )
   await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
   await expect.poll(() => document.querySelector('.list-toolbar')).toBeTruthy()
@@ -86,4 +86,35 @@ it.each([
   press('Save', '[role="dialog"]')
   await expect.poll(() => document.querySelector('.toast')?.textContent).toBe('\u2068Weekend\u2069 added')
   await expect.poll(rows).toEqual([...NAMES, 'Series', ...(listed ? ['Weekend'] : [])])
+})
+
+/** How many torrents the page asked the engine to take off the list, on this device or not. */
+const removed = () => engine.posted.filter(({ type }) => type === 'remove' || type === 'remove-missing').length
+const question = () => document.querySelector('[role="dialog"]')?.textContent
+
+it.each([
+  ['none', [], 'They leave your library on every device.', 'Remove'],
+  ['one', ['Alpha'], 'This deletes the 0 B already downloaded.', 'Remove and delete'],
+])('asks before ticked torrents leave the library, with %s of them on this device', async (_, here, words, yes) => {
+  const answer = async (text: string) => {
+    document.querySelector<HTMLElement>('.bulk-bar button.danger')!.click()
+    await expect.poll(question).toContain(`Remove 7 torrents?${words}`)
+    press(text, '[role="dialog"]')
+    await expect.poll(question).toBeUndefined()
+  }
+  await open({}, here)
+  await page.getByRole('checkbox', { name: 'Select all' }).click()
+  await answer('Cancel')
+  expect(removed()).toBe(0)
+  await answer(yes)
+  await expect.poll(removed).toBe(7)
+})
+
+it('removes one torrent that is not on this device from its own options without a question', async () => {
+  await open({}, [])
+  document.querySelector<HTMLElement>('button[aria-label="Options for Alpha"]')!.click()
+  await expect.poll(question).toContain('Remove from the library')
+  press('Remove from the library', '[role="dialog"]')
+  await expect.poll(removed).toBe(1)
+  expect(question()).toBeUndefined()
 })

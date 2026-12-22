@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "中繼資料尚未到達",
   "The torrent this was built from is no longer stored": "建立此內容所用的 torrent 已不再保存",
   "There are no files in there to put in a torrent": "其中沒有可放入 torrent 的檔案",
+  "They leave your library on every device.": "它們會從你所有裝置的資料庫中移除。",
   "This deletes the {size} already downloaded.": "這會刪除已下載的{size}。",
   "This deletes the {size} already downloaded. You can download it again later.": "這會刪除已下載的{size}。你之後可以重新下載。",
   "This file is too large to save here.": "此檔案太大，無法在此儲存。",

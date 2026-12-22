@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "मेटाडेटा अभी नहीं आया",
   "The torrent this was built from is no longer stored": "जिस टॉरेंट से यह बना था, वह अब सेव नहीं है",
   "There are no files in there to put in a torrent": "इसमें टॉरेंट में डालने लायक कोई फ़ाइल नहीं है",
+  "They leave your library on every device.": "ये हर डिवाइस पर आपकी लाइब्रेरी से हट जाएंगे।",
   "This deletes the {size} already downloaded.": "इससे पहले से डाउनलोड हुआ {size} मिट जाएगा।",
   "This deletes the {size} already downloaded. You can download it again later.": "इससे पहले से डाउनलोड हुआ {size} मिट जाएगा। आप इसे बाद में फिर से डाउनलोड कर सकते हैं।",
   "This file is too large to save here.": "यह फ़ाइल यहां सेव करने के लिए बहुत बड़ी है।",

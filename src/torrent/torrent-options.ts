@@ -669,12 +669,19 @@ export const buildTorrentOptions = (
 }
 
 /**
- * What the confirmation before removing `rows` with their files says. Removing never deletes from the person's folder,
- * nor the files a torrent made in place reads, so only the bytes of the other rows are named as deleted, and with none
- * of those it says the files stay. Only the deleting words carry `rememberKey`: a "Don't ask again" ticked under words
- * saying the files stay must never skip a later deletion.
+ * What the confirmation of a removal says, `rows` being the torrents of it that are on this device. With none, nothing
+ * is deleted here, and the library loses them on every device. Removing never deletes from the person's folder, nor the
+ * files a torrent made in place reads, so only the bytes of the other rows are named as deleted, and with none of those
+ * it says the files stay. Only the deleting words carry `rememberKey`: a "Don't ask again" ticked under any others must
+ * never skip a later deletion.
  */
 export const removalWords = (rows: readonly Torrent[], inFolder: (t: Torrent) => boolean): { body: string, confirmLabel: string, rememberKey?: string } => {
+  if (!rows.length) {
+    return {
+      body: intl.formatMessage({ id: 'They leave your library on every device.', defaultMessage: 'They leave your library on every device.' }),
+      confirmLabel: intl.formatMessage({ id: 'Remove', defaultMessage: 'Remove' }),
+    }
+  }
   const lost = rows.filter((t) => !inFolder(t) && t.saveTo !== 'source')
   if (!lost.length) {
     return {

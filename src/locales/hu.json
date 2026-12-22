@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "A metaadatok még nem érkeztek meg",
   "The torrent this was built from is no longer stored": "Az a torrent, amelyből ez készült, már nincs tárolva",
   "There are no files in there to put in a torrent": "Nincsenek benne fájlok, amelyeket torrentbe lehetne tenni",
+  "They leave your library on every device.": "Minden eszközön kikerülnek a könyvtáradból.",
   "This deletes the {size} already downloaded.": "Ez törli a már letöltött adatokat ({size}).",
   "This deletes the {size} already downloaded. You can download it again later.": "Ez törli a már letöltött adatokat ({size}). Később újra letöltheted.",
   "This file is too large to save here.": "Ez a fájl túl nagy ahhoz, hogy itt menthető legyen.",

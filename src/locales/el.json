@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "Τα μεταδεδομένα δεν έχουν φτάσει ακόμα",
   "The torrent this was built from is no longer stored": "Το torrent από το οποίο δημιουργήθηκε αυτό δεν είναι πια αποθηκευμένο",
   "There are no files in there to put in a torrent": "Δεν υπάρχουν εκεί αρχεία για να μπουν σε torrent",
+  "They leave your library on every device.": "Αφαιρούνται από τη βιβλιοθήκη σας σε κάθε συσκευή.",
   "This deletes the {size} already downloaded.": "Θα διαγραφούν τα δεδομένα που έχουν ήδη ληφθεί ({size}).",
   "This deletes the {size} already downloaded. You can download it again later.": "Θα διαγραφούν τα δεδομένα που έχουν ήδη ληφθεί ({size}). Μπορείτε να το κατεβάσετε ξανά αργότερα.",
   "This file is too large to save here.": "Αυτό το αρχείο είναι πολύ μεγάλο για να αποθηκευτεί εδώ.",

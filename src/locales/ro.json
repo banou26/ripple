@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "Metadatele nu au sosit încă",
   "The torrent this was built from is no longer stored": "Torrentul din care a fost creat nu mai este stocat",
   "There are no files in there to put in a torrent": "Nu există acolo fișiere de pus într-un torrent",
+  "They leave your library on every device.": "Dispar din biblioteca dvs. pe toate dispozitivele.",
   "This deletes the {size} already downloaded.": "Se vor șterge datele deja descărcate ({size}).",
   "This deletes the {size} already downloaded. You can download it again later.": "Se vor șterge datele deja descărcate ({size}). Puteți descărca din nou mai târziu.",
   "This file is too large to save here.": "Acest fișier este prea mare pentru a fi salvat aici.",

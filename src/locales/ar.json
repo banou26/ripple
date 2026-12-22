@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "لم تصل البيانات الوصفية بعد",
   "The torrent this was built from is no longer stored": "التورنت الذي أُنشئ منه هذا لم يعد محفوظًا",
   "There are no files in there to put in a torrent": "لا توجد ملفات هناك لوضعها في تورنت",
+  "They leave your library on every device.": "تُزال من مكتبتك على كل الأجهزة.",
   "This deletes the {size} already downloaded.": "سيُحذف ما تم تنزيله بالفعل: {size}.",
   "This deletes the {size} already downloaded. You can download it again later.": "سيُحذف ما تم تنزيله بالفعل: {size}. يمكنك تنزيله مجددًا لاحقًا.",
   "This file is too large to save here.": "هذا الملف أكبر من أن يُحفظ هنا.",

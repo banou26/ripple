@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "Metadatan har inte kommit än",
   "The torrent this was built from is no longer stored": "Torrenten som det här skapades från finns inte längre sparad",
   "There are no files in there to put in a torrent": "Det finns inga filer där att lägga i en torrent",
+  "They leave your library on every device.": "De försvinner från ditt bibliotek på alla enheter.",
   "This deletes the {size} already downloaded.": "Det här raderar de {size} som redan har hämtats.",
   "This deletes the {size} already downloaded. You can download it again later.": "Det här raderar de {size} som redan har hämtats. Du kan hämta den igen senare.",
   "This file is too large to save here.": "Filen är för stor för att sparas här.",

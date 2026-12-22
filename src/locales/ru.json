@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "Метаданные ещё не получены",
   "The torrent this was built from is no longer stored": "Торрент, из которого это было создано, больше не сохранён",
   "There are no files in there to put in a torrent": "Здесь нет файлов для торрента",
+  "They leave your library on every device.": "Они исчезнут из вашей библиотеки на всех устройствах.",
   "This deletes the {size} already downloaded.": "Будут удалены уже загруженные данные: {size}.",
   "This deletes the {size} already downloaded. You can download it again later.": "Будут удалены уже загруженные данные: {size}. Вы сможете скачать их позже.",
   "This file is too large to save here.": "Этот файл слишком большой, чтобы сохранить его здесь.",

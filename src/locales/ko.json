@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "메타데이터가 아직 도착하지 않았어요",
   "The torrent this was built from is no longer stored": "이 항목을 만든 토렌트가 더 이상 저장되어 있지 않아요",
   "There are no files in there to put in a torrent": "토렌트에 넣을 파일이 없어요",
+  "They leave your library on every device.": "모든 기기의 라이브러리에서 제거돼요.",
   "This deletes the {size} already downloaded.": "이미 다운로드한 데이터 {size}도 삭제돼요.",
   "This deletes the {size} already downloaded. You can download it again later.": "이미 다운로드한 데이터 {size}도 삭제돼요. 나중에 다시 다운로드할 수 있어요.",
   "This file is too large to save here.": "이 파일은 너무 커서 여기에 저장할 수 없어요.",

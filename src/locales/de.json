@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "Die Metadaten sind noch nicht da",
   "The torrent this was built from is no longer stored": "Der Torrent, aus dem das erstellt wurde, ist nicht mehr gespeichert",
   "There are no files in there to put in a torrent": "Darin sind keine Dateien für einen Torrent",
+  "They leave your library on every device.": "Sie verschwinden auf allen Geräten aus deiner Bibliothek.",
   "This deletes the {size} already downloaded.": "Dadurch werden die bereits geladenen {size} gelöscht.",
   "This deletes the {size} already downloaded. You can download it again later.": "Dadurch werden die bereits geladenen {size} gelöscht. Du kannst ihn später erneut laden.",
   "This file is too large to save here.": "Diese Datei ist zu groß, um sie hier zu speichern.",

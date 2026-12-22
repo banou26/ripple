@@ -458,6 +458,7 @@
   "The metadata has not arrived yet": "ข้อมูลเมตายังมาไม่ถึง",
   "The torrent this was built from is no longer stored": "ทอร์เรนต์ต้นทางของรายการนี้ไม่ได้จัดเก็บไว้แล้ว",
   "There are no files in there to put in a torrent": "ในนั้นไม่มีไฟล์ที่จะใส่ในทอร์เรนต์",
+  "They leave your library on every device.": "จะถูกนำออกจากคลังของคุณในทุกอุปกรณ์",
   "This deletes the {size} already downloaded.": "การดำเนินการนี้จะลบ {size} ที่ดาวน์โหลดแล้ว",
   "This deletes the {size} already downloaded. You can download it again later.": "การดำเนินการนี้จะลบ {size} ที่ดาวน์โหลดแล้ว คุณสามารถดาวน์โหลดอีกครั้งได้ภายหลัง",
   "This file is too large to save here.": "ไฟล์นี้ใหญ่เกินกว่าจะบันทึกที่นี่",

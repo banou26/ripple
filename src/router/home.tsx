@@ -3073,7 +3073,7 @@ const Home = () => {
   const rowNow = (t: Torrent) => torrentsRef.current.find((row) => pickable(row) && row.infoHash === t.infoHash)
 
   const onRemove = async (t: Torrent) => {
-    // A torrent whose files are already gone has nothing to destroy, so asking would be noise.
+    // one torrent, named by its own options and with no files here to delete, goes without a question
     if (t.state === 'missing') { removeRow(t); return }
     const ok = await confirm({
       title: intl.formatMessage({ id: 'Remove {name}?', defaultMessage: 'Remove {name}?' }, { name: t.name }),
@@ -3712,15 +3712,12 @@ const Home = () => {
     else showToast(copied)
   }
   const removePicked = async () => {
-    const live = bulk.rows.filter((t) => t.state !== 'missing')
-    if (live.length) {
-      const ok = await confirm({
-        title: intl.formatMessage({ id: '{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}', defaultMessage: '{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}' }, { count: bulk.rows.length }),
-        ...removalWords(live, inFolder),
-        tone: 'danger',
-      })
-      if (!ok) return
-    }
+    const ok = await confirm({
+      title: intl.formatMessage({ id: '{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}', defaultMessage: '{count, plural, one {Remove {count} torrent?} other {Remove {count} torrents?}}' }, { count: bulk.rows.length }),
+      ...removalWords(bulk.rows.filter((t) => t.state !== 'missing'), inFolder),
+      tone: 'danger',
+    })
+    if (!ok) return
     // Unticks each one sent. A row still reconnecting after a handover is sent nothing and stays ticked, so the bar
     // comes back with it rather than the removal looking done.
     const pickedHashesToPrune: string[] = []
