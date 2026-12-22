@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import { get } from 'idb-keyval'
 
 import { isFramed } from '../utils/framed'
+import { pageWork } from '../utils/page-work'
 import { getTorrentClient } from './client'
 import { ACK, CHUNK, CREDIT, DONE, GIVE, STOP, TAKE, createPieceCheck, fits, layoutOf, resumeWith } from './handover'
 import { LIST_KEY, cacheSavePathFor } from './library'
@@ -183,7 +184,7 @@ export const useTakeFromPlayer = (infoHash: string | null, fallback: () => void)
       if (!list || list.some((e) => sameInfoHash(e.infoHash, infoHash))) return
       const player = window.opener as Window | null
       const took = !!player && !player.closed && await navigator.storage.getDirectory()
-        .then((root) => takeFromPlayer({ client: getTorrentClient(), infoHash, player, origin: location.origin, root }))
+        .then((root) => pageWork(() => takeFromPlayer({ client: getTorrentClient(), infoHash, player, origin: location.origin, root })))
         .catch(() => false)
       if (!took) latest.current()
     })()

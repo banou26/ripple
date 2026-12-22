@@ -9,6 +9,7 @@ import { LIST_KEY } from '../../src/torrent/library'
 import { bencode, infoHashOf, raw } from '../../src/torrent/make-torrent'
 import { decode } from '../../src/torrent/torrent-file'
 import { giveToRipple, takeFromPlayer, useGiveToRipple, useTakeFromPlayer } from '../../src/torrent/use-handover'
+import { pageWorkRunning } from '../../src/utils/page-work'
 
 // what the two hooks reach for: the page's engine, the stored library, and whether the page is framed
 const page = vi.hoisted(() => ({ client: {} as Record<string, unknown>, store: new Map<string, unknown>() }))
@@ -341,6 +342,18 @@ describe('the Ripple tab opened from the player', () => {
     await sleep(300)
     expect(listed.asked, 'a torrent already listed was copied again').toEqual([])
     expect(offered).toBe(1)
+  })
+
+  // the player is asked once, so a copy cut short by a reload or by a new engine is not taken up again
+  it('holds back an update and a change of the VPN until the player is done', async () => {
+    const asked = player()
+    let offered = 0
+    renderHook(() => useTakeFromPlayer('e'.repeat(40), () => { offered++ }))
+    await expect.poll(() => asked.asked).toHaveLength(1)
+    expect(await pageWorkRunning()).toBe(true)
+    asked.frame.remove()
+    await expect.poll(() => offered).toBe(1)
+    await expect.poll(pageWorkRunning).toBe(false)
   })
 
   it('asks the player nothing for a torrent the library lists in hex and the link names in base32', async () => {

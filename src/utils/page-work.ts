@@ -6,8 +6,9 @@ let running = 0
 
 /**
  * Runs work that lives in this page and that an update would throw away: a save to disk, creating a
- * torrent, moving files. While any of it runs, in this page or any other Ripple page of the origin,
- * the update gate neither reloads nor takes a new worker over (see use-ripple-update.ts).
+ * torrent, moving files, taking a torrent over from a player. While any of it runs, in this page or any
+ * other Ripple page of the origin, the update gate neither reloads nor takes a new worker over (see
+ * use-ripple-update.ts), and a change of the VPN waits.
  *
  * `work` runs synchronously up to its first await, so a picker or sink it opens there keeps the
  * click's activation. Other pages see it through a shared Web Lock, which the browser also lets go
