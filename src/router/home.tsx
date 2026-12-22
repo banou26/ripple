@@ -51,7 +51,7 @@ import {
   PAGE_BG, STATE_DOWN, STATE_UP, SUNKEN_BG, SURFACE_BG,
   TEXT, TEXT_MUTED, WARN,
 } from '../theme'
-import { pickVideoFile, watchHref } from '../torrent/watch'
+import { watchHref } from '../torrent/watch'
 import { forgetThumbnail } from '../torrent/thumbnail-store'
 import { forgetSyncedThumbnails } from '../torrent/thumbnail-sync'
 import { useThumbnail, useThumbnailGeneration } from '../torrent/use-thumbnails'
@@ -73,7 +73,7 @@ import { NO_INBOUND, inboundLabel } from '../torrent/inbound'
 import { formatDuration } from '../torrent/uptime'
 import { hint } from '../components/hint'
 import { SampleOffer } from '../components/sample-offer'
-import { contentFiles, finished, isIncomplete, leavesFilesOut, stopped } from '../torrent/types'
+import { chosenFiles, contentFiles, finished, isIncomplete, leavesFilesOut, onlyChosenFile, stopped } from '../torrent/types'
 import { TorrentDetailDock } from './torrent-detail'
 import { VpnSwitch } from '../components/vpn-switch'
 import { vpnOffAvailable } from '../torrent/vpn-setting'
@@ -1966,8 +1966,7 @@ const RowGraph = ({ down, up }: { down: number[], up: number[] }) => {
 
 // fileIndex -1 tracks a whole-torrent zip save (never collides with a real file).
 const savingKey = (id: string, fileIndex: number) => `${id}:${fileIndex}`
-// what a row's Save writes: the only file of its torrent, or all of them as one .zip
-const rowSavingKey = (t: Torrent) => savingKey(t.id, contentFiles(t.files).length > 1 ? -1 : pickVideoFile(t.files))
+const rowSavingKey = (t: Torrent) => savingKey(t.id, onlyChosenFile(t)?.index ?? -1)
 
 type RowProps = {
   t: Torrent
@@ -2204,8 +2203,7 @@ export const TorrentRow = memo(({
     )
   }
   const href = watchHref(t)
-  const mainIndex = pickVideoFile(t.files)
-  const multi = contentFiles(t.files).length > 1
+  const only = onlyChosenFile(t)
   const complete = t.progress >= 1
   // 'retrying' is not stopped, it is waiting out a backoff, so the control still offers to pause it
   const running = !stopped(t)
@@ -2356,12 +2354,12 @@ export const TorrentRow = memo(({
                   an action with no outcome. */}
               {!!t.files?.length && complete && !savedToUserStorage && (
                 <button
-                  onClick={() => multi ? onSaveZip(t) : onSave(t, mainIndex)}
+                  onClick={() => only ? onSave(t, only.index) : onSaveZip(t)}
                   disabled={saving != null}
-                  {...hint(multi ? intl.formatMessage({ id: 'Save as a zip', defaultMessage: 'Save as a zip' }) : intl.formatMessage({ id: 'Save to disk', defaultMessage: 'Save to disk' }))}
-                  aria-label={multi
-                    ? intl.formatMessage({ id: 'Save {name} as a zip', defaultMessage: 'Save {name} as a zip' }, { name: t.name })
-                    : intl.formatMessage({ id: 'Save {name} to disk', defaultMessage: 'Save {name} to disk' }, { name: t.name })}
+                  {...hint(only ? intl.formatMessage({ id: 'Save to disk', defaultMessage: 'Save to disk' }) : intl.formatMessage({ id: 'Save as a zip', defaultMessage: 'Save as a zip' }))}
+                  aria-label={only
+                    ? intl.formatMessage({ id: 'Save {name} to disk', defaultMessage: 'Save {name} to disk' }, { name: t.name })
+                    : intl.formatMessage({ id: 'Save {name} as a zip', defaultMessage: 'Save {name} as a zip' }, { name: t.name })}
                 >
                   {saving != null
                     ? <span className="saving">{writePercent(saving)}</span>
@@ -3246,7 +3244,7 @@ const Home = () => {
     limitRate: (direction) => setRateEdit({ scope: { torrent: t.id }, direction }),
     // the row's Watch is a <Link>; from a menu it has to navigate itself
     watch: () => { const href = watchHref(t); if (href) void navigate(href) },
-    save: () => (contentFiles(t.files).length > 1 ? onSaveZip(t) : onSave(t, pickVideoFile(t.files))),
+    save: () => { const only = onlyChosenFile(t); if (only) onSave(t, only.index); else onSaveZip(t) },
     embed: () => { void subjectOf(t).then(openEmbed) },
     retryNow: () => retry(Number(t.id)),
     start: () => { if (t.infoHash) start(t.infoHash) },
@@ -3287,10 +3285,11 @@ const Home = () => {
   }, [client, intl, showToast])
 
   const onSaveZip = useCallback((t: Torrent) => {
-    if (!contentFiles(t.files).length) return
+    const files = chosenFiles(t)
+    if (!files.length) return
     const key = savingKey(t.id, -1)
     setSaving((s) => ({ ...s, [key]: 0 }))
-    saveTorrentAsZipToDisk(client, Number(t.id), t.name, t.files ?? [], (f) => setSaving((s) => ({ ...s, [key]: f })))
+    saveTorrentAsZipToDisk(client, Number(t.id), t.name, files, (f) => setSaving((s) => ({ ...s, [key]: f })))
       .catch((error) => { if (!isSaveCancelled(error)) showToast(intl.formatMessage({ id: 'Saving {name} failed', defaultMessage: 'Saving {name} failed' }, { name: t.name })) })
       .finally(() => setSaving((s) => { const { [key]: _, ...rest } = s; return rest }))
   }, [client, intl, showToast])

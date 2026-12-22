@@ -9,7 +9,7 @@ import { magnetParam } from './magnet'
 import { hasPlayableFile } from './watch'
 import { moveReadiness, pendingLabel } from './save-location'
 import { limitLabel } from './rate-limits'
-import { contentFiles, finished, isIncomplete, leavesFilesOut, stopped } from './types'
+import { contentFiles, finished, isIncomplete, leavesFilesOut, onlyChosenFile, stopped } from './types'
 
 /**
  * What a user may change about one torrent, defined once and rendered twice.
@@ -150,7 +150,7 @@ export interface TorrentOptionActions {
   limitRate: (direction: 'down' | 'up') => void
   /** Open the player. Only reachable when the torrent has something playable in it. */
   watch: () => void
-  /** Write it out: one file to disk, or the whole torrent as a zip when there is more than one. */
+  /** Write its chosen files out: the one there is, or a zip of several. */
   save: () => void
   /** Open the embed builder for this torrent. */
   embed: () => void
@@ -211,7 +211,6 @@ export const buildTorrentOptions = (
   // error keeps auto-management on as well, and a resume does not clear one
   const queueHolds = has(t, TORRENT_FLAG.paused) && has(t, TORRENT_FLAG.autoManaged) && t.state !== 'retrying'
 
-  const multi = contentFiles(t.files).length > 1
   const sessionLimits = context.sessionLimits ?? { down: 0, up: 0 }
 
   /**
@@ -265,7 +264,7 @@ export const buildTorrentOptions = (
     actions.push({
       kind: 'action',
       id: 'save',
-      label: multi ? intl.formatMessage({ id: 'Save as a zip', defaultMessage: 'Save as a zip' }) : intl.formatMessage({ id: 'Save to disk', defaultMessage: 'Save to disk' }),
+      label: onlyChosenFile(t) ? intl.formatMessage({ id: 'Save to disk', defaultMessage: 'Save to disk' }) : intl.formatMessage({ id: 'Save as a zip', defaultMessage: 'Save as a zip' }),
       run: a.save,
     })
   }

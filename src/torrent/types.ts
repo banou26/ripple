@@ -45,6 +45,12 @@ export const chosenFiles = (t: { files?: TorrentFile[], wantedFiles?: number[] }
   return contentFiles(t.files).filter((file) => !wanted || wanted.has(file.index))
 }
 
+/** What a save of the torrent gives: this file, the only one it downloads, or with undefined a zip of its chosen files. */
+export const onlyChosenFile = (t: { files?: TorrentFile[], wantedFiles?: number[] }): TorrentFile | undefined => {
+  const chosen = chosenFiles(t)
+  return chosen.length === 1 ? chosen[0] : undefined
+}
+
 export const leavesFilesOut = (t: { files?: TorrentFile[], wantedFiles?: number[] }): boolean =>
   chosenFiles(t).length < contentFiles(t.files).length
 

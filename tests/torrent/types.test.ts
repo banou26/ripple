@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 
-import { chosenFiles, leavesFilesOut, stopped } from '../../src/torrent/types'
+import { chosenFiles, leavesFilesOut, onlyChosenFile, stopped } from '../../src/torrent/types'
 
 describe('the chosen files', () => {
   // the page asks this of every torrent on every state tick, twice a second; a pack of 80,000 files took 1.7 s when
@@ -17,6 +17,15 @@ describe('the chosen files', () => {
     expect(performance.now() - started, 'must not scale with the files times the choice').toBeLessThan(250)
     expect(chosen.length).toBe(79_999)
     expect(leavesFilesOut({ files, wantedFiles })).toBe(true)
+  })
+
+  it('are saved on their own when there is one, whatever padding or files left out are beside it', () => {
+    const pad = { name: '.pad/1', size: 1, index: 0, pad: true }
+    const [film, extras] = [{ name: 'film.mkv', size: 1, index: 1 }, { name: 'extras.mkv', size: 1, index: 2 }]
+    expect(onlyChosenFile({ files: [pad, film] })).toBe(film)
+    expect(onlyChosenFile({ files: [pad, film, extras], wantedFiles: [2] })).toBe(extras)
+    expect(onlyChosenFile({ files: [pad, film, extras] })).toBeUndefined()
+    expect(onlyChosenFile({})).toBeUndefined()
   })
 })
 
