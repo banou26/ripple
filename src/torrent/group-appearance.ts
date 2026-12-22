@@ -156,7 +156,11 @@ export const takeGroupAppearance = async (tag: string | null, incoming: unknown,
   return items
 }
 
-/** Updates one group's icon and forgets any replaced local custom image, returning its cache key for cloud cleanup. */
+/**
+ * Updates one group's icon and forgets any replaced local custom image, returning its cache key for cloud cleanup. A
+ * group with no record here shows the default icon, so asking for that one records nothing: a record would beat the
+ * icon another device chose and this one has not received.
+ */
 export const setGroupIcon = async (id: string, icon: GroupIcon): Promise<string | null> => {
   const tag = await syncedTag()
   let previousKey: string | null = null
@@ -167,7 +171,7 @@ export const setGroupIcon = async (id: string, icon: GroupIcon): Promise<string 
     if (prev?.icon.kind === 'image' && (icon.kind !== 'image' || icon.hash !== prev.icon.hash)) {
       previousKey = groupImageKey(id, prev.icon.hash)
     }
-    if (prev && JSON.stringify(prev.icon) === JSON.stringify(icon)) return stored
+    if (JSON.stringify(prev?.icon ?? DEFAULT_ICON) === JSON.stringify(icon)) return stored
     const at = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1)
     changed = true
     return { account: tag ?? stored?.account ?? null, items: mergeAppearance(items, [{ id, icon, updatedAt: at }]) }
