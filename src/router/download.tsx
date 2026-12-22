@@ -539,6 +539,17 @@ const style = css`
 const START_BY_ITSELF_MS = 2_000
 /** The links that started a save in this document. Per link, not per mount: going to the library and back mounts the page again, on the same link. */
 const startedLinks = new Set<string>()
+/**
+ * The links whose save ended in this tab, saved, cancelled or failed. An update reloads an open page and a browser
+ * restores its tabs, and neither may save the same film again. One that was cut off that way is not among them.
+ */
+const ENDED_SAVES_KEY = 'ripple:ended-saves'
+const endedSaves = (): string[] => {
+  try { return JSON.parse(sessionStorage.getItem(ENDED_SAVES_KEY) ?? '[]') as string[] } catch { return [] }
+}
+const saveEnded = (link: string) => {
+  try { sessionStorage.setItem(ENDED_SAVES_KEY, JSON.stringify([...new Set([...endedSaves(), link])])) } catch { /* blocked or full */ }
+}
 
 /** Whether this document is framed by another origin, which decides whether to offer a way out. */
 const framedByAnotherOrigin = (): boolean => {
@@ -984,6 +995,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
       })
       .finally(() => {
         abortRef.current = null
+        saveEnded(link)
         setJob(null)
         if (!mounted.current) return
         /*
@@ -1000,7 +1012,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
         plan()
         release()
       })
-  }, [client, handle, viewer, claim, release, plan, torrentName, intl])
+  }, [client, handle, viewer, claim, release, plan, torrentName, intl, link])
 
   const cancel = () => abortRef.current?.abort(Object.assign(new Error('cancelled'), { name: 'AbortError' }))
 
@@ -1057,9 +1069,9 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   /*
    * A link opened as its own page starts the save itself, a moment after its files are in, when the service worker
    * can hand it to the browser's downloads (the picker and the in-memory save need a click). Once a save has
-   * started, by itself or from a button, this document never starts one again for this link (`startedLinks`). The
-   * ticks are read when the wait ends, through a ref: every engine broadcast rebuilds `entries`, which as a dependency
-   * would restart the wait each time.
+   * started, by itself or from a button, this document never starts one again for this link (`startedLinks`), nor does
+   * a later one of this tab once it has ended (`endedSaves`). The ticks are read when the wait ends, through a ref:
+   * every engine broadcast rebuilds `entries`, which as a dependency would restart the wait each time.
    */
   const ownPage = typeof window !== 'undefined' && window.top === window.self
   const controlled = useControlled()
@@ -1067,7 +1079,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   useEffect(() => { entriesRef.current = entries })
   useEffect(() => {
     if (busy) startedLinks.add(link)
-    if (startedLinks.has(link) || !ready || !ownPage || !controlled) return
+    if (!ready || !ownPage || !controlled || startedLinks.has(link) || endedSaves().includes(link)) return
     const timer = window.setTimeout(() => {
       startedLinks.add(link)
       start(entriesRef.current, downloading, true)
