@@ -41,6 +41,11 @@ const { default: Home } = await import('../../src/router/home')
 const bytes = async () => new Uint8Array(await (await fetch(new URL('../../src/assets/sintel.torrent', import.meta.url))).arrayBuffer())
 const open = (at = '/') => render(<IntlRoot><MemoryRouter initialEntries={[at]}><Home/></MemoryRouter></IntlRoot>)
 const link = (magnet: string) => `/?add=${encodeURIComponent(magnet)}`
+const paste = (text: string) => {
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', text)
+  document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }))
+}
 
 /** What the engine was sent about torrents. */
 const sent = () => engine.double.posted.filter((message) => message.type !== 'set-seeding-policy')
@@ -157,5 +162,19 @@ it('leaves a download alone for a link that opens the installed app', async () =
   await told('Already in your list')
   expect(dialog()).toBeNull()
   expect(sent()).toEqual([])
+  await screen.unmount()
+})
+
+it('keeps a film opened in the player when its magnet is pasted, also while its row is still starting', async () => {
+  const screen = await open()
+  engine.double.start([entry(SINTEL, { magnet: MAGNET, ephemeral: true }), entry(KEPT)])
+  await expect.poll(() => document.querySelectorAll('.torrent').length).toBe(2)
+  paste(magnetOf(KEPT))
+  await told('Already in your list')
+  expect(sent()).toEqual([])
+
+  paste(MAGNET)
+  await told('Magnet added')
+  expect(sent()).toEqual([expect.objectContaining({ type: 'add-magnet', magnet: MAGNET, ephemeral: false })])
   await screen.unmount()
 })

@@ -98,21 +98,6 @@ test('the library boots, the engine reports in, and a first run offers the sampl
   await expect(row.locator('.badge')).not.toHaveText('Paused')
   await expect(row.locator('.temp')).toBeVisible()
 
-  await page.getByPlaceholder('Add a magnet link').fill(
-    'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel',
-  )
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  /*
-   * `.first()`, because a second status can be on screen and it is not this one.
-   *
-   * The page renders a storage warning as a `status` when the origin is low on room, which never
-   * happens on a roomy dev machine and happens on a CI runner, so the bare role matched two elements
-   * and failed strict mode. The assertion is about the add's answer, so it names it.
-   */
-  await expect(page.getByRole('status').filter({ hasText: 'Already in your list' }).first())
-    .toBeVisible()
-  await expect(page.locator('.torrent')).toHaveCount(1)
-
   await row.getByRole('button', { name: 'Pause' }).click()
   await expect(row.locator('.badge')).toHaveText('Paused')
   // and it STAYS stopped: a pause that quietly lifts itself is the failure this has always watched for
@@ -567,6 +552,17 @@ test('a magnet that names two torrents is refused rather than listed as one of t
   await expect(page.locator('.torrent')).toHaveCount(0)
 })
 
+test('the magnet of a temporary torrent keeps it', async ({ page }) => {
+  await page.goto('/')
+  const row = await addSample(page, { pause: true })
+  await expect(row.locator('.temp')).toBeVisible()
+  await page.getByPlaceholder('Add a magnet link').fill('magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Magnet added' }).first()).toBeVisible()
+  await expect(row.locator('.temp')).toHaveCount(0)
+  await expect(page.locator('.torrent')).toHaveCount(1)
+})
+
 test('a torrent in the list is known by its hash in base32 too, typed or sent by a link', async ({ page }) => {
   await page.goto('/')
   const field = page.getByPlaceholder('Add a magnet link')
@@ -576,11 +572,14 @@ test('a torrent in the list is known by its hash in base32 too, typed or sent by
 
   // NOBODY's hash, in base32
   const again = `magnet:?xt=urn:btih:${'VK'.repeat(16)}&dn=Again`
+  // `.first()`, as the warning of an origin low on room is a `status` too
   const known = page.getByRole('status').filter({ hasText: 'Already in your list' }).first()
-  await field.fill(again)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(known).toBeVisible()
-  await expect(known).toHaveCount(0)
+  for (const magnet of [NOBODY, again]) {
+    await field.fill(magnet)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(known).toBeVisible()
+    await expect(known).toHaveCount(0)
+  }
 
   // the same link from another site, with the list already on screen
   await page.evaluate((magnet) => {

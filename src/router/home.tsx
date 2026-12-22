@@ -2800,7 +2800,7 @@ const Home = () => {
     const magnets = readMagnets(raw)
     if (!magnets.length) return false
     // Re-adding would join the swarm and start downloading; a synced "Files missing" torrent must only start from its explicit Download button
-    const fresh = magnets.filter((m) => !torrentsRef.current.some((t) => t.magnet && sameInfoHash(magnetInfoHash(t.magnet), magnetInfoHash(m))))
+    const fresh = magnets.filter((m) => !isKept(magnetInfoHash(m)))
     if (!fresh.length) {
       showToast(intl.formatMessage({ id: 'Already in your list', defaultMessage: 'Already in your list' }))
       return true
@@ -2815,7 +2815,7 @@ const Home = () => {
       ? intl.formatMessage({ id: 'Magnet added', defaultMessage: 'Magnet added' })
       : intl.formatMessage({ id: '{count, plural, one {{count} magnet added} other {{count} magnets added}}', defaultMessage: '{count, plural, one {{count} magnet added} other {{count} magnets added}}' }, { count: fresh.length }))
     return true
-  }, [addMagnet, showToast, addDialog, askNext, intl])
+  }, [addMagnet, showToast, addDialog, askNext, isKept, intl])
 
   const addTorrentFiles = useCallback(async (files: Iterable<File>) => {
     const all = [...files]
