@@ -113,8 +113,6 @@ const style = css`
   p { margin: 0; color: ${TEXT_MUTED}; line-height: 1.5; font-size: 0.85rem; }
   .faint { color: ${TEXT_FAINT}; font-size: 0.8rem; }
 
-  .picks { display: flex; gap: 8px; flex-wrap: wrap; }
-
   button {
     font: inherit;
     font-size: 0.85rem;
@@ -201,8 +199,6 @@ const style = css`
   }
 
   .warn { color: ${WARN}; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .grow { flex: 1; }
   .skipped { max-height: 8rem; overflow-y: auto; font-size: 0.8rem; color: ${TEXT_FAINT}; }
   code { font-size: 0.8rem; word-break: break-all; }
 `

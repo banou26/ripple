@@ -47,9 +47,9 @@ import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG,
   CHART_PRIMARY, CHART_PRIMARY_FILL, CHART_SECONDARY,
   CONTROL_ACTIVE_BG, CONTROL_BG, CONTROL_HOVER_BG,
-  DANGER, ELEVATED_BG, EMPHASIS, FOCUS_RING, GROUP_BAND, GROUP_COUNT_BG, GROUP_TEXT, HOVER_WASH, OK,
+  ELEVATED_BG, EMPHASIS, FOCUS_RING, GROUP_BAND, GROUP_COUNT_BG, GROUP_TEXT, HOVER_WASH, OK,
   PAGE_BG, STATE_DOWN, STATE_UP, SUNKEN_BG, SURFACE_BG,
-  TEXT, TEXT_FAINT, TEXT_MUTED, WARN,
+  TEXT, TEXT_MUTED, WARN,
 } from '../theme'
 import { pickVideoFile, watchHref } from '../torrent/watch'
 import { forgetThumbnail } from '../torrent/thumbnail-store'
@@ -1291,13 +1291,6 @@ export const style = css`
       }
     }
 
-    .row {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px 16px;
-    }
-
     .meta {
       flex: 1;
       display: flex;
@@ -1441,237 +1434,6 @@ export const style = css`
         &:disabled {
           opacity: 0.6;
           cursor: default;
-        }
-      }
-    }
-
-    .detail {
-      summary {
-        cursor: pointer;
-        color: ${TEXT_MUTED};
-        font-size: 0.8rem;
-        user-select: none;
-        transition: color 120ms ease;
-
-        &:hover {
-          color: ${TEXT};
-        }
-      }
-
-      .tabs {
-        display: flex;
-        gap: 4px;
-        margin: 10px 0 8px;
-        padding: 3px;
-        border-radius: 6px;
-        background: ${SUNKEN_BG};
-        width: fit-content;
-        max-width: 100%;
-        flex-wrap: wrap;
-
-        button {
-          border: none;
-          border-radius: 4px;
-          background: none;
-          color: ${TEXT_MUTED};
-          padding: 4px 12px;
-          font-size: 0.75rem;
-          font-weight: 700;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-
-          &:hover {
-            color: ${TEXT};
-          }
-
-          /* The selected tab, which has to stand out from the three beside it and no further. It was
-             solid white, and once Watch and Add stopped being white it was the only such thing left
-             on the page, which read as something that had been missed. A raised surface separates it
-             from the sunken track behind it without shouting, and it cannot be confused with a hover
-             because hover here declares no fill at all: it only brightens the label, so the selected
-             tab owns the only filled box in the strip. */
-          &[data-on] {
-            background: ${CONTROL_ACTIVE_BG};
-            color: ${TEXT};
-          }
-
-          /*
-           * Dimmed rather than given a colour of its own, so it tracks whatever state the tab is
-           * in instead of pinning one value and being wrong in two of the three.
-           *
-           * 0.7 stopped being survivable when the strip went to SUNKEN_BG and the label to
-           * TEXT_MUTED: 0.7 of that over #0f0f0f composites to #6e6e6e, 3.76:1 on a 0.75rem badge,
-           * under the 4.5 this palette holds normal text to. 0.85 gives #828282 and 4.99:1. Hovered
-           * (12.4:1) and selected (8.1:1) were never the problem and keep their margin.
-           *
-           * The same badge, with the same value, exists in torrent-detail.tsx. Both were moved.
-           */
-          .count {
-            font-variant-numeric: tabular-nums;
-            font-weight: 600;
-            opacity: 0.85;
-          }
-        }
-      }
-
-      /* every tab body is capped and scrolls inside itself: a swarm of eighty peers must not push
-         the next torrent in the library off the bottom of the page */
-      .pane {
-        max-height: 260px;
-        overflow-y: auto;
-        padding-inline-end: 8px;
-      }
-
-      .none {
-        margin: 6px 0 2px;
-        color: ${TEXT_MUTED};
-        font-size: 0.8rem;
-      }
-
-      .facts {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 2px 24px;
-      }
-
-      .fact {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 5px 0;
-        border-bottom: 1px solid ${BORDER};
-        font-size: 0.8rem;
-
-        label {
-          flex: none;
-          color: ${TEXT_MUTED};
-        }
-
-        span {
-          min-width: 0;
-          overflow-wrap: anywhere;
-          text-align: end;
-          color: ${TEXT};
-          font-variant-numeric: tabular-nums;
-        }
-      }
-
-      .mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.95em;
-      }
-
-      .rows {
-        display: flex;
-        flex-direction: column;
-      }
-
-      .row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 7px 0;
-        border-top: 1px solid ${BORDER};
-        font-size: 0.8rem;
-
-        &:first-of-type {
-          border-top: none;
-        }
-
-        /* Sticky so a long swarm keeps its column names while it scrolls, and opaque because rows
-           pass underneath it. It takes the card's own fill, so on an unselected row it is invisible
-           except for the words, which is what a column header should be. */
-        &.head {
-          position: sticky;
-          top: 0;
-          z-index: 1;
-          background: ${SURFACE_BG};
-          border-top: none;
-          padding-top: 2px;
-          font-size: 0.65rem;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          color: ${TEXT_MUTED};
-        }
-
-        .name {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
-          overflow-wrap: anywhere;
-          /* the name is what the row is about, so it takes the top tier and everything else in the
-             row sits a step below it */
-          color: ${TEXT};
-
-          .dim {
-            color: ${TEXT_FAINT};
-          }
-        }
-
-        .client {
-          flex: none;
-          width: 130px;
-          color: ${TEXT_MUTED};
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-
-          &.ok {
-            color: ${OK};
-          }
-
-          &.warn {
-            color: ${DANGER};
-          }
-        }
-
-        .num {
-          flex: none;
-          width: 74px;
-          text-align: end;
-          color: ${TEXT_MUTED};
-          font-variant-numeric: tabular-nums;
-        }
-
-        .tags {
-          display: flex;
-          gap: 4px;
-          flex-wrap: wrap;
-        }
-
-        .tag {
-          border-radius: 2px;
-          padding: 1px 7px;
-          font-size: 0.62rem;
-          font-weight: 700;
-          color: ${TEXT_MUTED};
-          background: ${CONTROL_BG};
-        }
-
-        button {
-          flex: none;
-          border: 1px solid ${BORDER};
-          border-radius: 4px;
-          background: ${CONTROL_BG};
-          color: ${TEXT};
-          padding: 4px 12px;
-          font-size: 0.75rem;
-
-          &:hover {
-            background: ${CONTROL_HOVER_BG};
-            border-color: ${BORDER_STRONG};
-          }
-
-          &:disabled {
-            opacity: 0.6;
-            cursor: default;
-          }
         }
       }
     }
@@ -2460,12 +2222,6 @@ export const TorrentRow = memo(({
   // 'retrying' is not stopped, it is waiting out a backoff, so the control still offers to pause it
   const running = !stopped(t)
   const isFinished = finished(t)
-  // the panel keys by file index; the page keys by torrent-and-index, since one map covers every row
-  const fileSaving: Record<number, number> = {}
-  t.files?.forEach((_, i) => {
-    const s = saving[savingKey(t.id, i)]
-    if (s != null) fileSaving[i] = s
-  })
   const payload: DragPayload | null = t.infoHash
     ? (parentGroupId ? { kind: 'member', groupId: parentGroupId, infoHash: t.infoHash } : { kind: 'top', key: `t:${t.infoHash}` })
     : null
@@ -2487,10 +2243,6 @@ export const TorrentRow = memo(({
       })}
       onContextMenu={(e) => {
         if (dragActions?.isDraggingActive?.()) { e.preventDefault(); return }
-        // The detail panel keeps the browser's own menu: its peer addresses, tracker URLs and info
-        // hash are there to be copied, and replacing Copy with a torrent menu would take away the
-        // only reason to select that text.
-        if ((e.target as HTMLElement).closest('.detail .pane')) return
         // Held modifier means the user wants the browser's menu, not this one. Taking over the
         // right button removes Inspect, Copy and Save as, and there has to be a way back; the menu
         // says which keys in its own footer, so the escape hatch is not left to be discovered.
