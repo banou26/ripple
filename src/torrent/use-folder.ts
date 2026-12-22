@@ -1,6 +1,6 @@
-import type { TorrentClient } from './client'
+import type { TorrentClient, TorrentSnapshot } from './client'
 import type { Persisted } from './library'
-import type { Places } from './moved-files'
+import type { Film, Places } from './moved-files'
 import type { TorrentFile } from './types'
 
 import { useEffect, useState } from 'react'
@@ -9,8 +9,10 @@ import { del, get, set } from 'idb-keyval'
 
 import { isFramed } from '../utils/framed'
 import { pageWork, pageWorkRunning } from '../utils/page-work'
+import { getTorrentClient } from './client'
 import { isNativeSavePath } from './hybrid-storage'
 import { LIST_KEY, placesKey } from './library'
+import { locate } from './moved-files'
 import { keepSyncedTorrentFile } from './torrent-file-sync'
 
 const KEY = 'ripple:folder'
@@ -226,4 +228,41 @@ export const useFolder = (): UseFolder => {
     },
     clear: () => choose(),
   }
+}
+
+/**
+ * Whether these files of a torrent can be read by now, and what the person has to allow for it. Files in browser storage
+ * can. Those in a folder can once they were found in what the browser allows, whatever else it has yet to allow, or once
+ * it allows everything and the engine is left to say where they are.
+ */
+export const useReachable = (
+  snapshot: TorrentSnapshot | null,
+  files: Film['files'],
+): { reachable: boolean, ask?: { name: string, allow: () => void } } => {
+  const { folders, waiting, asks, allow } = useFolder()
+  const [looked, setLooked] = useState<{ folders: FileSystemDirectoryHandle[], found: boolean }>()
+  const savePath = snapshot?.status?.savePath
+  const infoHash = isNativeSavePath(savePath) ? savePath?.split('/').at(-1) : undefined
+  // as one string, since each report of the engine brings new objects
+  const wanted = JSON.stringify(files.map(({ index, path, size }) => ({ index, path, size })))
+  useEffect(() => {
+    if (!infoHash || !folders) return
+    let left = false
+    const look = async () => {
+      const places = await get<Places>(placesKey(infoHash))
+      const film = JSON.parse(wanted) as Film['files']
+      return (await Promise.all(film.map((file) => locate(folders, file, places?.[file.index])))).every(Boolean)
+    }
+    void look().catch(() => false).then((found) => {
+      if (left) return
+      // the page reads next, and nothing else says that the engine has heard of a folder just allowed
+      getTorrentClient().setFolders(folders, waiting)
+      setLooked({ folders, found })
+    })
+    return () => { left = true }
+  }, [infoHash, folders, waiting, wanted])
+  if (!infoHash) return { reachable: true }
+  const [handle] = asks
+  if (!looked || looked.folders !== folders) return { reachable: false }
+  return looked.found || !handle ? { reachable: true } : { reachable: false, ask: { name: handle.name, allow: () => { void allow(handle) } } }
 }

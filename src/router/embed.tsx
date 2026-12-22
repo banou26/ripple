@@ -17,6 +17,7 @@ import { isRightToLeft, latinDigits, readPickedLanguage } from '../i18n'
 import { downloadedByteRanges, downloadedFileBytes } from '../torrent/downloaded-ranges'
 import { magnetInfoHash } from '../torrent/magnet'
 import { snapshotState } from '../torrent/use-torrents'
+import { useReachable } from '../torrent/use-folder'
 import { usePlayerTorrent } from '../torrent/use-player-torrent'
 import { noPeersFound, noPeersLine } from '../torrent/no-peers'
 import { unavailableFound, unavailableLine } from '../torrent/unavailable'
@@ -159,9 +160,23 @@ const overlayStyle = css`
     }
   }
 
-  .loading-information a {
+  .loading-information :is(a, button) {
     pointer-events: auto;
     color: inherit;
+  }
+
+  .loading-information button {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: inherit;
+    text-decoration: underline;
+
+    &:focus-visible {
+      outline: 2px solid ${TEXT};
+      outline-offset: 2px;
+    }
   }
 
   .loading-information {
@@ -547,6 +562,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
 
   const selectedFile = snapshot?.files?.files[fileIndex]
   const fileSize = selectedFile?.size
+  const { reachable, ask } = useReachable(snapshot, selectedFile ? [{ ...selectedFile, index: fileIndex }] : [])
   // libtorrent reports a path relative to the torrent root, so a multi-file release carries its
   // folder in front of every entry. The player has one line for a filename and the folder repeats
   // the release name that is usually already in the app around it, so only the last segment shows.
@@ -617,6 +633,17 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const status = (unreadable ? intl.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) : null)
     ?? engineError
     ?? (removed ? intl.formatMessage({ id: 'Torrent removed', defaultMessage: 'Torrent removed' }) : null)
+    ?? (ask
+      ? (
+        <>
+          {intl.formatMessage({ id: 'Waiting for access to {folder}', defaultMessage: 'Waiting for access to {folder}' }, { folder: ask.name })}{' '}
+          {/* Space presses it, and must not also reach the player, which pauses on it */}
+          <button type="button" onClick={ask.allow} onKeyDown={(event) => { if (event.key === ' ') event.stopPropagation() }}>
+            {intl.formatMessage({ id: 'Allow {name}', defaultMessage: 'Allow {name}' }, { name: ask.name })}
+          </button>
+        </>
+      )
+      : null)
     ?? (tooBig
       ? intl.formatMessage({
         id: 'Too big for this browser\'s storage here. <link>Open it in Ripple</link> to play it.',
@@ -651,8 +678,8 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
 
   // Typed as the union rather than spread inline: a conditional spread widens to "maybe read, maybe
   // size", which is neither arm, and both halves have to travel together.
-  // none while it is too big for this frame, so the player does not spin under the line, and starts over once there is room
-  const source: MediaPlayerSource = fileSize && !tooBig ? { read, size: fileSize } : {}
+  // none while the line above says what it waits for, so the player does not spin under it, and starts over once it has it
+  const source: MediaPlayerSource = fileSize && !tooBig && reachable ? { read, size: fileSize } : {}
 
   /*
    * What the engine is doing with the torrent, which is not the same question as what the player is

@@ -48,6 +48,7 @@ import { canOfferWatch, pickVideoFile } from '../torrent/watch'
 import { magnetInfoHash, magnetName, sameInfoHash } from '../torrent/magnet'
 import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { hint } from '../components/hint'
+import { useReachable } from '../torrent/use-folder'
 import { useThumbnail, useThumbnailGeneration } from '../torrent/use-thumbnails'
 import { useControlled } from '../utils/use-controlled'
 import { embedPath } from './embed-link'
@@ -306,7 +307,7 @@ const style = css`
     }
   }
 
-  .cancel {
+  .cancel, .allow {
     align-self: center;
     border: 1px solid ${BORDER};
     border-radius: 4px;
@@ -663,6 +664,8 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
     () => (picked ? offered.filter((entry) => picked.has(entry.index)) : offered),
     [offered, picked],
   )
+
+  const { reachable: filesReachable, ask } = useReachable(snapshot, entries)
 
   const isPicked = (index: number) => !picked || picked.has(index)
 
@@ -1057,7 +1060,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
     : 0
   const percent = Math.floor(progress * 100 + 1e-9)
   /** Enough to run the button at the top, which acts on the ticked set and needs one. */
-  const ready = Boolean(files) && entries.length > 0 && handle != null
+  const ready = Boolean(files) && entries.length > 0 && handle != null && filesReachable
   /**
    * Enough to run a ROW's button, which needs no ticks at all.
    *
@@ -1065,7 +1068,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
    * work with every box unticked, and gating the rows on the main button's precondition would have
    * turned Select none into a page with nothing on it that does anything.
    */
-  const listReady = Boolean(files) && handle != null
+  const listReady = Boolean(files) && handle != null && filesReachable
   const downloading = intl.formatMessage({ id: 'Downloading', defaultMessage: 'Downloading' })
 
   /*
@@ -1219,6 +1222,12 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
           {busy && <button className="cancel" onClick={cancel}>{intl.formatMessage({ id: 'Cancel', defaultMessage: 'Cancel' })}</button>}
 
           {status && <div className="failure">{status}</div>}
+          {!status && ask && (
+            <>
+              <div className="warning" role="status">{intl.formatMessage({ id: 'Waiting for access to {folder}', defaultMessage: 'Waiting for access to {folder}' }, { folder: ask.name })}</div>
+              <button className="allow" type="button" onClick={ask.allow}>{intl.formatMessage({ id: 'Allow {name}', defaultMessage: 'Allow {name}' }, { name: ask.name })}</button>
+            </>
+          )}
           {failure && <div className="failure">{failure}</div>}
           {unavailable && <div className="warning" role="status">{unavailableLine()}</div>}
           {!status && !unavailable && noPeersFound(snapshot) && <div className="note" role="status">{noPeersLine(transport)}</div>}
