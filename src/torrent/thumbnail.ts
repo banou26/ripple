@@ -8,6 +8,8 @@ import type { TorrentFile } from './types'
 /** Formats a browser will decode from a Blob with no help from libav. */
 const IMAGE_RE = /\.(jpe?g|png|gif|webp|avif|bmp|ico)$/i
 
+export const isImage = (name: string): boolean => IMAGE_RE.test(name)
+
 /**
  * Formats worth handing to libav for a frame.
  *
@@ -65,7 +67,7 @@ export const pickThumbnailSource = (
   let video: ThumbnailSource | null = null
   files.forEach((file, index) => {
     if (eligible && !eligible(index)) return
-    if (IMAGE_RE.test(file.name)) {
+    if (isImage(file.name)) {
       if (file.size > MAX_IMAGE_BYTES) return
       // the largest image, on the assumption that cover art outweighs an icon or a screenshot strip
       if (!image || file.size > image.size) image = { index, kind: 'image', size: file.size, name: file.name }

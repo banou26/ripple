@@ -18,7 +18,7 @@ import type { Keyframe, ThumbnailSource } from './thumbnail'
 import { downloadedByteRanges } from './downloaded-ranges'
 import { thumbnailKey as key } from './library'
 import { magnetInfoHash } from './magnet'
-import { downloadedFraction, pickThumbnailSource, rangeIsDownloaded, readableKeyframes } from './thumbnail'
+import { downloadedFraction, isImage, pickThumbnailSource, rangeIsDownloaded, readableKeyframes } from './thumbnail'
 
 /** How much of the head has to exist before a video is worth opening at all. */
 const MIN_HEAD_BYTES = 512 * 1024
@@ -29,6 +29,11 @@ const MIN_HEAD_BYTES = 512 * 1024
  * every 500ms state tick for the life of the session.
  */
 const RETRY_AFTER_FRACTION = 0.05
+/**
+ * A frame from before this second is no picture of a film that is still coming: it is black, or a studio's card. An
+ * .mkv lists its keyframes at its end, and names the first one or two until that end is there.
+ */
+const CARD_SECONDS = 30
 
 type Entry = {
   url: string | null
@@ -127,6 +132,7 @@ const frameFromVideo = async (
     const info = await thumbnailer.init()
     const keyframes: Keyframe[] = info.indexes.map((index) => ({ timestamp: index.timestamp, pos: index.pos }))
     const candidates = readableKeyframes(keyframes, ranges(), source.size)
+    if ((candidates[0] ?? 0) < CARD_SECONDS && !rangeIsDownloaded(ranges(), 0, source.size)) return null
     // No index, or none of it readable: the opening is still worth a try, since a file being
     // downloaded has its head and a demuxer can usually seek to 0 without the index at all.
     for (const timestamp of candidates.length ? candidates : [0]) {
@@ -243,10 +249,11 @@ export const considerThumbnails = (
     const infoHash = magnetInfoHash(snapshot.magnet)
     if (!infoHash || !snapshot.files) continue
 
-    const source = pickThumbnailSource(
-      snapshot.files.files.map((file, index) => ({ name: file.path, size: file.size, index, pad: file.pad })),
-      eligible,
-    )
+    const files = snapshot.files.files.map((file, index) => ({ name: file.path, size: file.size, index, pad: file.pad }))
+    // an image nobody fetches, as beside the one film watched out of its pack, leaves the picture to the film
+    const fetching = !snapshot.ephemeral && snapshot.status?.state === 3
+    const held = (index: number) => rangeIsDownloaded(downloadedByteRanges(snapshot, index), 0, files[index]!.size)
+    const source = pickThumbnailSource(files, eligible ?? ((index) => fetching || !isImage(files[index]!.name) || held(index)))
     if (!source) continue
 
     const ranges = downloadedByteRanges(snapshot, source.index)
@@ -255,8 +262,8 @@ export const considerThumbnails = (
     const entry = entries.get(infoHash)
     if (entry?.loading) continue
     if (entry?.url) continue
-    // a previous miss waits for the file to have actually grown before costing anything again
-    if (entry && fraction < entry.triedAt + RETRY_AFTER_FRACTION) continue
+    // a previous miss waits for the file to have actually grown before costing anything again, or to be whole
+    if (entry && (entry.triedAt >= 1 || fraction < Math.min(1, entry.triedAt + RETRY_AFTER_FRACTION))) continue
 
     const enough = source.kind === 'image'
       ? rangeIsDownloaded(ranges, 0, source.size)
