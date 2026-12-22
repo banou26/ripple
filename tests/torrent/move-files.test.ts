@@ -20,6 +20,9 @@ const synced = vi.hoisted(() => ({ kept: [] as string[], hold: null as Promise<v
 vi.mock('../../src/torrent/torrent-file-sync', () => ({
   keepSyncedTorrentFile: async (infoHash: string) => { synced.kept.push(infoHash); await synced.hold },
 }))
+// where the engine found files elsewhere than at their path
+const found = vi.hoisted(() => ({ places: undefined as Record<number, FileSystemFileHandle> | undefined }))
+vi.mock('idb-keyval', async (importOriginal) => ({ ...(await importOriginal<typeof import('idb-keyval')>()), get: async () => found.places }))
 
 /**
  * A directory tree with just enough of the API for a copy.
@@ -31,16 +34,19 @@ vi.mock('../../src/torrent/torrent-file-sync', () => ({
 const fakeDir = (files: Record<string, Uint8Array>, opts: { failWrites?: boolean } = {}) => {
   const aborted: string[] = []
   const make = (prefix: string): FileSystemDirectoryHandle => ({
+    kind: 'directory',
+    keys: async function* () { yield* Object.keys(files) },
     getDirectoryHandle: async (name: string, o?: { create?: boolean }) => {
       const under = prefix + name + '/'
-      if (!o?.create && !Object.keys(files).some((p) => p.startsWith(under))) throw new Error('NotFoundError: ' + under)
+      if (!o?.create && !Object.keys(files).some((p) => p.startsWith(under))) throw new DOMException(under, 'NotFoundError')
       return make(under)
     },
     getFileHandle: async (name: string, o?: { create?: boolean }) => {
       const path = prefix + name
-      if (!o?.create && !(path in files)) throw new Error('NotFoundError: ' + path)
+      if (!o?.create && !(path in files)) throw new DOMException(path, 'NotFoundError')
       if (o?.create && !(path in files)) files[path] = new Uint8Array(0)
       return {
+        kind: 'file',
         getFile: async () => ({
           size: files[path]!.length,
           stream: () => ({
@@ -73,7 +79,7 @@ const fakeDir = (files: Record<string, Uint8Array>, opts: { failWrites?: boolean
   return Object.assign(make(''), { aborted })
 }
 
-const torrentOf = (files: { name: string, size: number }[], over: Partial<Torrent> = {}): Torrent =>
+const torrentOf = (files: { name: string, size: number, index?: number }[], over: Partial<Torrent> = {}): Torrent =>
   ({ id: 3, name: 'a torrent', infoHash: 'abc', files, ...over } as unknown as Torrent)
 
 const fakeClient = () => ({ relocate: vi.fn(), read: vi.fn(async () => bytes(4, 1)) }) as unknown as TorrentClient & { relocate: ReturnType<typeof vi.fn> }
@@ -84,7 +90,7 @@ describe('copying out of the user folder into browser storage', () => {
     const opfs = fakeDir({})
     const written = await copyFolderIntoBrowserStorage({
       torrent: torrentOf([{ name: 'a.bin', size: 1000 }]),
-      folder: source,
+      folders: [source],
       opfsRoot: opfs,
     })
     expect(written).toBe(1)
@@ -94,7 +100,7 @@ describe('copying out of the user folder into browser storage', () => {
     const seen: string[] = []
     await copyFolderIntoBrowserStorage({
       torrent: torrentOf([{ name: 'a.bin', size: 4 }, { name: 'b/c.bin', size: 4 }]),
-      folder: fakeDir({ 'a.bin': bytes(4, 1), 'b/c.bin': bytes(4, 2) }),
+      folders: [fakeDir({ 'a.bin': bytes(4, 1), 'b/c.bin': bytes(4, 2) })],
       opfsRoot: fakeDir({}),
       onProgress: (p) => seen.push(`${p.file + 1}/${p.files} ${p.name}`),
     })
@@ -105,7 +111,7 @@ describe('copying out of the user folder into browser storage', () => {
     const opfs = fakeDir({ 'dl/abc/a.bin': bytes(1000, 7) })
     const written = await copyFolderIntoBrowserStorage({
       torrent: torrentOf([{ name: 'a.bin', size: 1000 }]),
-      folder: fakeDir({ 'a.bin': bytes(1000, 7) }),
+      folders: [fakeDir({ 'a.bin': bytes(1000, 7) })],
       opfsRoot: opfs,
     })
     expect(written).toBe(0)
@@ -114,7 +120,7 @@ describe('copying out of the user folder into browser storage', () => {
   it('refuses a torrent with no infohash, which has nowhere to be put', async () => {
     await expect(copyFolderIntoBrowserStorage({
       torrent: torrentOf([{ name: 'a.bin', size: 4 }], { infoHash: undefined }),
-      folder: fakeDir({ 'a.bin': bytes(4, 1) }),
+      folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
       opfsRoot: fakeDir({}),
     })).rejects.toThrow(/nowhere to go/)
   })
@@ -122,9 +128,32 @@ describe('copying out of the user folder into browser storage', () => {
   it('fails rather than inventing an empty file when the source is gone', async () => {
     await expect(copyFolderIntoBrowserStorage({
       torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-      folder: fakeDir({}),
+      folders: [fakeDir({})],
       opfsRoot: fakeDir({}),
-    })).rejects.toThrow(/NotFoundError/)
+    })).rejects.toThrow(/none of the folders/)
+  })
+
+  it('takes each file from where it is now, renamed or in a folder chosen before', async () => {
+    const before = fakeDir({ 'a (1).bin': bytes(4, 1), 'b.bin': bytes(4, 2) })
+    found.places = { 0: await before.getFileHandle('a (1).bin') }
+    const opfs: Record<string, Uint8Array> = {}
+    try {
+      await copyFolderIntoBrowserStorage({
+        torrent: torrentOf([{ name: 'a.bin', size: 4, index: 0 }, { name: 'b.bin', size: 4, index: 1 }]),
+        folders: [fakeDir({}), before],
+        opfsRoot: fakeDir(opfs),
+      })
+    } finally { found.places = undefined }
+    expect(opfs).toEqual({ 'dl/abc/a.bin': bytes(4, 1), 'dl/abc/b.bin': bytes(4, 2) })
+  })
+
+  it('leaves out a file the person left out, which need not be there', async () => {
+    const written = await copyFolderIntoBrowserStorage({
+      torrent: torrentOf([{ name: 'a.bin', size: 4, index: 0 }, { name: 'b.bin', size: 4, index: 1 }], { wantedFiles: [0] }),
+      folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
+      opfsRoot: fakeDir({}),
+    })
+    expect(written).toBe(1)
   })
 
   it('aborts the half-written target instead of closing it', async () => {
@@ -133,7 +162,7 @@ describe('copying out of the user folder into browser storage', () => {
     const opfs = fakeDir({}, { failWrites: true })
     await expect(copyFolderIntoBrowserStorage({
       torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-      folder: fakeDir({ 'a.bin': bytes(4, 1) }),
+      folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
       opfsRoot: opfs,
     })).rejects.toThrow(/disk full/)
     expect(opfs.aborted).toEqual(['dl/abc/a.bin'])
@@ -151,7 +180,7 @@ describe('the order of a move', () => {
     await moveTorrentFiles({
       client,
       torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-      folder: fakeDir({ 'a.bin': bytes(4, 1) }),
+      folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
       opfsRoot: fakeDir({}),
       to: 'browser',
       onProgress: () => calls.push('copy'),
@@ -179,7 +208,7 @@ describe('the order of a move', () => {
     await moveTorrentFiles({
       client,
       torrent,
-      folder: fakeDir({ 'a.bin': bytes(4, 1) }),
+      folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
       opfsRoot: fakeDir({}),
       to: 'browser',
     })
@@ -201,7 +230,7 @@ describe('the order of a move', () => {
     await expect(moveTorrentFiles({
       client,
       torrent: torrentOf([{ name: 'a.bin', size: 4 }], { infoHash: undefined }),
-      folder: fakeDir({}),
+      folders: [fakeDir({})],
       to: 'folder',
     })).rejects.toThrow(/info hash/)
     expect(client.relocate).not.toHaveBeenCalled()
@@ -212,7 +241,7 @@ describe('the order of a move', () => {
     await expect(moveTorrentFiles({
       client,
       torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-      folder: fakeDir({}),
+      folders: [fakeDir({})],
       opfsRoot: fakeDir({}),
       to: 'browser',
     })).rejects.toThrow()
@@ -228,7 +257,7 @@ describe('the order of a move', () => {
       const moving = moveTorrentFiles({
         client,
         torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-        folder: fakeDir({ 'a.bin': bytes(4, 1) }),
+        folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
         opfsRoot: fakeDir({}),
         to: 'browser',
       })
@@ -249,7 +278,7 @@ describe('the order of a move', () => {
     await moveTorrentFiles({
       client,
       torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-      folder: fakeDir({}),
+      folders: [fakeDir({})],
       to: 'folder',
     })
     expect(client.read).toHaveBeenCalled()
@@ -263,7 +292,7 @@ it('holds updates for as long as the move runs', async () => {
   await moveTorrentFiles({
     client: fakeClient(),
     torrent: torrentOf([{ name: 'a.bin', size: 4 }]),
-    folder: fakeDir({ 'a.bin': bytes(4, 1) }),
+    folders: [fakeDir({ 'a.bin': bytes(4, 1) })],
     opfsRoot: fakeDir({}),
     to: 'browser',
     onProgress: () => { during = pageWorkRunning() },

@@ -1,10 +1,14 @@
 import type { TorrentClient } from './client'
 import type { SaveLocation } from './library'
+import type { Places } from './moved-files'
 import type { Torrent } from './types'
 
-import { contentFiles } from './types'
+import { get } from 'idb-keyval'
+
+import { chosenFiles } from './types'
 import { fileInFolder } from './folder-file'
-import { SHARED_ROOT } from './library'
+import { SHARED_ROOT, placesKey } from './library'
+import { locate } from './moved-files'
 import { savePathIn } from './save-location'
 import { syncTorrentToDirectory } from './sync'
 import { keepSyncedTorrentFile } from './torrent-file-sync'
@@ -34,7 +38,7 @@ import { pageWork } from '../utils/page-work'
 export type MoveProgress = { file: number, files: number, name: string }
 
 /**
- * Stream every file out of the user's folder into browser storage.
+ * Stream the chosen files into browser storage, each from where it is in the user's folders now.
  *
  * `File.stream().pipeTo()` rather than a read-then-write loop, so a 20 GB file is never held in
  * memory. A file already there at the right length is skipped, so a copy whose page was closed goes
@@ -42,21 +46,23 @@ export type MoveProgress = { file: number, files: number, name: string }
  * at kept its old length and will not be mistaken for a finished one.
  */
 export const copyFolderIntoBrowserStorage = async (
-  { torrent, folder, opfsRoot, onProgress }: {
+  { torrent, folders, opfsRoot, onProgress }: {
     torrent: Torrent
-    folder: FileSystemDirectoryHandle
+    folders: readonly FileSystemDirectoryHandle[]
     opfsRoot: FileSystemDirectoryHandle
     onProgress?: (progress: MoveProgress) => void
   },
 ): Promise<number> => {
   if (!torrent.infoHash) throw new Error('move: a torrent with no infohash has nowhere to go')
-  // pads are zeroes libtorrent synthesizes, with no file on either disk to move
-  const files = contentFiles(torrent.files)
+  // one left out need not be there, and pads are zeroes libtorrent synthesizes, with no file on either disk to move
+  const files = chosenFiles(torrent)
+  const places = await get<Places>(placesKey(torrent.infoHash))
   const savePath = savePathIn('browser', torrent.infoHash)
   let written = 0
   for (const [index, file] of files.entries()) {
     onProgress?.({ file: index, files: files.length, name: file.name })
-    const source = await fileInFolder(folder, file.name)
+    const source = await locate(folders, { path: file.name, size: file.size }, places?.[file.index])
+    if (!source) throw new Error(`move: ${file.name} is in none of the folders`)
     const target = await fileInFolder(opfsRoot, `${savePath}/${file.name}`, true)
     if ((await target.getFile()).size === file.size) continue
     const writable = await target.createWritable()
@@ -79,20 +85,23 @@ export const copyFolderIntoBrowserStorage = async (
  * `relocate` is the only step that drops anything, and it runs last.
  */
 export const moveTorrentFiles = async (
-  { client, torrent, folder, to, opfsRoot, onProgress }: {
+  { client, torrent, folders, to, opfsRoot, onProgress }: {
     client: TorrentClient
     torrent: Torrent
-    folder: FileSystemDirectoryHandle
+    /** Every folder its files may be in. A move into one writes to the first. */
+    folders: readonly FileSystemDirectoryHandle[]
     to: SaveLocation
     opfsRoot?: FileSystemDirectoryHandle
     onProgress?: (progress: MoveProgress) => void
   },
 ): Promise<void> => pageWork(async () => {
   if (to === 'folder') {
+    const [folder] = folders
+    if (!folder) throw new Error('move: no folder to write to')
     await syncTorrentToDirectory(client, torrent, folder)
   } else {
     const root = opfsRoot ?? await navigator.storage.getDirectory()
-    await copyFolderIntoBrowserStorage({ torrent, folder, opfsRoot: root, onProgress }).catch(async (error: unknown) => {
+    await copyFolderIntoBrowserStorage({ torrent, folders, opfsRoot: root, onProgress }).catch(async (error: unknown) => {
       // most often for lack of room, which the files that did fit would go on taking
       const dl = await root.getDirectoryHandle(SHARED_ROOT.slice(1)).catch(() => null)
       if (torrent.infoHash) await dl?.removeEntry(torrent.infoHash, { recursive: true }).catch(() => {})

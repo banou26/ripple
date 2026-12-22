@@ -136,12 +136,12 @@ const Work = () => {
 
   const runMove = async (t: Torrent, to: SaveLocation) => {
     const infoHash = t.infoHash
-    if (!folder || !permitted || !infoHash || movingRef.current.has(infoHash)) return
+    if (!folders || !infoHash || movingRef.current.has(infoHash)) return
     if (Date.now() < (moveAtRef.current.get(infoHash) ?? 0)) return
     movingRef.current.set(infoHash, to)
     try {
-      await moveTorrentFiles({ client, torrent: t, folder, to })
-      tell(movedNews(intl, t.name, to, folder.name))
+      await moveTorrentFiles({ client, torrent: t, folders, to })
+      tell(movedNews(intl, t.name, to, folder?.name ?? ''))
     } catch {
       movingRef.current.delete(infoHash)
       moveAtRef.current.set(infoHash, Date.now() + SYNC_RETRY)
@@ -160,7 +160,7 @@ const Work = () => {
    * engine: another tab's move would read files this one's had just dropped.
    */
   useEffect(() => {
-    if (!folder || !permitted || !client.owns()) return
+    if (!client.owns()) return
     // read on each tick, so a default chosen on another page or in another tab counts on the next
     let defaultLocation: SaveLocation = 'browser'
     try { defaultLocation = readGlobalDefault((k) => localStorage.getItem(k)) } catch {}
@@ -169,7 +169,14 @@ const Work = () => {
       const intended = intendedLocation(t, defaultLocation)
       const current = currentLocation(t.stats?.savePath)
       if (t.infoHash && movingRef.current.get(t.infoHash) === current) movingRef.current.delete(t.infoHash)
-      const readiness = moveReadiness({ current, intended, complete: t.progress >= 1 && holdsChosen(t), folderReady: true, leavesFilesOut: leavesFilesOut(t) })
+      const readiness = moveReadiness({
+        current,
+        intended,
+        complete: t.progress >= 1 && holdsChosen(t),
+        // on its way out, its files may be in any of the folders, so each one has to be allowed first
+        folderReady: current === 'folder' ? !waiting : !!folder && permitted,
+        leavesFilesOut: leavesFilesOut(t),
+      })
       if (readiness.move) void runMove(t, readiness.to)
     }
   })

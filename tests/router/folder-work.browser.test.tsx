@@ -8,7 +8,7 @@ import { flushSync } from 'react-dom'
 import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
-import { copiedKey } from '../../src/torrent/library'
+import { LIST_KEY, copiedKey, placesKey } from '../../src/torrent/library'
 
 /**
  * What a visit to Ripple does in the person's folder, which is a directory of browser storage here, with one finished
@@ -80,6 +80,9 @@ const pick = async (name: string) => {
   await set('ripple:folder', picked)
 }
 
+/** Where Ripple keeps each torrent's files in browser storage, by info hash. */
+const browserStorage = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
+
 const put = async (name: string) => {
   const writable = await (await picked.getFileHandle(name, { create: true })).createWritable()
   await writable.write(new Uint8Array(SIZE).fill(7))
@@ -94,7 +97,8 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
-  await delMany(['ripple:folder', copiedKey(HASH)])
+  await delMany(['ripple:folder', 'ripple:folders', LIST_KEY, copiedKey(HASH), placesKey(HASH)])
+  await (await browserStorage()).removeEntry(HASH, { recursive: true }).catch(() => {})
 })
 
 const Counted = () => <output>{useSavedToFolder().size}</output>
@@ -137,6 +141,51 @@ describe('a film moved to the folder', () => {
     expect(looks).not.toHaveBeenCalled()
   })
 
+  describe('and renamed there, before another folder was chosen', () => {
+    /** Shows the film moving back into browser storage: what it said, and its bytes there. */
+    const movesBack = async () => {
+      const said: string[] = []
+      const quiet = onFolderNews((text) => { said.push(text) })
+      const screen = await render(<IntlRoot><MemoryRouter><FolderWork/></MemoryRouter></IntlRoot>)
+      const settled = async () => {
+        await expect.poll(() => said).toEqual(['Film moved into browser storage'])
+        await screen.unmount()
+        quiet()
+        const there = await (await (await browserStorage()).getDirectoryHandle(HASH)).getFileHandle('Film.mkv')
+        return new Uint8Array(await (await there.getFile()).arrayBuffer())
+      }
+      return { said, settled }
+    }
+
+    beforeEach(async () => {
+      await put('My film.mkv')
+      await set(placesKey(HASH), { 0: await picked.getFileHandle('My film.mkv') })
+      await set('ripple:folders', [picked])
+      await pick('other')
+      saveTo = 'browser'
+      await set(LIST_KEY, [entry()])
+    })
+
+    it('moves back into the browser whole', async () => {
+      expect(await (await movesBack()).settled()).toEqual(new Uint8Array(SIZE).fill(7))
+    })
+
+    it('waits to move back until that folder is allowed again', async () => {
+      let refused = true
+      vi.spyOn(FileSystemHandle.prototype as unknown as { queryPermission: () => Promise<PermissionState> }, 'queryPermission')
+        .mockImplementation(async function (this: FileSystemHandle) { return refused && this.name !== 'other' ? 'prompt' : 'granted' })
+      const { said, settled } = await movesBack()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      report()
+      expect({ said, saveTo }).toEqual({ said: [], saveTo: 'browser' })
+      refused = false
+      const tab = new BroadcastChannel('ripple:folder-changed')
+      tab.postMessage(null)
+      tab.close()
+      expect(await settled()).toEqual(new Uint8Array(SIZE).fill(7))
+    })
+  })
+
   it('stays there when browser storage has no room to take it back, and leaves nothing in it', async () => {
     await put('Film.mkv')
     await put('Extras.mkv')
@@ -154,8 +203,7 @@ describe('a film moved to the folder', () => {
     await screen.unmount()
     quiet()
     expect(saveTo).toBe('folder')
-    const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
-    await expect(dl.getDirectoryHandle(HASH)).rejects.toThrow()
+    await expect((await browserStorage()).getDirectoryHandle(HASH)).rejects.toThrow()
   })
 })
 

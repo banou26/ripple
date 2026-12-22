@@ -3,12 +3,15 @@ import type { MeasurableStorage } from '../../src/torrent/opfs-storage'
 import type { Torrent } from '../../src/torrent/types'
 
 import { STORAGE_NEED_FULL_CHECK } from 'libtorrent-wasm/opfs'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import { createHybridStorage, nativeSavePathFor } from '../../src/torrent/hybrid-storage'
 import { copyFolderIntoBrowserStorage } from '../../src/torrent/move-files'
 import { findFilms } from '../../src/torrent/moved-files'
 import { syncTorrentToDirectory } from '../../src/torrent/sync'
+
+// no file of it was found elsewhere
+vi.mock('idb-keyval', async (importOriginal) => ({ ...(await importOriginal<typeof import('idb-keyval')>()), get: async () => undefined }))
 
 /** A directory and what it holds, by path. With `refuses`, a name it says so of gets Chrome's answer to one. */
 const directory = (files: Map<string, Blob>, refuses: (name: string) => boolean = () => false, at = ''): FileSystemDirectoryHandle => {
@@ -64,6 +67,6 @@ it('saves a pack with names Chrome refuses in the folder, finds, reads and check
   for (const index of NAMES.keys()) expect(await engine.read(1, index, 0, 4)).toEqual(new Uint8Array(4).fill(index + 1))
 
   const back = new Map<string, Blob>()
-  expect(await copyFolderIntoBrowserStorage({ torrent: pack, folder, opfsRoot: directory(back) })).toBe(3)
+  expect(await copyFolderIntoBrowserStorage({ torrent: pack, folders: [folder], opfsRoot: directory(back) })).toBe(3)
   expect([...back.keys()]).toEqual(NAMES.map((name) => `dl/abc/${name}`))
 })
