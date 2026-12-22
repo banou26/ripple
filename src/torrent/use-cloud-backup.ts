@@ -9,6 +9,8 @@ import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { getTorrentClient } from './client'
 import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_KEY } from './constants'
+import { elect } from './engine-election'
+import { hasWebLocks } from './engine-protocol'
 import { accountTag, subscribeGroups, takeGroups, type TorrentGroup } from './groups'
 import {
   GROUP_APPEARANCE_PATH, type GroupAppearance, currentGroupAppearances, groupImageKey,
@@ -399,12 +401,17 @@ export const publishBackupPass = async (
 export const useCloudBackup = (): SyncState => {
   const client = getTorrentClient()
   const [state, setState] = useState<SyncState>({ status: 'off', reason: 'signed-out' })
-  // Only the tab hosting the engine syncs: one writer, and it is the tab that owns the library
-  const [owned, setOwned] = useState(false)
-  useEffect(() => client.onOwnership(setOwned), [client])
+  // One tab syncs, so there is one writer: the first to show the library, since the engine's tab may show a film
+  const [elected, setElected] = useState(false)
+  useEffect(() => {
+    if (!hasWebLocks()) return
+    const election = elect('ripple:library-sync')
+    void election.elected.then(() => setElected(true))
+    return election.abandon
+  }, [])
 
   useEffect(() => {
-    if (!owned) return
+    if (!elected) return
     // every call site names a status and, when it is not a healthy one, why. The log line is what
     // makes the next report of this answerable from a console rather than from six candidate paths.
     const setStatus = (status: SyncStatus, reason: SyncReason | null = null, detail?: string) => {
@@ -665,7 +672,7 @@ export const useCloudBackup = (): SyncState => {
       offOrder()
       offAccount?.()
     }
-  }, [client, owned])
+  }, [client, elected])
 
   return state
 }

@@ -459,7 +459,7 @@ export const useTorrents = (): UseTorrents => {
     const offState = client.onState((s) => {
       setSnaps(s)
       if (checkedDemo) return
-      // only the engine owner decides: the cloud restore waited on below runs there alone
+      // only the engine's tab decides, so one tab offers it
       if (!client.owns()) return
       checkedDemo = true
       void Promise.race([cloudRestoreSettled, new Promise<void>((r) => setTimeout(r, DEMO_GRACE))])

@@ -23,8 +23,8 @@ import { intl, wordsOf } from '../i18n'
 import { createChannelTransport, serveFollowers } from './engine-share'
 import { createRecentRateTracker } from './recent-rate'
 import { CHECKING_STATES } from './recovery'
-import { electEngineOwner } from './engine-election'
-import { ASKS, ENGINE_RESET, hasWebLocks, isSessionScoped, newClientId } from './engine-protocol'
+import { elect } from './engine-election'
+import { ASKS, ENGINE_LOCK, ENGINE_RESET, hasWebLocks, isSessionScoped, newClientId } from './engine-protocol'
 import { createGate } from './gate'
 import { ICE_SERVERS } from './vpn-config'
 import { vpnFollower } from './vpn-follow'
@@ -953,7 +953,7 @@ export const getTorrentClient = (): TorrentClient => {
   // bounded, because a browser where OPFS is unavailable at all fails identically in every tab and would hand the lock around the origin forever
   const MAX_ATTEMPTS = 3
   let attempts = 0
-  let election = electEngineOwner()
+  let election = elect(ENGINE_LOCK)
 
   const takeOver = () => {
     if (shared !== client) return
@@ -966,7 +966,7 @@ export const getTorrentClient = (): TorrentClient => {
     stopServing = null
     election.abandon()
     client.useTransport(createChannelTransport, false)
-    election = electEngineOwner()
+    election = elect(ENGINE_LOCK)
     void election.elected.then(takeOver)
   }
 
