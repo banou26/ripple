@@ -162,7 +162,7 @@ describe('the create dialog in German', () => {
 
 describe('the create dialog\'s share link', () => {
   // a private torrent's tracker address carries the member's own key, so the share panel makes no link for it
-  it('hands a torrent made private over as private, and any other as not', async () => {
+  it('hands a torrent made private over as private, and any other as not, each with its files', async () => {
     const torrent = (flag: string) => new TextEncoder().encode(`d4:infod6:lengthi5e4:name7:Holiday${flag}ee`)
     const shared: (ShareSubject | null)[] = []
     for (const bytes of [torrent('7:privatei1e'), torrent('')]) {
@@ -172,8 +172,10 @@ describe('the create dialog\'s share link', () => {
       ;([...dialog().querySelectorAll('button')].find((b) => b.textContent === 'Get a share link') as HTMLElement).click()
       await screen.unmount()
     }
-    expect(shared.map((subject) => subject?.private)).toEqual([true, false])
+    await expect.poll(() => shared.map((subject) => subject?.private)).toEqual([true, false])
     expect(shared.map((subject) => subject?.magnet)).toEqual([BUILT.magnet, BUILT.magnet])
+    // with its files, or the panel says 0 bytes and waits for them for good
+    expect(shared.map((subject) => [subject?.size, subject?.files])).toEqual(Array(2).fill([5, [{ name: 'Holiday', size: 5, index: 0 }]]))
   })
 })
 

@@ -31,7 +31,7 @@ import { MAX_PIECE_LENGTH, MIN_PIECE_LENGTH, contentFiles, dropsFolderName } fro
 import { getHumanReadableByteString } from '../utils/bytes'
 import { writeDuration } from '../torrent/uptime'
 import { hashEta } from '../torrent/hash-pieces'
-import { isPrivateTorrent, readMagnet } from '../torrent/torrent-file'
+import { readTorrentFile } from '../torrent/torrent-file'
 import { Modal } from './modal'
 
 /**
@@ -606,8 +606,9 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
                 type="button"
                 onClick={() => {
                   if (!state.built) return
-                  const subject = readMagnet(state.built.magnet)
-                  onShare(subject && { ...subject, private: isPrivateTorrent(state.built.bytes) })
+                  const { magnet, bytes } = state.built
+                  // from the .torrent, since a magnet names no file to choose from
+                  void readTorrentFile(bytes).then((subject) => onShare(subject && { ...subject, magnet }))
                   onClose()
                 }}
               >
