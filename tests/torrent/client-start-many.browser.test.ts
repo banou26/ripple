@@ -31,7 +31,7 @@ const starting = () => {
 const running = () => {
   const engine = starting()
   engine.say({ type: 'ready' })
-  engine.say({ type: 'list', list: [] })
+  engine.say({ type: 'state', torrents: [] })
   return engine
 }
 

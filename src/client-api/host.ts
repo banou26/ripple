@@ -277,6 +277,8 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
         }
       }),
       c.onEngineReset(() => {
+        // its numbers name other torrents in the next engine
+        latestSnapshots = []
         // the next engine says these again when they still hold
         fatalError = null
         storageIsUnavailable = false

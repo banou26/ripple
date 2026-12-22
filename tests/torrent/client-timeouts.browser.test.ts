@@ -26,7 +26,7 @@ const running = () => {
   client.useTransport(factory, true)
   const say = (msg: object) => host.message(msg)
   say({ type: 'ready' })
-  say({ type: 'list', list: [] })
+  say({ type: 'state', torrents: [] })
   return { client, say, posted }
 }
 

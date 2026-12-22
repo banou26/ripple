@@ -94,6 +94,8 @@ export const useDownloadTorrent = (magnet: string | undefined): DownloadTorrent 
     const offReset = client.onEngineReset(() => {
       holding = false
       handleRef.current = null
+      // its number names another torrent in the next engine, which would save that one's bytes under this name
+      setSnapshot(null)
       // the next engine says these again when they still hold
       setEngineError(null)
       setStorageFull(false)

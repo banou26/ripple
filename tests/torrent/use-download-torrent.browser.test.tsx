@@ -197,6 +197,22 @@ describe('the download page hook\'s words', () => {
     return words
   }
 
+  it('holds no torrent of an engine that was replaced, whose number is another torrent\'s in the next', async () => {
+    api.useDownloadTorrent = (await import('../../src/torrent/use-download-torrent')).useDownloadTorrent
+    const Held = () => {
+      const { handle, snapshot } = api.useDownloadTorrent(MAGNET)
+      return <p>{`${handle ?? 'no number'}, ${snapshot ? 'files known' : 'no files'}`}</p>
+    }
+    emit = null
+    const screen = await render(<Held/>)
+    await expect.poll(() => emit).toBeTruthy()
+    emit!([snapshot()])
+    await expect.element(screen.getByText('7, files known')).toBeInTheDocument()
+    engine.reset()
+    await expect.element(screen.getByText('no number, no files')).toBeInTheDocument()
+    await screen.unmount()
+  })
+
   it('takes back what one engine said once the next one starts', async () => {
     api.useDownloadTorrent = (await import('../../src/torrent/use-download-torrent')).useDownloadTorrent
     const Said = () => {

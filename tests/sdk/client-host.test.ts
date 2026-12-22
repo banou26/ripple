@@ -717,6 +717,25 @@ describe('Ripple client SDK + host hub', () => {
     await expect(waiting2).rejects.toMatchObject({ code: 'storage-unavailable' })
   })
 
+  it('refuses a read until the next engine has named the torrent, whose number is another\'s there', async () => {
+    const engine = createMockTorrentClient()
+    const hub = createConnectionHub(() => engine.client)
+    cleanups.push(() => hub.dispose())
+    const client = createRipple(async () => hub)
+    const torrent = await client.add({ magnet: MAGNET_A })
+    const film = { magnet: MAGNET_A, ephemeral: true, pieceLength: 16384, heldPieces: [0], files: [{ path: 'clip.mp4', size: 16384, offset: 0 }] }
+    engine.setFilePayload(11, 0, new Uint8Array(16384).fill(1))
+    engine.setFilePayload(12, 0, new Uint8Array(16384).fill(2))
+    engine.emitState([makeSnapshot({ handle: 11, ...film })])
+    const file = await torrent.file(0)
+    expect((await file.read(0, 1))[0]).toBe(1)
+
+    engine.emitReset()
+    await expect(file.read(0, 1)).rejects.toMatchObject({ code: 'unavailable' })
+    engine.emitState([makeSnapshot({ handle: 12, ...film })])
+    expect((await file.read(0, 1))[0]).toBe(2)
+  })
+
   it('goes on once another engine runs, whatever stopped the one before it', async () => {
     const engine = createMockTorrentClient()
     const hub = createConnectionHub(() => engine.client)

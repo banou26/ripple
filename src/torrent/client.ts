@@ -542,13 +542,10 @@ export const createTorrentClient = (): EngineClient => {
   let epoch = 0
 
   /*
-   * Whether THIS engine has named its torrents yet.
-   *
-   * A handle exists only because some engine listed it, so before the current one has said anything
-   * every handle on screen was minted by its predecessor. That window is not a flicker: the rows are
-   * held by `use-torrents`, which clears only the error flags on a reset, so they keep rendering with
-   * their old handles and live buttons for however long the new engine takes to open a session and
-   * restore the library. Seconds, not frames.
+   * Whether THIS engine has named its torrents yet, which only a `state` does: the worker posts its stored list before
+   * its engine has started. A handle exists only because some engine named it, so until then every handle a page still
+   * holds was minted by its predecessor. That window is the seconds a new engine takes to open a session and restore the
+   * library.
    */
   let listed = false
 
@@ -716,7 +713,7 @@ export const createTorrentClient = (): EngineClient => {
         recentRate.retain(handles)
         lastState = torrents
         stateCbs.forEach((cb) => cb(torrents))
-      } else if (m.type === 'list') { listed = true; lastList = m.list; listCbs.forEach((cb) => cb(m.list, m.synced === true)) }
+      } else if (m.type === 'list') { lastList = m.list; listCbs.forEach((cb) => cb(m.list, m.synced === true)) }
       else if (m.type === 'read-result') settleRead(m.id)?.resolve(m.data)
       else if (m.type === 'read-error') settleRead(m.id)?.reject(new Error(wordsOf(m.error)))
       else if (m.type === 'answer') {

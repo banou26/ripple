@@ -51,7 +51,7 @@ const makeRig = (): Rig => {
 /** the engine is up and has named its torrents, which is every ordinary moment in the app */
 const running = (rig: Rig) => {
   rig.say({ type: 'ready' })
-  rig.say({ type: 'list', list: [] })
+  rig.say({ type: 'state', torrents: [] })
   rig.posted.length = 0
 }
 
@@ -90,13 +90,14 @@ describe('a command caught by an engine handover', () => {
     running(rig)
 
     /*
-     * The window this is about. `use-torrents` clears only the error flags on a reset, so the rows
-     * keep rendering with the dead engine's handles and live buttons for as long as the next engine
-     * takes to open a session and restore the library. A click here is issued AFTER the generation
-     * has already moved on, so the epoch alone cannot tell it apart from a legitimate one.
+     * The window this is about: the seconds the next engine takes to open a session and restore the library. A click
+     * here is issued AFTER the generation has already moved on, so the epoch alone cannot tell it apart from a
+     * legitimate one. The stored list comes first, before that engine has named anything.
      */
     rig.say({ type: ENGINE_RESET })
     rig.client.remove(7, true)
+    rig.say({ type: 'list', list: [] })
+    rig.client.remove(8, true)
     rig.say({ type: 'ready' })
     await Promise.resolve()
     await Promise.resolve()
@@ -109,7 +110,7 @@ describe('a command caught by an engine handover', () => {
     running(rig)
     rig.say({ type: ENGINE_RESET })
     rig.say({ type: 'ready' })
-    rig.say({ type: 'list', list: [] })
+    rig.say({ type: 'state', torrents: [] })
     rig.posted.length = 0
 
     rig.client.remove(7, true)
@@ -370,7 +371,7 @@ describe('the download speed a row shows', () => {
     const rig = makeRig()
     running(rig)
     const rates: number[] = []
-    rig.client.onState((torrents) => rates.push(torrents[0]!.displayDownloadRate))
+    rig.client.onState((torrents) => { for (const t of torrents) rates.push(t.displayDownloadRate) })
     let clock = 0
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
     try {
