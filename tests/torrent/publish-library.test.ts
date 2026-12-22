@@ -8,9 +8,12 @@ const store = new Map<string, unknown>()
 const cloudText = new Map<string, string>()
 const forgotten: string[][] = []
 const forgottenFiles: string[][] = []
+const written: string[] = []
 let removalsUnreadable = false
 let backupUnreadable = false
 let groupsUnreadable = false
+/** run once the account's list has been read, before anything is written */
+let meanwhile = () => {}
 
 vi.mock('idb-keyval', () => ({
   get: async (k: string) => store.get(k),
@@ -26,6 +29,7 @@ vi.mock('@fkn/lib', () => ({ account: {} }))
 vi.mock('@fkn/lib/cloud/fs', () => ({
   promises: {
     readFile: async (path: string) => {
+      if (path === 'ripple/removed.json') meanwhile()
       if (path === 'ripple/removed.json' && removalsUnreadable) throw new Error('broker said no')
       if (path === 'ripple/torrents.json' && backupUnreadable) throw new Error('broker said no')
       if (path === 'ripple/groups.json' && groupsUnreadable) throw new Error('broker said no')
@@ -33,7 +37,7 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
       if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
       return hit
     },
-    writeFile: async (path: string, data: string) => { cloudText.set(path, data) },
+    writeFile: async (path: string, data: string) => { written.push(path); cloudText.set(path, data) },
   },
 }))
 
@@ -61,10 +65,11 @@ const entry = (infoHash: string, addedAt = 1_000): Persisted =>
   ({ infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt })
 
 beforeEach(() => {
-  store.clear(); cloudText.clear(); forgotten.length = 0; forgottenFiles.length = 0
+  store.clear(); cloudText.clear(); forgotten.length = 0; forgottenFiles.length = 0; written.length = 0
   removalsUnreadable = false
   backupUnreadable = false
   groupsUnreadable = false
+  meanwhile = () => {}
 })
 
 describe('publishing the library', () => {
@@ -101,6 +106,29 @@ describe('publishing the library', () => {
     store.set('ripple:removed', [{ infoHash: HASH, removedAt: 2_000 }])
     await publishLibrary([])
     expect(forgotten.flat()).toEqual([])
+  })
+
+  describe('when the account already has all of it, as on most visits', () => {
+    const library = [entry(HASH), { ...entry(OTHER), uploaded: 5 }]
+    beforeEach(async () => {
+      await publishLibrary(library)
+      // the second gives the entries their totals of 0
+      await publishLibrary(library)
+      written.length = 0
+    })
+
+    it('writes nothing, until a figure moves', async () => {
+      expect((await publishLibrary(library)).map((e) => e.infoHash)).toEqual([HASH, OTHER])
+      expect(written).toEqual([])
+      await publishLibrary([library[0]!, { ...library[1]!, uploaded: 6 }])
+      expect(written).toEqual([BACKUP_PATH])
+    })
+
+    it('leaves in the account a torrent another device adds meanwhile', async () => {
+      meanwhile = () => { cloudText.set(BACKUP_PATH, JSON.stringify([entry(HASH), entry(OTHER), entry(REMOTE)])) }
+      await publishLibrary(library)
+      expect(JSON.parse(cloudText.get(BACKUP_PATH)!)).toHaveLength(3)
+    })
   })
 
   it('answers with the list it wrote, which the pictures follow', async () => {

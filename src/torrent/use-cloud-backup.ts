@@ -242,13 +242,13 @@ export const backupOf = (local: Persisted[], cloud: Persisted[] | null, removals
  * feeds the merge, where every one of those cases has the same correct response: publish this
  * device's own view, which still moves every number forwards.
  */
-const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readOk: boolean }> => {
+const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readOk: boolean, text?: string }> => {
   try {
     const text = await bounded<string | null>(cloudFs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
     if (text === null) return { existing: null, readOk: false }
     const parsed = JSON.parse(text) as unknown
     return Array.isArray(parsed)
-      ? { existing: parsed as Persisted[], readOk: true }
+      ? { existing: parsed as Persisted[], readOk: true, text }
       : { existing: null, readOk: false }
   } catch (err) {
     const message = (err as { message?: string })?.message ?? String(err)
@@ -275,7 +275,7 @@ const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readO
  */
 const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], readOk: boolean }> => {
   // one read at a time, since each read of a locked scope raises the unlock card
-  const { existing, readOk } = await readBackupStatus()
+  const { existing, readOk, text } = await readBackupStatus()
   const published = await readRemovals()
   const removals = mergeRemovals(await get<Removal[]>(REMOVED_KEY).catch(() => undefined), published)
   const list = backupOf(local, existing, removals)
@@ -291,7 +291,8 @@ const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], rea
     void forgetSyncedThumbnails(gone).catch(() => {})
     void forgetSyncedTorrentFiles(gone).catch(() => {})
   }
-  await cloudFs.promises.writeFile(BACKUP_PATH, JSON.stringify(list), { contentType: 'application/json' })
+  const next = JSON.stringify(list)
+  if (next !== text) await cloudFs.promises.writeFile(BACKUP_PATH, next, { contentType: 'application/json' })
   return { list, readOk }
 }
 
