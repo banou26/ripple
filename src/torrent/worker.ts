@@ -1342,11 +1342,11 @@ const activeWantedHeld = (h: number, files: TorrentFiles, active: Viewer[]) =>
 const hasStreamWindow = (h: number, files: TorrentFiles | null, active: Viewer[]): boolean =>
   windows.has(h) || (!!files && !!windowFor(h, files, active.filter((v) => !v.prepare)))
 
-const policyWantsStop = (h: number, files: TorrentFiles | null): boolean => {
+const policyWantsStop = (h: number): boolean => {
   if (!hasSeedingLimit(seedingPolicy) || !session) return false
   const st = session.status(h)
   if (!st || !COMPLETE_STATES.has(st.state)) return false
-  return shouldStopSeeding(seedingPolicy, { ...totalsOf(h), size: files?.contentSize ?? files?.totalSize ?? 0 })
+  return shouldStopSeeding(seedingPolicy, { ...totalsOf(h), held: st.totalDone })
 }
 
 const stopForSeedingPolicy = (h: number) => {
@@ -1388,7 +1388,7 @@ const applySeedingPolicy = () => {
     const files = session.files(h) ?? null
     const active = activeViewers(h)
     if (ephemeralHandles.has(h) && hasStreamWindow(h, files, active)) continue
-    if (policyWantsStop(h, files)) {
+    if (policyWantsStop(h)) {
       if (waitedOnMissing(h) || (active.length > 0 && (!files || !activeWantedHeld(h, files, active)))) continue
       if (!isSeedStopped(h)) stopForSeedingPolicy(h)
     } else if (clearStopReason(h, 'seed-policy')) {
@@ -1443,7 +1443,7 @@ const applyViewing = (h: number) => {
     && !hasSeedBypass(h)
     && !waitedOnMissing(h)
     && !(ephemeralHandles.has(h) && hasStreamWindow(h, files, active))
-    && policyWantsStop(h, files)
+    && policyWantsStop(h)
   ))) {
     if (activeWantedHeld(h, files, active)) {
       if (stopReasonOf(h) === 'cache-idle') {

@@ -134,13 +134,11 @@ export const onSeedingPolicyChange = (changed: (policy: SeedingPolicy) => void):
 /** Whether a completed torrent has reached any enabled seeding limit and should stop seeding. */
 export const shouldStopSeeding = (
   policy: SeedingPolicy,
-  stats: { uploaded: number, downloaded: number, size: number, seedingSeconds: number },
+  stats: { uploaded: number, downloaded: number, held: number, seedingSeconds: number },
 ): boolean => {
   if (policy.ratio !== null) {
-    // qBittorrent fallback: ignore tiny initial downloaded counts (< 1% of size) so ratio isn't skewed.
-    const base = stats.downloaded > 0 && (stats.size <= 0 || stats.downloaded >= stats.size * 0.01)
-      ? stats.downloaded
-      : stats.size
+    // qBittorrent's rule: a torrent made or found here downloaded next to nothing, and counts the bytes it holds instead
+    const base = stats.downloaded < stats.held * 0.01 ? stats.held : stats.downloaded
     if (base > 0 && stats.uploaded / base >= policy.ratio) return true
   }
   if (policy.minutes !== null && stats.seedingSeconds >= policy.minutes * 60) return true

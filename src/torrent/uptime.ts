@@ -1,7 +1,7 @@
 /**
  * How long a torrent has been running, and how long it has been seeding, across every session.
  *
- * libtorrent counts both itself (`active_duration` and `seeding_duration`) and writes them into
+ * libtorrent counts both itself (`active_duration` and `finished_duration`) and writes them into
  * resume data, so in principle they survive a restart on their own. In practice they do not, for two
  * reasons that are both about WHEN a blob gets written rather than about the counters:
  *
@@ -23,7 +23,7 @@ import { numberFormat } from '../utils/bytes'
 export type Uptime = {
   /** Seconds this torrent has been in the session, running, across all time. */
   activeSeconds: number
-  /** Of those, seconds spent seeding. */
+  /** Of those, seconds spent with every chosen file here. */
   seedingSeconds: number
 }
 

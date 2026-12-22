@@ -98,29 +98,29 @@ describe('seeding-policy rules', () => {
     expect(hasStoredSeedingPolicy(() => { throw new Error('blocked') })).toBe(false)
   })
 
-  it('evaluates shouldStopSeeding with OR semantics and zero-download fallback to size', () => {
-    expect(shouldStopSeeding(DEFAULT_SEEDING_POLICY, { uploaded: 10_000, downloaded: 100, size: 100, seedingSeconds: 99_999 })).toBe(false)
+  it('evaluates shouldStopSeeding with OR semantics and zero-download fallback to the bytes held', () => {
+    expect(shouldStopSeeding(DEFAULT_SEEDING_POLICY, { uploaded: 10_000, downloaded: 100, held: 100, seedingSeconds: 99_999 })).toBe(false)
 
-    expect(shouldStopSeeding({ ratio: 1.5, minutes: null }, { uploaded: 149, downloaded: 100, size: 100, seedingSeconds: 0 })).toBe(false)
-    expect(shouldStopSeeding({ ratio: 1.5, minutes: null }, { uploaded: 150, downloaded: 100, size: 100, seedingSeconds: 0 })).toBe(true)
-    // created or rechecked torrents with downloaded === 0 measure ratio against total content size
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 50, downloaded: 0, size: 100, seedingSeconds: 0 })).toBe(false)
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 0, size: 100, seedingSeconds: 0 })).toBe(true)
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 0, size: 0, seedingSeconds: 0 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: 1.5, minutes: null }, { uploaded: 149, downloaded: 100, held: 100, seedingSeconds: 0 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: 1.5, minutes: null }, { uploaded: 150, downloaded: 100, held: 100, seedingSeconds: 0 })).toBe(true)
+    // created or rechecked torrents with downloaded === 0 measure the ratio against the bytes they hold
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 50, downloaded: 0, held: 100, seedingSeconds: 0 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 0, held: 100, seedingSeconds: 0 })).toBe(true)
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 0, held: 0, seedingSeconds: 0 })).toBe(false)
 
-    expect(shouldStopSeeding({ ratio: null, minutes: 10 }, { uploaded: 0, downloaded: 100, size: 100, seedingSeconds: 599 })).toBe(false)
-    expect(shouldStopSeeding({ ratio: null, minutes: 10 }, { uploaded: 0, downloaded: 100, size: 100, seedingSeconds: 600 })).toBe(true)
+    expect(shouldStopSeeding({ ratio: null, minutes: 10 }, { uploaded: 0, downloaded: 100, held: 100, seedingSeconds: 599 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: null, minutes: 10 }, { uploaded: 0, downloaded: 100, held: 100, seedingSeconds: 600 })).toBe(true)
 
     // Combined limits stop when EITHER ratio or duration hits (qBittorrent default OR matching)
-    expect(shouldStopSeeding({ ratio: 2, minutes: 10 }, { uploaded: 100, downloaded: 100, size: 100, seedingSeconds: 500 })).toBe(false)
-    expect(shouldStopSeeding({ ratio: 2, minutes: 10 }, { uploaded: 200, downloaded: 100, size: 100, seedingSeconds: 10 })).toBe(true)
-    expect(shouldStopSeeding({ ratio: 2, minutes: 10 }, { uploaded: 10, downloaded: 100, size: 100, seedingSeconds: 600 })).toBe(true)
+    expect(shouldStopSeeding({ ratio: 2, minutes: 10 }, { uploaded: 100, downloaded: 100, held: 100, seedingSeconds: 500 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: 2, minutes: 10 }, { uploaded: 200, downloaded: 100, held: 100, seedingSeconds: 10 })).toBe(true)
+    expect(shouldStopSeeding({ ratio: 2, minutes: 10 }, { uploaded: 10, downloaded: 100, held: 100, seedingSeconds: 600 })).toBe(true)
   })
 
-  it('uses torrent size instead of downloaded when downloaded is below 1% of size (qBittorrent fallback)', () => {
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 50, size: 10_000, seedingSeconds: 0 })).toBe(false)
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 99, downloaded: 99, size: 10_000, seedingSeconds: 0 })).toBe(false)
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 100, size: 10_000, seedingSeconds: 0 })).toBe(true)
-    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 50, downloaded: 50, size: 0, seedingSeconds: 0 })).toBe(true)
+  it('uses the bytes held instead of downloaded when downloaded is below 1% of them (qBittorrent fallback)', () => {
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 50, held: 10_000, seedingSeconds: 0 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 99, downloaded: 99, held: 10_000, seedingSeconds: 0 })).toBe(false)
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 100, downloaded: 100, held: 10_000, seedingSeconds: 0 })).toBe(true)
+    expect(shouldStopSeeding({ ratio: 1, minutes: null }, { uploaded: 50, downloaded: 50, held: 0, seedingSeconds: 0 })).toBe(true)
   })
 })

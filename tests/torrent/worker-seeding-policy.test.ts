@@ -273,3 +273,15 @@ it('keeps a newly created source torrent seeding until its configured seeding li
   await vi.waitFor(() => expect(engine.paused.has(h)).toBe(true), { timeout: 2_000 })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 20_000)
+
+it('counts a pack taken in part by the files taken, not by the size of the pack', async () => {
+  rig.send({ type: 'set-seeding-policy', policy: { ratio: 1, minutes: null } })
+  rig.send({ type: 'add-magnet', magnet: `magnet:?xt=urn:btih:${'e'.repeat(40)}`, ephemeral: false })
+  const h = await vi.waitFor(() => { expect(engine.registered.has(5)).toBe(true); return 5 })
+  engine.filesByHandle.set(h, [{ path: 'E01.mkv', size: 4 * MiB }, { path: 'E02.mkv', size: 1_000 * MiB }])
+  engine.statusByHandle.set(h, { state: 4, allTimeDownload: 4 * MiB, allTimeUpload: 3 * MiB, seedingSeconds: 0 })
+  await pumps()
+  expect(engine.paused.has(h)).toBe(false)
+  engine.statusByHandle.set(h, { state: 4, allTimeDownload: 4 * MiB, allTimeUpload: 4 * MiB, seedingSeconds: 0 })
+  await vi.waitFor(() => expect(engine.paused.has(h)).toBe(true), { timeout: 2_000 })
+}, 20_000)
