@@ -2563,7 +2563,7 @@ export const CardList = <T,>({
 }: {
   groups: CardGroup<T>[]
   row: (item: T) => ReactNode
-  collapsed?: CollapsedGroups
+  collapsed?: ReadonlySet<string>
   onToggleGroup?: (group: ListGroup) => void
 }) => {
   const intl = useIntl()
@@ -3345,7 +3345,8 @@ const Home = () => {
   const [listView, setListView] = useState<ViewMode>(() => readView((k) => localStorage.getItem(k)))
   const [listSort, setListSort] = useState(() => readSort((k) => localStorage.getItem(k)))
   const [collapsedGroups, setCollapsedGroups] = useState<CollapsedGroups>(() => readCollapsed((k) => localStorage.getItem(k)))
-  const [searchCollapsed, setSearchCollapsed] = useState<CollapsedGroups>(NO_COLLAPSED)
+  // the headings and the groups alike, whose ids are never a heading's name
+  const [searchCollapsed, setSearchCollapsed] = useState<ReadonlySet<string>>(NO_COLLAPSED)
   const prevSearch = useRef('')
 
   const chooseFilter = (filter: ListFilter) => {
@@ -3670,26 +3671,24 @@ const Home = () => {
     torrents, groups ?? [], listFilter, search, listSort.key, listSort.dir, listOrder,
   )
   const effectiveExpanded = useMemo(
-    () => (search ? new Set(entries.flatMap((e) => (e.kind === 'group' ? [e.group.id] : []))) : storedExpanded),
-    [search, entries, storedExpanded],
+    () => (search ? new Set(entries.flatMap((e) => (e.kind === 'group' && !searchCollapsed.has(e.group.id) ? [e.group.id] : []))) : storedExpanded),
+    [search, entries, searchCollapsed, storedExpanded],
   )
   const entryGroups = cardEntryGroups(entries, listFilter, groupOfEntry)
-  // Searching opens every category transiently without overwriting saved folded categories; a new search query resets
+  // Searching opens every category and group transiently without overwriting the saved folds; a new search query resets
   // any manual folds made during the previous query.
   if (prevSearch.current !== search) {
     prevSearch.current = search
     if (searchCollapsed.size > 0) setSearchCollapsed(NO_COLLAPSED)
   }
   const collapsed = search ? searchCollapsed : collapsedGroups
+  const foldInSearch = useCallback((key: string) => setSearchCollapsed((was) => toggleCollapsed(was, key)), [])
+  const onToggleExpand = search ? foldInSearch : toggleExpandGroup
   const toggleGroup = useCallback((group: ListGroup) => {
-    if (search) {
-      setSearchCollapsed((was) => toggleCollapsed(was, group))
-      return
-    }
     const next = toggleCollapsed(collapsedGroups, group)
     setCollapsedGroups(next)
     void setSetting('listCollapsed', LIST_GROUPS.filter((g) => next.has(g)))
-  }, [search, collapsedGroups])
+  }, [collapsedGroups])
   const visibleRows = useMemo(() => visibleEntryTorrents(entryGroups, collapsed, effectiveExpanded), [entryGroups, collapsed, effectiveExpanded])
   const tableBulkRows = useMemo(
     () => visibleEntryTorrents([{ group: null, rows: entries }], NO_COLLAPSED, effectiveExpanded),
@@ -4471,7 +4470,7 @@ const Home = () => {
                 entries={entries}
                 expandedGroups={effectiveExpanded}
                 groupIcons={groupIconMap}
-                onToggleExpand={toggleExpandGroup}
+                onToggleExpand={onToggleExpand}
                 onGroupOptions={onGroupOptions}
                 transport={transport}
                 sortKey={listSort.key} sortDir={listSort.dir} onSort={chooseSort}
@@ -4489,7 +4488,7 @@ const Home = () => {
               <CardList
                 groups={entryGroups}
                 collapsed={collapsed}
-                onToggleGroup={toggleGroup}
+                onToggleGroup={search ? foldInSearch : toggleGroup}
                 row={(entry) => {
                   const renderRow = (t: Torrent, key: string, dragKey: string, parentGroupId?: string) => (
                     <TorrentRow
@@ -4526,7 +4525,7 @@ const Home = () => {
                       summary={summary}
                       icon={groupIconMap.get(g.id) ?? DEFAULT_ICON}
                       expanded={expanded}
-                      onToggleExpand={toggleExpandGroup}
+                      onToggleExpand={onToggleExpand}
                       onStartMany={startRows}
                       onOptions={onGroupOptions}
                       dropPlace={dropIndicator?.targetKey === entry.key ? dropIndicator.place : undefined}

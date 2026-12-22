@@ -195,3 +195,23 @@ it('still puts what is new first in a list nobody arranged, after a move inside 
   await createGroup('Newest', [hashOf('Alpha')])
   await expect.poll(() => drawn()[0]).toBe('Newest')
 })
+
+it.each([
+  ['a group', '.group-row button.expand-btn', ['Series']],
+  ['a heading', '.group-head button', []],
+])('folds %s for the search it was pressed in, and for good outside one', async (_, arrow, left) => {
+  const pressArrow = () => document.querySelector<HTMLElement>(arrow)!.click()
+  await open({ [LIST_SORT_KEY]: 'name:asc' })
+  await field.fill('Episode')
+  await expect.poll(drawn).toEqual(['Series', ...EPISODES])
+  pressArrow()
+  await expect.poll(drawn).toEqual(left)
+  await field.fill('Episode1')
+  await expect.poll(drawn).toEqual(['Series', 'Episode1'])
+  pressArrow()
+  await expect.poll(drawn).toEqual(left)
+  await field.clear()
+  await expect.poll(drawn).toEqual(BY_NAME)
+  pressArrow()
+  await expect.poll(drawn).not.toContain('Episode1')
+})

@@ -102,7 +102,7 @@ export type CollapsedGroups = ReadonlySet<ListGroup>
 export const NO_COLLAPSED: CollapsedGroups = new Set()
 
 /** Toggles `group` in `collapsed`, returning a fresh set. */
-export const toggleCollapsed = (collapsed: CollapsedGroups, group: ListGroup): CollapsedGroups => {
+export const toggleCollapsed = <K extends string>(collapsed: ReadonlySet<K>, group: K): ReadonlySet<K> => {
   const next = new Set(collapsed)
   if (!next.delete(group)) next.add(group)
   return next

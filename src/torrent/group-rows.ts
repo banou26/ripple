@@ -1,7 +1,7 @@
 import type { TorrentGroup } from './groups'
 import type { ListOrder, OrderKey } from './list-order'
 import type {
-  CardGroup, CollapsedGroups, ExpandedGroups, ListFilter, ListGroup, SortDir, SortKey,
+  CardGroup, ExpandedGroups, ListFilter, ListGroup, SortDir, SortKey,
 } from './list-view'
 import type { Torrent, TorrentState } from './types'
 
@@ -309,7 +309,7 @@ export const cardEntryGroups = (
  */
 export const visibleEntryTorrents = (
   groups: readonly CardGroup<LibraryEntry>[],
-  collapsedCategories: CollapsedGroups,
+  collapsedCategories: ReadonlySet<string>,
   expandedGroups: ExpandedGroups,
 ): Torrent[] => {
   const seen = new Set<string>()
