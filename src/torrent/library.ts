@@ -18,13 +18,14 @@ import type { TorrentFormat } from './make-torrent'
 // saveTo is where the user WANTS this torrent, which is not the same fact as savePath, where its bytes are: a folder cannot hold a download in progress, so the two disagree until it finishes
 // downloadLimit and uploadLimit are this torrent's own speed ceilings in bytes per second, and they live here because the engine cannot be asked: the getters for them are sync calls into an io_context that only runs inside a tick, so what the user asked for is only ever what we remember asking for
 // absent means never given one, which is NOT the same as 0: 0 is a torrent deliberately exempted from a limit, and collapsing the two cannot be undone once written
+// switches is what the person turned on in this torrent's options, as libtorrent's flags (setSwitches in worker.ts); the end of a stream window and a removal from the engine both lose the engine's own copy
 export type Persisted = {
   infoHash: string, magnet: string, savePath: string, addedAt: number,
   started?: boolean, paused?: boolean, resumed?: boolean, forced?: boolean, ephemeral?: boolean, lastUsedAt?: number, rootEntry?: string,
   /** Device-local seeding-policy pause/override flags, excluded from cloud backups by `portableOf`. */
   seedStopped?: boolean, seedBypass?: boolean,
   saveTo?: SaveLocation, wantedFiles?: number[], firstLast?: boolean,
-  downloadLimit?: number, uploadLimit?: number,
+  downloadLimit?: number, uploadLimit?: number, switches?: number,
   /**
    * True for a torrent MADE on this device from the person's own files.
    *
@@ -215,6 +216,7 @@ export const mergeEntry = (was: Persisted | null | undefined, next: Persisted): 
       pieceLength: next.pieceLength ?? was.pieceLength,
       downloadLimit: next.downloadLimit ?? was.downloadLimit,
       uploadLimit: next.uploadLimit ?? was.uploadLimit,
+      switches: next.switches ?? was.switches,
       // Same reason as the metadata above, and the same trap: an add carries no run time, so letting
       // the spread through would reset a torrent's accumulated hours every time it was re-added.
       activeSeconds: next.activeSeconds ?? was.activeSeconds,

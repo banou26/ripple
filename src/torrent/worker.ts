@@ -513,7 +513,7 @@ const untrack = (h: number) => {
   handleControl.delete(h); recovery.forget(h); resumeInFlight.delete(h); readsByHandle.delete(h)
   wantPaused.delete(h); wantStarted.delete(h); resumeRetry.delete(h)
   viewers.delete(h); newlyWatched.delete(h); pendingViewing.delete(h); needsPriorityReset.delete(h); planByHandle.delete(h)
-  limitsByHandle.delete(h)
+  limitsByHandle.delete(h); switchesByHandle.delete(h)
   uptimeAtAdd.delete(h); totalsAtWrite.delete(h); totalsStored.delete(h)
   ephemeralHandles.delete(h); lastReadAt.delete(h); wokenByRead.delete(h); needsRootEntry.delete(h); holdingUpload.delete(h)
   headFirst.delete(h)
@@ -584,6 +584,8 @@ let sessionLimits: RateLimits = { down: 0, up: 0 }
 
 // Per-torrent ceilings, kept because the engine's limits are write-only and a trickle or prepare cap sits on top of them.
 const limitsByHandle = new Map<number, { down?: number, up?: number }>()
+// The switches the person turned on in each torrent's options, as libtorrent's flags.
+const switchesByHandle = new Map<number, number>()
 const PREPARE_BYTES_PER_SECOND = 128 * 1024
 const prepareCap = new Map<number, number>()
 
@@ -658,6 +660,25 @@ const applyLimits = (h: number) => {
   const down = downloadLimitOf(h)
   if (isLimit(down)) session.setDownloadLimit(h, down)
   if (isLimit(limits.up)) session.setUploadLimit(h, limits.up)
+}
+
+/** Turn a torrent's switches on or off, and remember the ones its entry keeps. */
+const setSwitches = (h: number, flags: number, mask: number) => {
+  session?.setFlags(h, flags, mask)
+  const kept = mask & TORRENT_FLAG.sequentialDownload
+  if (kept) switchesByHandle.set(h, ((switchesByHandle.get(h) ?? 0) & ~kept) | (flags & kept))
+}
+
+/**
+ * Give a torrent just added what its entry holds of the last time: its lifetime totals and what the person chose for
+ * it. The engine forgets both with the torrent, and a saved state brings back only a part.
+ */
+const applyEntry = (h: number, e: Partial<Persisted> | undefined) => {
+  totalsStored.set(h, storedTotals(e))
+  // written to the engine by the pass over needsPriorityReset, which clears the window first
+  planByHandle.set(h, { wanted: e?.wantedFiles, firstLast: e?.firstLast })
+  wantLimits(h, { down: e?.downloadLimit, up: e?.uploadLimit })
+  if (e?.switches) setSwitches(h, e.switches, e.switches)
 }
 
 // one attempt is short enough that a plan that starved a read gets rewritten quickly; the longest
@@ -1378,6 +1399,9 @@ const applyViewing = (h: number) => {
     windows.delete(h)
     trickle(h)
     session.clearStreamWindow(h)
+    // that ends by turning sequential order off, the person's own included
+    const switches = switchesByHandle.get(h)
+    if (switches) session.setFlags(h, switches & TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
     if (!planIsDefault(planByHandle.get(h) ?? {})) applyPiecePlan(h)
     if (canAutoParkEphemeral(h) && !isCacheIdle(h)) {
       const st = session.status(h)
@@ -1903,7 +1927,6 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   const wasForced = prevCtrl?.forced === true
   const wasSeedBypass = prevCtrl?.seedBypass === true
   const wasEphemeral = ephemeralHandles.has(h)
-  const plan = planByHandle.get(h)
   const entry = (await loadList()).find((e) => e.infoHash === ih)
   const isPriv = isPrivateEntry(h, entry, live)
 
@@ -1934,10 +1957,8 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
     return
   }
   track(next, magnet, ih, savePath, wasEphemeral)
-  totalsStored.set(next, totals)
-  if (plan) planByHandle.set(next, plan)
+  applyEntry(next, { ...entry, ...totals })
   needsPriorityReset.add(next)
-  wantLimits(next, { down: entry?.downloadLimit, up: entry?.uploadLimit })
   // Upload only, for a folder. There is no way to write there that is safe for the user's own files,
   // so a torrent that could ask for a piece would eventually ask this backend to write and be
   // refused, which reaches libtorrent as a fatal disk error.
@@ -2395,13 +2416,10 @@ const init = async () => {
       }
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
       if (resume?.byteLength && isNativeSavePath(savePath)) folderUnchecked.add(h)
-      // before needsPriorityReset, so the pass that clears the window has the plan to write back
-      planByHandle.set(h, { wanted: e.wantedFiles, firstLast: e.firstLast })
-      needsPriorityReset.add(h)
       // the resume blob carries the limit in force when it was saved, a window's trickle included,
       // so the entry decides, and an entry with no limit gets 0, which is none
-      wantLimits(h, { down: e.downloadLimit ?? 0, up: e.uploadLimit })
-      totalsStored.set(h, storedTotals(e))
+      applyEntry(h, { ...e, downloadLimit: e.downloadLimit ?? 0 })
+      needsPriorityReset.add(h)
       /*
        * The ENTRY decides, both ways.
        *
@@ -2815,10 +2833,8 @@ const startEntries = async (session: Session, infoHashes: unknown[]) => {
     // and the button spends the user's metered quota in a loop. A Start it had as cache goes too:
     // the entry of one deleted for room or cleared by the browser still carries `resumed`.
     track(h, e.magnet, e.infoHash, savePath, false)
-    totalsStored.set(h, storedTotals(e))
-    planByHandle.set(h, { wanted: e.wantedFiles, firstLast: e.firstLast })
+    applyEntry(h, e)
     needsPriorityReset.add(h)
-    wantLimits(h, { down: e.downloadLimit, up: e.uploadLimit })
     recovery.hold(h, Date.now())
     patches.set(e.infoHash, {
       savePath, saveTo: keptSaveTo(e),
@@ -2907,11 +2923,7 @@ const handleMessage = async (session: Session, m: any) => {
           if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) }); return }
         }
         track(h, magnet, ih, savePath, ephemeral)
-        // before needsPriorityReset, so the pass that clears the window has the plan to write back.
-        // A re-add used to lose the file selection this device already had: the restore path reads
-        // it back but nothing did on an add, so returning to a torrent through a link downloaded
-        // everything again.
-        planByHandle.set(h, { wanted: known?.wantedFiles, firstLast: known?.firstLast })
+        applyEntry(h, known)
         /**
          * A hold settles this torrent's priorities the moment its layout lands.
          *
@@ -2933,10 +2945,6 @@ const handleMessage = async (session: Session, m: any) => {
             session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
           }
         }
-        // a re-add of something this device already knows keeps the ceiling it was given, matching
-        // mergeEntry, which carries the limit forward rather than letting an add quietly uncap it
-        wantLimits(h, { down: known?.downloadLimit, up: known?.uploadLimit })
-        totalsStored.set(h, storedTotals(known))
         recovery.hold(h, Date.now())
         const at = Date.now()
         // started/paused written explicitly: this add is what clears an eviction's tombstone
@@ -3064,13 +3072,10 @@ const handleMessage = async (session: Session, m: any) => {
       })
       if (h === null) { post({ type: 'add-failed', message: forPage.formatMessage({ id: 'The engine refused that torrent', defaultMessage: 'The engine refused that torrent' }) }); return }
       if (addedTrackers?.length) session.addTrackers(h, addedTrackers)
-      // as the restore loop does, for the files the person left out after making it
-      planByHandle.set(h, { wanted: entry?.wantedFiles, firstLast: entry?.firstLast })
+      applyEntry(h, entry)
       needsPriorityReset.add(h)
-      wantLimits(h, { down: entry?.downloadLimit, up: entry?.uploadLimit })
       if (entry?.forced && !entry.paused) { setCtrlFlag(h, 'forced', true); run(h) }
       if (entry?.seedBypass && !entry.paused && !entry.seedStopped) setCtrlFlag(h, 'seedBypass', true)
-      totalsStored.set(h, storedTotals(entry))
       await patchList(ih, { started: true, lastUsedAt: Date.now() })
       post({ type: 'added', handle: h, magnet: entry?.magnet ?? '' })
     } else if (m.type === 'add-torrent-file') {
@@ -3096,13 +3101,14 @@ const handleMessage = async (session: Session, m: any) => {
               else needsPriorityReset.add(h)
             }
           }
-          if (m.sequential === true) session.setFlags(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
+          if (m.sequential === true) setSwitches(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
           if (m.top === true) session.moveInQueue(h, 'top')
           await keepInLibrary(h, cached, {
             paused: m.paused === true,
             patch: {
               ...(wanted ? { wantedFiles: wanted } : {}),
               ...(firstLast ? { firstLast: true } : {}),
+              ...(m.sequential === true ? { switches: switchesByHandle.get(h) } : {}),
               ...(m.paused === true ? { paused: true } : {}),
               ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}),
               ...saveTo,
@@ -3131,7 +3137,7 @@ const handleMessage = async (session: Session, m: any) => {
         holdingUpload.add(h)
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
       }
-      if (m.sequential === true) session.setFlags(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
+      if (m.sequential === true) setSwitches(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
       if (m.paused === true) { setStopReason(h, 'user'); wantPause(h) }
       if (m.top === true) session.moveInQueue(h, 'top')
       recovery.hold(h, Date.now())
@@ -3169,7 +3175,8 @@ const handleMessage = async (session: Session, m: any) => {
         ...(v2 ? [`xt=urn:btmh:1220${v2}`] : []),
       ].join('&')
       track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
-      totalsStored.set(h, storedTotals(known))
+      // the add's own answers over what the entry had, as the upsert below merges them
+      applyEntry(h, { ...known, wantedFiles: wanted ?? known?.wantedFiles, firstLast: firstLast || known?.firstLast })
       await set(torrentKey(ih), bytes)
       const addedAt = Date.now()
       // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a
@@ -3177,7 +3184,7 @@ const handleMessage = async (session: Session, m: any) => {
       const saveTo = m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {}
       // the session's pause, not the add's: a Pause sent during the poll above had no entry to write itself into
       await upsertList(
-        { infoHash: ih, magnet, savePath, addedAt, lastUsedAt: addedAt, ephemeral: m.ephemeral === true, started: true, paused: isUserPaused(h), wantedFiles: wanted, firstLast: firstLast || undefined, ...saveTo, ...(m.created === true ? { created: true } : {}), ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}) },
+        { infoHash: ih, magnet, savePath, addedAt, lastUsedAt: addedAt, ephemeral: m.ephemeral === true, started: true, paused: isUserPaused(h), wantedFiles: wanted, firstLast: firstLast || undefined, switches: switchesByHandle.get(h), ...saveTo, ...(m.created === true ? { created: true } : {}), ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}) },
         // one not started has no files here, so it is where this add puts it
         known && (known.started === false || fetchesToBrowser(known)) ? { savePath, saveTo: keptSaveTo(known), ...saveTo } : undefined,
       )
@@ -3663,9 +3670,12 @@ const handleMessage = async (session: Session, m: any) => {
       // The engine owns the result, not the caller: some combinations are refused and `paused` is
       // also driven by auto-management, so nothing is echoed back here. The next status broadcast
       // carries the torrent's real flags and the UI reads its checkboxes from that.
-      session.setFlags(m.handle, m.flags >>> 0, m.mask >>> 0)
+      setSwitches(m.handle, m.flags >>> 0, m.mask >>> 0)
       // a flag change is worth persisting, and the engine sets need_save_resume for exactly that
       void saveChanged(m.handle)
+      const ih = infoHashByHandle.get(m.handle)
+      const switches = switchesByHandle.get(m.handle)
+      if (ih && switches !== undefined) await patchList(ih, { switches }, true)
     } else if (m.type === 'reannounce') {
       session.forceReannounce(m.handle)
     } else if (m.type === 'add-trackers') {

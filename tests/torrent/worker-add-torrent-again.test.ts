@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 
 import { expect, it, vi } from 'vitest'
 
+import { TORRENT_FLAG } from 'libtorrent-wasm'
+
 import { LIST_KEY, torrentKey } from '../../src/torrent/library'
 import { installWorkerGlobals } from '../utils/worker-rig'
 
@@ -105,6 +107,7 @@ it('honours add-dialog options when promoting a temporary torrent from a .torren
     bytes: new Uint8Array(SINTEL),
     wanted: [0],
     firstLast: true,
+    sequential: true,
     paused: true,
     saveTo: 'folder',
   })
@@ -117,6 +120,7 @@ it('honours add-dialog options when promoting a temporary torrent from a .torren
     paused: true,
     wantedFiles: [0],
     firstLast: true,
+    switches: TORRENT_FLAG.sequentialDownload,
     saveTo: 'folder',
   })
   await vi.waitFor(() => {

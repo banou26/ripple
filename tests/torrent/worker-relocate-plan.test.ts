@@ -1,4 +1,4 @@
-// A torrent moved to the person's folder and back keeps the files they left out and its speed limits.
+// A torrent moved to the person's folder and back keeps the files they left out, its speed limits and its order.
 import type { Persisted } from '../../src/torrent/library'
 
 import { expect, it, vi } from 'vitest'
@@ -7,9 +7,12 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 
 const MiB = 1024 * 1024
 const MOVED = 'a'.repeat(40)
+const SEQUENTIAL = 512
 
-// each map the engine was given, by handle, and the limits it holds each torrent to
-const engine = vi.hoisted(() => ({ added: 0, plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>() }))
+// each map the engine was given, by handle, and the limits and flags it holds for each torrent
+const engine = vi.hoisted(() => ({
+  added: 0, plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>(), flags: new Map<number, number>(),
+}))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }) })
@@ -28,14 +31,16 @@ vi.mock('libtorrent-wasm', async () => {
       addMagnet: () => ++engine.added,
       status: () => DOWNLOADING,
       files: () => layout,
-      clearStreamWindow: () => {},
+      setFlags: (h: number, flags: number, mask: number) => { engine.flags.set(h, ((engine.flags.get(h) ?? 0) & ~mask) | (flags & mask)) },
+      // as libtorrent-wasm's own ends
+      clearStreamWindow: (h: number) => { engine.flags.set(h, (engine.flags.get(h) ?? 0) & ~SEQUENTIAL) },
       saveResumeData: async () => new Uint8Array([1]),
       prioritizePieces: (h: number, map: Uint8Array) => { engine.plans.push(`${h}: ${[...new Set(map)].join(' ')}`) },
       setDownloadLimit: (h: number, down: number) => { engine.limits.set(h, { ...engine.limits.get(h), down }) },
       setUploadLimit: (h: number, up: number) => { engine.limits.set(h, { ...engine.limits.get(h), up }) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
-    TORRENT_FLAG: { uploadMode: 1 },
+    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL },
   }
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
@@ -45,7 +50,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
 vi.mock('idb-keyval', () => {
   const entry: Persisted = {
     infoHash: MOVED, magnet: 'magnet:?xt=urn:btih:' + MOVED, savePath: '/dl/' + MOVED, addedAt: 1, started: true, paused: false, wantedFiles: [1],
-    downloadLimit: 200, uploadLimit: 100,
+    downloadLimit: 200, uploadLimit: 100, switches: SEQUENTIAL,
   }
   store.set('ripple:torrents', [entry])
   return {
@@ -77,6 +82,13 @@ it('holds it to its speed limits after each of those moves', () => {
   expect(engine.limits.get(1)).toEqual({ down: 200, up: 100 })
   expect(engine.limits.get(2), 'the move to the folder forgot the limits').toEqual({ down: 200, up: 100 })
   expect(engine.limits.get(3), 'the move back forgot the limits').toEqual({ down: 200, up: 100 })
+})
+
+it('downloads it in sequential order after each of them', () => {
+  // THE CONTROL: the restored torrent does
+  expect(engine.flags.get(1)! & SEQUENTIAL).toBe(SEQUENTIAL)
+  expect(engine.flags.get(2)! & SEQUENTIAL, 'the move to the folder forgot the order').toBe(SEQUENTIAL)
+  expect(engine.flags.get(3)! & SEQUENTIAL, 'the move back forgot the order').toBe(SEQUENTIAL)
 })
 
 it('moves a torrent only once nobody watches it', async () => {

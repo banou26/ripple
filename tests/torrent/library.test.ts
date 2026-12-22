@@ -323,11 +323,12 @@ describe('a re-add does not undo what was decided', () => {
   const stored = (over: Partial<Persisted> = {}): Persisted =>
     ({ infoHash: 'abc', magnet: 'magnet:?xt=urn:btih:abc', savePath: '/dl/abc', addedAt: 1, ...over })
 
-  it('keeps a file selection an add does not carry', () => {
-    const merged = mergeEntry(stored({ wantedFiles: [2, 5], firstLast: true, saveTo: 'folder' }), stored())
+  it('keeps a file selection and the switches an add does not carry', () => {
+    const merged = mergeEntry(stored({ wantedFiles: [2, 5], firstLast: true, saveTo: 'folder', switches: 512 }), stored())
     expect(merged.wantedFiles).toEqual([2, 5])
     expect(merged.firstLast).toBe(true)
     expect(merged.saveTo).toBe('folder')
+    expect(merged.switches).toBe(512)
   })
 
   it('takes an incoming selection, which is how set-plan ever changes one', () => {

@@ -77,9 +77,11 @@ it('skips the files left out, in order, paused and first in the queue, as stored
   expect(entry(STOPPED)).toMatchObject({ paused: true })
   expect(entry(STOPPED)?.wantedFiles).toBeUndefined()
   expect(told(2)).not.toContain('flags 1 1')
-  expect(told(1)).toContain(`flags ${SEQUENTIAL} ${SEQUENTIAL}`)
   expect(told(1)).toContain('queue top')
-  expect(entry(ASKED)).toMatchObject({ wantedFiles: [0], firstLast: true, paused: true })
+  // told at the add, and again by the pump, whose clear of the stream window turns it off
+  expect(told(1).indexOf(`flags ${SEQUENTIAL} ${SEQUENTIAL}`)).toBe(1)
+  expect(told(1).lastIndexOf(`flags ${SEQUENTIAL} ${SEQUENTIAL}`)).toBeGreaterThan(told(1).indexOf('queue top'))
+  expect(entry(ASKED)).toMatchObject({ wantedFiles: [0], firstLast: true, paused: true, switches: SEQUENTIAL })
   // the control: an add with no answers is written nothing of them, and runs
   expect(told(2).filter((line) => !line.startsWith('flags 0 1'))).toEqual([])
   expect(entry(PLAIN)).toMatchObject({ paused: false })
