@@ -1995,7 +1995,7 @@ type RowProps = {
   checked: boolean
   /** Ticks or unticks `t`, or with `shift` the run from the box clicked before, and ignores a row that cannot be ticked. */
   onPick: (t: Torrent, shift: boolean) => void
-  /** Whether this torrent's files are already in the folder the user chose. Hides the save button. */
+  /** Whether this torrent's files are already in a folder the user chose. Hides the save button. */
   savedToUserStorage: boolean
   /** This row's recent transfer, newest last. */
   rates?: { down: number[], up: number[] }
@@ -4505,7 +4505,7 @@ const Home = () => {
                       onSelect={onSelect}
                       checked={!!t.infoHash && bulk.picked.has(t.infoHash)}
                       onPick={bulk.toggle}
-                      savedToUserStorage={!!folder && permitted && savedToFolder.has(copyKey(t))}
+                      savedToUserStorage={inFolder(t)}
                       rates={rowRates[t.id]}
                       transport={transport}
                       dragKey={dragKey}

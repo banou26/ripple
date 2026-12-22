@@ -464,8 +464,9 @@ test('a move into a folder that refuses the write says it failed, waits, and mov
   const again = (await work()).find((at) => at > failedBy)!
   // the wait is 30 s from the failure, which comes after the move started
   expect(again - tried, 'a refused move was tried again before its wait').toBeGreaterThan(29_000)
-  // THE CONTROL: the copy into the folder of the moved torrent takes its lock, which finds the files already there
-  await expect.poll(async () => (await copies()).length, { timeout: 30_000, message: 'the copy into the folder never ran' }).toBeGreaterThan(0)
+  // THE CONTROL: moved back into browser storage, the torrent is copied into the folder, which takes the copy's lock
+  await pick(page, 'Keep in browser storage')
+  await expect.poll(async () => (await copies()).length, { timeout: 60_000, message: 'the copy into the folder never ran' }).toBeGreaterThan(0)
   // it writes the same files as the move, so it waits with the move rather than writing beside its next try
   expect((await copies()).filter((at) => at < again), 'the copy into the folder ran while a failed move waited').toEqual([])
 })

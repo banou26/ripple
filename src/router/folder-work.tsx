@@ -211,8 +211,7 @@ const Work = () => {
        * alone stopped being enough the moment that existed, and the cost of missing it is the whole
        * pick written to their disk a third time.
        */
-      const current = currentLocation(t.stats?.savePath)
-      if (!mirrorsToFolder(t, current)) continue
+      if (!mirrorsToFolder(t, currentLocation(t.stats?.savePath))) continue
       // a move copies the files itself, and drops the ones a copy beside it would still be reading, so the copy also
       // waits out a failed move's wait: it would still be writing when the move tries again
       if (movingRef.current.has(infoHash) || now < (moveAtRef.current.get(infoHash) ?? 0)) continue
@@ -223,9 +222,7 @@ const Work = () => {
       syncingRef.current.add(t.id)
       const generation = folderGenerationRef.current
       copyUnderLock(infoHash, async () => {
-        // files already in the folder are only looked for: the engine reports a torrent there whole until it has looked,
-        // so a copy would make an empty file of the old name for one the person renamed or deleted
-        const written = copies && current !== 'folder' ? await copyOnce(client, t, infoHash, folder) : 0
+        const written = copies ? await copyOnce(client, t, infoHash, folder) : 0
         const there = await syncTorrentToDirectory(client, t, folder, false).then(() => true, () => false)
         return { written, there }
       })

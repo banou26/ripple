@@ -269,8 +269,9 @@ describe('a temporary torrent', () => {
     expect(mirrorsToFolder({ ephemeral: false }, 'browser')).toBe(true)
   })
 
-  it('has its files checked when they are already in the folder', () => {
-    expect(mirrorsToFolder({ ephemeral: true, saveTo: 'folder' }, 'folder')).toBe(true)
+  it('is left alone once its files are in the folder, as any other is', () => {
+    expect(mirrorsToFolder({ ephemeral: true, saveTo: 'folder' }, 'folder')).toBe(false)
+    expect(mirrorsToFolder({ saveTo: 'folder' }, 'folder')).toBe(false)
   })
 
   it('leaves the person\'s own content out, as before', () => {

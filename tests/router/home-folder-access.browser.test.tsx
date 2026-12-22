@@ -104,6 +104,15 @@ it.each([
   expect(notices()).toEqual([])
 })
 
+it.each([
+  ['no Save for a film in the folder, allowed or not', '/native/', 0],
+  ['Save for one in browser storage', '/dl/', 1],
+])('offers %s', async (_, root, count) => {
+  savePath = root + HASH
+  await open()
+  expect(document.querySelectorAll('button[aria-label="Save Film to disk"]').length).toBe(count)
+})
+
 it('leaves the button to the storage warning while room runs low', async () => {
   usedBytes = 9_000_000_000
   await open()

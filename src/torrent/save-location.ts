@@ -114,14 +114,13 @@ export const intendedLocation = (
 }
 
 /**
- * Whether the auto-save mirror copies this finished torrent into the folder, or, with its files already there, checks
- * them. Never the person's own content ({@link isOwnContent}), and never a temporary torrent whose files are in browser
- * storage: it is copied once kept.
+ * Whether the auto-save mirror copies this finished torrent into the folder: one in browser storage, but never the
+ * person's own content ({@link isOwnContent}), and a temporary one only once it is kept.
  */
 export const mirrorsToFolder = (
   entry: { saveTo?: SaveLocation, created?: boolean, ephemeral?: boolean } | null | undefined,
   current: SaveLocation,
-): boolean => !isOwnContent(entry) && !(entry?.ephemeral === true && current === 'browser')
+): boolean => current === 'browser' && !isOwnContent(entry) && entry?.ephemeral !== true
 
 /** Where the bytes are RIGHT NOW, read off the save path libtorrent was given. */
 export const currentLocation = (savePath: string | undefined): SaveLocation =>

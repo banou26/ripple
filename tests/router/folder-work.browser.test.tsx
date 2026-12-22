@@ -27,6 +27,8 @@ let ticked: number[]
 /** Whether the engine answers a read. */
 let reads: boolean
 let picked: FileSystemDirectoryHandle
+/** Whether the engine was given the folder, after which each report has the page look at what it may do there. */
+let given: boolean
 
 const entry = (): Persisted => ({
   infoHash: HASH, magnet: MAGNET, savePath, saveTo,
@@ -59,6 +61,7 @@ const client = new Proxy({}, {
       return new Uint8Array(await held.slice(offset, offset + length).arrayBuffer())
     }
     if (key === 'setLocation') return (_infoHash: string, to: Persisted['saveTo']) => { saveTo = to }
+    if (key === 'setFolder') return (folder: FileSystemDirectoryHandle | null) => { given ||= !!folder }
     return key === 'owns' ? () => true : () => Promise.resolve()
   },
 })
@@ -98,13 +101,14 @@ const Counted = () => <output>{useSavedToFolder().size}</output>
 
 /** One visit with the folder allowed: what it said, the folder after it, and whether the torrent counts as saved there. */
 const visit = async () => {
+  given = false
   const said: string[] = []
   const quiet = onFolderNews((text) => { said.push(text) })
   const locks = vi.spyOn(navigator.locks, 'request')
   // a copy or a check holds the torrent's lock from its first look into the folder to its end
   const works = () => locks.mock.calls.flatMap(([name], at) => (name === `ripple:folder-sync:${HASH}` ? [locks.mock.results[at]!.value as Promise<unknown>] : []))
   const screen = await render(<IntlRoot><MemoryRouter><FolderWork/><Counted/></MemoryRouter></IntlRoot>)
-  await expect.poll(() => works().length).toBeGreaterThan(0)
+  await expect.poll(() => given).toBe(true)
   // the engine reports twice a second, and no later report may write again
   for (let reports = 0; reports < 3; reports++) {
     await Promise.allSettled(works())
@@ -126,14 +130,11 @@ const visit = async () => {
 describe('a film moved to the folder', () => {
   beforeEach(() => { savePath = '/native/' + HASH; saveTo = 'folder' })
 
-  it('counts as there while it is', async () => {
-    await put('Film.mkv')
-    expect(await visit()).toEqual({ said: [], folder: ['Film.mkv: 100000'], saved: true })
-  })
-
-  it('leaves no empty file of its old name once the person renamed it, and says nothing', async () => {
+  it('is left alone there, so one the person renamed gets no empty file of its old name', async () => {
     await put('My film.mkv')
+    const looks = vi.spyOn(FileSystemDirectoryHandle.prototype, 'getFileHandle')
     expect(await visit()).toEqual({ said: [], folder: ['My film.mkv: 100000'], saved: false })
+    expect(looks).not.toHaveBeenCalled()
   })
 
   it('stays there when browser storage has no room to take it back, and leaves nothing in it', async () => {
