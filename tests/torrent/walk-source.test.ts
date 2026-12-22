@@ -64,6 +64,10 @@ describe('what counts as junk', () => {
    * with a dot" would drop a subtitle track or a config file somebody put there on purpose, and a
    * torrent missing a file the person picked is worse than one carrying Thumbs.db.
    */
+  it('names BitComet\'s filler, which the engine would never take for a file', () => {
+    expect(isJunk('_____padding_file_0_if you see this file, please update to BitComet 0.85 or above____')).toBe(true)
+  })
+
   it('keeps other dotfiles, which somebody may well have meant', () => {
     expect(isJunk('.gitignore')).toBe(false)
     expect(isJunk('.hidden.mkv')).toBe(false)

@@ -18,6 +18,7 @@ import type { StorageUsage } from '../torrent/use-storage-usage'
 import {
   choicesProblem, selectAll, selectedBytes, selectNone, toggleFile,
 } from '../torrent/add-options'
+import { plainName } from '../torrent/magnet'
 import { getHumanReadableByteString } from '../utils/bytes'
 
 /**
@@ -257,7 +258,8 @@ const style = css`
   }
 `
 
-const FilePath = ({ path }: { path: string }) => {
+const FilePath = ({ path: raw }: { path: string }) => {
+  const path = plainName(raw)
   const cut = path.lastIndexOf('/')
   return cut < 0
     ? <>{path}</>

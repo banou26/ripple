@@ -13,7 +13,7 @@ import type { TorrentClient, TorrentSnapshot } from '../torrent/client'
 import { getTorrentClient } from '../torrent/client'
 import { heldShare } from '../torrent/downloaded-ranges'
 import { cacheSavePathFor } from '../torrent/library'
-import { hexInfoHash, magnetInfoHash, magnetParam, sameInfoHash } from '../torrent/magnet'
+import { hexInfoHash, magnetInfoHash, magnetName, sameInfoHash } from '../torrent/magnet'
 import { stopsTorrent } from '../torrent/storage-budget'
 import type { StorageFull } from '../torrent/storage-budget'
 import { readTorrentFile } from '../torrent/torrent-file'
@@ -177,8 +177,7 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
     else if (snapState === 'missing') state = 'error'
     else state = snapState
 
-    const dn = snap ? magnetParam(snap.magnet, 'dn') : undefined
-    const name = dn ?? snap?.files?.files[0]?.path.split('/')[0] ?? entry.fallbackName
+    const name = (snap && magnetName(snap.magnet)) ?? snap?.files?.files[0]?.path.split('/')[0] ?? entry.fallbackName
 
     return {
       infoHash: entry.infoHash,

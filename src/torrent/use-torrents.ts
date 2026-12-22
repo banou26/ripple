@@ -11,7 +11,7 @@ import { intl } from '../i18n'
 import { getTorrentClient } from './client'
 import { DEMO_MAGNET, DEMO_SAVE_PATH, DEMO_SEEDED_KEY } from './constants'
 import { NO_INBOUND } from './inbound'
-import { magnetInfoHash, magnetParam } from './magnet'
+import { magnetInfoHash, magnetName } from './magnet'
 import { noPeersFound } from './no-peers'
 import { unavailableFound } from './unavailable'
 import { CHECKING_STATES, pauseLanded } from './recovery'
@@ -143,7 +143,7 @@ const toMinute = (seconds: number) => (seconds < 60 ? seconds : seconds - second
 /** `s` as a row, its words written by `words`, and its figures counted over `wanted`, the files its library entry chose. */
 export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = intl, wanted?: number[]): Torrent => {
   const st = s.status
-  const name = magnetParam(s.magnet, 'dn') ?? s.files?.files[0]?.path.split('/')[0] ?? words.formatMessage({ id: 'Fetching metadata…', defaultMessage: 'Fetching metadata…' })
+  const name = magnetName(s.magnet) ?? s.files?.files[0]?.path.split('/')[0] ?? words.formatMessage({ id: 'Fetching metadata…', defaultMessage: 'Fetching metadata…' })
   const content = chosenContent(s, wanted)
   const progress = content ? (content.size ? content.held / content.size : 1) : (st?.progress ?? 0)
   const left = content ? content.size - content.held : st ? leftOf(st) : 0
@@ -295,7 +295,7 @@ export const ghostToTorrent = (e: Persisted): Torrent => ({
    * rather than as this one waiting. `rootEntry` stays after it as the older field that carried the
    * same name for entries written before metadata was synced.
    */
-  name: e.name ?? magnetParam(e.magnet, 'dn') ?? e.rootEntry ?? e.infoHash.slice(0, 8),
+  name: e.name ?? magnetName(e.magnet) ?? e.rootEntry ?? e.infoHash.slice(0, 8),
   size: e.size ?? 0,
   downloaded: 0,
   progress: 0,

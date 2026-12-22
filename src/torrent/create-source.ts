@@ -15,7 +15,7 @@ import {
   plan,
 } from './make-torrent'
 import { intl } from '../i18n'
-import { readTorrentFile } from './torrent-file'
+import { enginePart, readTorrentFile } from './torrent-file'
 
 /**
  * Turning a pick into a published torrent: the decisions, with the IO passed in.
@@ -223,7 +223,7 @@ export const buildTorrent = async (
       throw new Error(`the built torrent reads back with a different ${label} hash: ${read.magnet.slice(0, 90)} against ${hash}`)
     }
   }
-  if (read.name !== built.name) throw new Error(`the built torrent reads back named ${read.name}`)
+  if (read.name !== enginePart(built.name)) throw new Error(`the built torrent reads back named ${read.name}`)
   if (read.size !== built.totalBytes) {
     throw new Error(`the built torrent reads back as ${read.size} bytes rather than ${built.totalBytes}`)
   }

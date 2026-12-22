@@ -36,6 +36,11 @@ describe('a library row for a torrent that is not on this device', () => {
     expect(t.size).toBe(1_780_000_000)
   })
 
+  it('shows the magnet\'s name where none was synced, and a program reads as one', () => {
+    const magnet = `magnet:?xt=urn:btih:${HASH}&dn=${encodeURIComponent('Film.\u202evkm.exe')}`
+    expect(ghostToTorrent(entry({ magnet })).name).toBe('Film.vkm.exe')
+  })
+
   it('carries the synced file list, with nothing downloaded', () => {
     const t = ghostToTorrent(entry({ files: [{ name: 'a.mkv', size: 10 }, { name: 'b.srt', size: 2 }] }))
     expect(t.files).toEqual([{ name: 'a.mkv', size: 10, index: 0 }, { name: 'b.srt', size: 2, index: 1 }])

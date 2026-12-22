@@ -236,3 +236,30 @@ describe('the add dialog in German', () => {
     })
   })
 })
+
+/** What an element says to somebody reading it: its letters from left to right, as they are drawn. */
+const reads = (element: Element) => {
+  const letters: { letter: string, left: number }[] = []
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    for (let i = 0; i < node.data.length; i++) {
+      const range = document.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      const { left, width } = range.getBoundingClientRect()
+      if (width) letters.push({ letter: node.data[i]!, left })
+    }
+  }
+  return letters.sort((a, b) => a.left - b.left).map(({ letter }) => letter).join('')
+}
+
+/** Letters that turn the reading direction draw a program as `Film.exe.mkv`, and what is saved is the program. */
+it.each([
+  ['no such letter', 'Film.vkm.exe', 'Film.vkm.exe'],
+  ['one that turns the letters after it', 'Film.\u202evkm.exe', 'Film.vkm.exe'],
+  ['some that swap two endings, which the engine keeps', 'Film\u2067\u2066.mkv\u2069\u2066.exe', 'Film.mkv.exe'],
+])('reads a program as a program, with %s in its name', async (_, name, real) => {
+  mount({ files: [{ name: `Pack/${name}`, size: 1, index: 0 }] })
+  await expect.poll(() => document.querySelector('.file .path')).not.toBeNull()
+  expect(reads(document.querySelector('.file .path')!)).toBe(`Pack/${real}`)
+})

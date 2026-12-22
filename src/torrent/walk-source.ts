@@ -2,6 +2,7 @@ import type { Said } from '../i18n/said'
 import type { SourceFile } from './make-torrent'
 
 import { forPage } from '../i18n/said'
+import { BITCOMET_PAD } from './torrent-file'
 
 /**
  * Walking a picked directory into the file list a torrent is built from.
@@ -25,10 +26,13 @@ import { forPage } from '../i18n/said'
  * torrent missing a file the person picked is worse than one carrying `Thumbs.db`. These three are
  * written by the operating system rather than by anyone, and carry a little about the machine that
  * made them. Everything else is shown and included, and the dialog lists what was left out.
+ *
+ * And BitComet's filler, which an older client saved beside the files of a pack: the engine reads a file of that name as
+ * filler, whatever it holds, so a torrent cannot carry one as a file.
  */
 export const JUNK_NAMES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
-export const isJunk = (name: string): boolean => JUNK_NAMES.has(name)
+export const isJunk = (name: string): boolean => JUNK_NAMES.has(name) || name.includes(BITCOMET_PAD)
 
 /**
  * Depth this walk will not go past.

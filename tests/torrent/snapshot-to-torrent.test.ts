@@ -24,6 +24,14 @@ const pack = (status: object): TorrentSnapshot => ({
 } as unknown as TorrentSnapshot)
 
 describe('a row built from the engine', () => {
+  // the magnet's name is a stranger's, and a letter that turns the reading direction draws this one as `Film.exe.mkv`
+  it('is called what its magnet calls it, and a program reads as one', () => {
+    const called = (dn: string) => snapshotToTorrent({ ...pack({}), magnet: `magnet:?xt=urn:btih:abc&dn=${encodeURIComponent(dn)}` }).name
+    expect(called('Film.\u202evkm.exe')).toBe('Film.vkm.exe')
+    expect(called('\u2067AC/DC\u2069')).toBe('AC/DC')
+    expect(called('\u202e'), 'a name of nothing else is no name').toBe('Pack')
+  })
+
   it('counts as remaining only what the chosen files still need', () => {
     expect(snapshotToTorrent(pack({})).stats!.remaining).toBe(0)
     expect(snapshotToTorrent(pack({ state: 3, totalWantedDone: 1.5 * GB })).stats!.remaining).toBe(0.5 * GB)

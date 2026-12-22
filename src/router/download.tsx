@@ -45,7 +45,7 @@ import { vpnOffAvailable } from '../torrent/vpn-setting'
 import { getHumanReadableByteString, getHumanReadableSpeed, writePercent } from '../utils/bytes'
 import { VpnSwitch } from '../components/vpn-switch'
 import { canOfferWatch, pickVideoFile } from '../torrent/watch'
-import { magnetInfoHash, magnetParam, sameInfoHash } from '../torrent/magnet'
+import { magnetInfoHash, magnetName, sameInfoHash } from '../torrent/magnet'
 import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { hint } from '../components/hint'
 import { useThumbnail, useThumbnailGeneration } from '../torrent/use-thumbnails'
@@ -720,7 +720,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
    * version of this that tried it parsed as nothing and took out every module importing this file.
    */
   const torrentName = useMemo(() => {
-    const fromMagnet = magnet ? magnetParam(magnet, 'dn') : undefined
+    const fromMagnet = magnet ? magnetName(magnet) : undefined
     const fromFiles = files?.[0]?.path.split('/')[0]
     return fromMagnet || fromFiles || intl.formatMessage({ id: 'this torrent', defaultMessage: 'this torrent' })
   }, [magnet, files, intl])

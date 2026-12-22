@@ -114,3 +114,9 @@ export const magnetParam = (magnet: string, key: string): string | undefined => 
   if (!m) return undefined
   try { return decodeURIComponent(m[1]!.replace(/\+/g, ' ')) } catch { return m[1] }
 }
+
+/** A name to show, without the letters that turn the reading direction: with one, a program's name can read as a film's. */
+export const plainName = (name: string): string => name.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+
+/** The name a magnet gives its torrent, to show. */
+export const magnetName = (magnet: string): string | undefined => plainName(magnetParam(magnet, 'dn') ?? '') || undefined

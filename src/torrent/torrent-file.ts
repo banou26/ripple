@@ -1,5 +1,5 @@
 import { padLengthFor } from './make-torrent'
-import { magnetInfoHash, magnetParam } from './magnet'
+import { magnetInfoHash, magnetName } from './magnet'
 
 /**
  * Everything a share link needs, read out of a `.torrent` or a magnet WITHOUT the engine.
@@ -112,6 +112,20 @@ export const decode = (b: Uint8Array, i: number): [Bencode, number] => {
 const text = (value: Bencode | undefined): string | undefined =>
   value instanceof Uint8Array ? new TextDecoder().decode(value) : undefined
 
+/**
+ * One part of a path, as the engine keeps it (`filter_path_character` in its torrent_info.cpp): without a slash and without
+ * seven of the letters that turn the reading direction. Files are also written at these paths, where the engine then looks
+ * for them, so nothing else may go.
+ */
+export const enginePart = (part: string): string => part.replace(/[/\\\u200e\u200f\u202a-\u202e]/g, '')
+
+// the .utf-8 keys first, as the engine does: an older program wrote its own encoding under the plain ones
+const nameOf = (info: Map<string, Bencode>): string => enginePart(text(info.get('name.utf-8')) ?? text(info.get('name')) ?? '')
+const pathOf = (entry: Map<string, Bencode>): string[] | null => {
+  const path = entry.get('path.utf-8') ?? entry.get('path')
+  return Array.isArray(path) ? path.map((part) => enginePart(text(part) ?? '')).filter(Boolean) : null
+}
+
 const hex = (buffer: ArrayBuffer): string =>
   [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
@@ -183,19 +197,24 @@ const fromFileTree = (
       }
       return
     }
-    for (const [key, child] of node) walk(child, [...prefix, key])
+    for (const [key, child] of node) walk(child, [...prefix, enginePart(key)])
   }
   walk(tree, [])
   return { files: out, fileCount: index }
 }
 
+/** What BitComet names the filler between its files. The engine takes any file with this in its path for a pad. */
+export const BITCOMET_PAD = '_____padding_file_'
+
 /**
- * A BEP 47 pad file: zeroes a v2-aware torrent inserts to push the next file onto a piece boundary.
+ * A BEP 47 pad file: zeroes a v2-aware torrent inserts to push the next file onto a piece boundary. BitComet's filler is
+ * the same thing, known by its name alone.
  *
  * Skipped everywhere a person sees a file list or a total, because they are not anybody's data.
  * `attr` is a string of flag letters rather than a single value, so this tests for the letter.
  */
-export const isPad = (entry: Map<string, Bencode>): boolean => (text(entry.get('attr')) ?? '').includes('p')
+export const isPad = (entry: Map<string, Bencode>): boolean =>
+  (text(entry.get('attr')) ?? '').includes('p') || !!pathOf(entry)?.some((part) => part.includes(BITCOMET_PAD))
 
 export const saysPrivate = (info: Map<string, Bencode>): boolean => {
   const flag = info.get('private')
@@ -276,7 +295,7 @@ export const readTorrentFile = async (bytes: Uint8Array): Promise<ShareSubject |
     const hasV2 = info.get('meta version') === 2 && info.has('file tree')
     const infoHashV2 = hasV2 ? hex(await crypto.subtle.digest('SHA-256', range.buffer)) : null
 
-    const name = text(info.get('name')) ?? (hasV1 ? infoHash : infoHashV2 ?? infoHash)
+    const name = nameOf(info) || (hasV1 ? infoHash : infoHashV2 ?? infoHash)
     const fileList = info.get('files')
     // only the v2 tree needs it, to place the pads libtorrent will synthesize
     const pieceLength = typeof info.get('piece length') === 'number' ? info.get('piece length') as number : 0
@@ -293,11 +312,10 @@ export const readTorrentFile = async (bytes: Uint8Array): Promise<ShareSubject |
         // a pad is not one of the person's files: counting one inflates the size and shows a
         // `.pad/64536` row nobody put there
         if (isPad(entry)) return []
-        const path = entry.get('path')
+        const path = pathOf(entry)
         const length = entry.get('length')
-        if (!Array.isArray(path) || typeof length !== 'number') return []
-        const parts = path.map((p) => text(p)).filter((p): p is string => !!p)
-        return [{ name: [name, ...parts].join('/'), size: length, index }]
+        if (!path || typeof length !== 'number') return []
+        return [{ name: [name, ...path].join('/'), size: length, index }]
       })
     } else if (typeof info.get('length') === 'number') {
       files = [{ name, size: info.get('length') as number, index: 0 }]
@@ -346,5 +364,5 @@ export const readMagnet = (raw: string): ShareSubject | null => {
    */
   let magnet = trimmed
   try { magnet = new URL(trimmed).href } catch { /* not a URL, so leave it as typed */ }
-  return { magnet, name: magnetParam(magnet, 'dn') ?? infoHash, size: 0, files: null, fileCount: 0, private: false }
+  return { magnet, name: magnetName(magnet) ?? infoHash, size: 0, files: null, fileCount: 0, private: false }
 }
