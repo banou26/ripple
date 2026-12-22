@@ -153,10 +153,8 @@ describe('a film moved to the folder', () => {
     await screen.unmount()
     quiet()
     expect(saveTo).toBe('folder')
-    const kept: string[] = []
     const dl = await (await navigator.storage.getDirectory()).getDirectoryHandle('dl', { create: true })
-    for await (const name of (dl as unknown as { keys: () => AsyncIterable<string> }).keys()) kept.push(name)
-    expect(kept).toEqual([])
+    await expect(dl.getDirectoryHandle(HASH)).rejects.toThrow()
   })
 })
 

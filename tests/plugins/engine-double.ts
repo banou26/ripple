@@ -57,6 +57,7 @@ export const memoryStore = () => {
     module: {
       get: async (key: string) => store.get(key),
       getMany: async (keys: string[]) => keys.map((key) => store.get(key)),
+      keys: async () => [...store.keys()],
       set: async (key: string, value: unknown) => { store.set(key, value) },
       del: async (key: string) => { store.delete(key) },
       update: async (key: string, fn: (prev: unknown) => unknown) => { store.set(key, fn(store.get(key))) },
