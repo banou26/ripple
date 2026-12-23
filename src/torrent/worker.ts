@@ -1018,8 +1018,9 @@ const filePieceRange = (h: number, fileIndex: number) => {
 /**
  * `needs` names the files a save has yet to read, in its order. It reads each once, so one it has written may give its
  * room to those to come; a bulk claim without it keeps the whole torrent.
+ * `index` is where a player's read of the index at the end of its file starts, until its playhead moves.
  */
-type Viewer = { fileIndex: number, fromOffset: number, held?: boolean, bulk?: boolean, prepare?: boolean, needs?: number[] }
+type Viewer = { fileIndex: number, fromOffset: number, index?: number, held?: boolean, bulk?: boolean, prepare?: boolean, needs?: number[] }
 const viewers = new Map<number, Map<string, Viewer>>()
 let preparing = false
 const playerHeld = (h: number, v: Viewer): boolean => {
@@ -1604,12 +1605,13 @@ const applyViewing = (h: number) => {
   if (!files) { pendingViewing.add(h); return }
   if (newlyWatched.delete(h)) void runStorageBudget()
   const first = firstReadOf(h, files, active)
-  const claims = active.flatMap(({ fileIndex, fromOffset, bulk, prepare }) => {
+  const claims = active.flatMap(({ fileIndex, fromOffset, index, bulk, prepare }) => {
     const head = { fileIndex, offset: fromOffset }
     const file = files.files[fileIndex]
     if (prepare) return file?.size ? [head, { fileIndex, offset: Math.max(0, file.size - READ_SIZE) }] : []
     if (bulk || !file?.size) return [head]
     const tail = { fileIndex, offset: file.size - 1 }
+    if (index !== undefined) return [head, { fileIndex, offset: index }, tail]
     // Matroska can read across the last piece boundary before the first frame.
     // Keep the last piece due immediately too: a claim's later pieces get staggered deadlines.
     const offset = file.size - MATROSKA_TAIL_BYTES
@@ -1889,8 +1891,13 @@ const anchorSequential = (viewer: string | undefined, h: number, fileIndex: numb
   const r = filePieceRange(h, fileIndex)
   if (!r) return
   const span = { fileOffset: r.file.offset, pieceLength: r.pieceLength, p1: r.p1 }
-  if (!shouldReanchor(span, current.fromOffset, offset, len)) return
-  watch(viewer, h, fileIndex, offset)
+  if (shouldReanchor(span, current.fromOffset, offset, len)) { watch(viewer, h, fileIndex, offset); return }
+  // A read of the index at the file's end. A partial read asks for one piece at a time, and no window covers these, so
+  // each piece came only after the one before it: 14.6 s for the five of a 129 MB film (Firefox 159, 2026-12-23).
+  const asked = current.index ?? r.p1 * r.pieceLength - r.file.offset
+  if (offset - current.fromOffset < windowBytes(r.pieceLength) || offset >= asked || hasBytes(h, fileIndex, offset, len)) return
+  current.index = offset
+  applyViewing(h)
 }
 
 // the directory existing is the signal, not what is inside it: OPFS creates the save path on add but its files only on the first write; on any error assume data is present

@@ -1,6 +1,7 @@
 // How a first watch's window is planned: on the pump that brings the layout, not the next 500 ms pass, with a band of
 // exactly the first read's pieces and the file's tail. The band's last piece joins on the drain that brings those
-// pieces in; a seek, a second viewer, a save and a prepared file are planned whole at once.
+// pieces in; a seek, a second viewer, a save and a prepared file are planned whole at once, and so is the index at the
+// file's end once the player reads it.
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
@@ -164,4 +165,39 @@ it('plans a second viewer whole at once, though the first read\'s pieces are not
   rig.send({ type: 'watch', viewer: 'player-6b', handle: 6, fileIndex: 0, fromOffset: 0 })
   await vi.waitFor(() => expect(plansOf(6).at(-1)).toEqual([6, [HEAD, TAIL, HEAD, TAIL], expect.objectContaining({ windowPieces: 6 })]))
   expect(rig.of('error')).toEqual([])
+}, 10_000)
+
+it('asks for the whole index at the end of the file at the first read of it, until the playhead moves', async () => {
+  await firstWatch(7)
+  engine.arriving.listed.add(7)
+  for (const p of FIRST_READ) engine.arriving.held.push([7, p])
+  await vi.waitFor(() => expect(plansOf(7).at(-1)).toEqual(wholePlan(7)), { timeout: 1_500, interval: 5 })
+  const planned = plansOf(7).length
+  let id = 700
+  const read = async (offset: number) => {
+    rig.send({ type: 'read', id: ++id, viewer: 'player-7', handle: 7, fileIndex: 0, offset, len: SIZE - offset, partial: true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  // pieces 112 to 114, and the player asks again for the rest after each piece it gets
+  const index = { fileIndex: 0, offset: SIZE - 1_200_000 }
+  await read(index.offset)
+  expect(plansOf(7).slice(planned)).toEqual([[7, [HEAD, index, TAIL], expect.objectContaining({ windowPieces: 6, deadlines: true })]])
+  await read(113 * 524_288)
+  await read(114 * 524_288)
+  expect(plansOf(7).length, 'planned again for a piece it had asked for').toBe(planned + 1)
+
+  rig.send({ type: 'watch', viewer: 'player-7', handle: 7, fileIndex: 0, fromOffset: 30_000_000 })
+  await vi.waitFor(() => expect(plansOf(7).at(-1)![1]).toEqual([{ fileIndex: 0, offset: 30_000_000 }, TAIL]))
+  expect(rig.of('worker-error')).toEqual([])
+}, 10_000)
+
+it('plans nothing for an index already in', async () => {
+  await firstWatch(8)
+  engine.arriving.listed.add(8)
+  for (const p of [...FIRST_READ, 112, 113, 114]) engine.arriving.held.push([8, p])
+  await vi.waitFor(() => expect(plansOf(8).at(-1)).toEqual(wholePlan(8)), { timeout: 1_500, interval: 5 })
+  const planned = plansOf(8).length
+  rig.send({ type: 'read', id: 800, viewer: 'player-8', handle: 8, fileIndex: 0, offset: SIZE - 1_200_000, len: 1_200_000, partial: true })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(plansOf(8)).toHaveLength(planned)
 }, 10_000)
