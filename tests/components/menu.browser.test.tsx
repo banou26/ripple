@@ -266,6 +266,15 @@ describe('the torrent context menu', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  // the swipe from the edge that is Android's Back starts with a finger on the page, and has to find the menu open
+  it('waits for a finger to be lifted outside it, and closes then', async () => {
+    const { onClose } = await mount()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+    expect(onClose).not.toHaveBeenCalled()
+    document.body.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('stays open when something inside it is pressed', async () => {
     const { onClose } = await mount()
     menu().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))

@@ -315,7 +315,10 @@ export const MenuSurface = ({
       }
     }
 
-    const onPointerDown = (e: PointerEvent) => {
+    const onPress = (e: PointerEvent) => {
+      // a finger's press counts once it is lifted: the swipe that is Android's Back begins on the page too, and Back would then
+      // find the menu gone and leave
+      if (e.type === 'pointerdown' && e.pointerType === 'touch') return
       const target = e.target as Node
       if (ref.current?.contains(target)) return
       // the control's own press is not outside: closed here, the click that follows would open the menu again
@@ -330,14 +333,16 @@ export const MenuSurface = ({
     }
 
     document.addEventListener('keydown', onKey)
-    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('pointerdown', onPress, true)
+    document.addEventListener('click', onPress, true)
     if (pinned) {
       window.addEventListener('scroll', onScroll, true)
       window.addEventListener('resize', onScroll)
     }
     return () => {
       document.removeEventListener('keydown', onKey)
-      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('pointerdown', onPress, true)
+      document.removeEventListener('click', onPress, true)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onScroll)
     }
