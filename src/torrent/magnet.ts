@@ -57,7 +57,10 @@ export const sameInfoHash = (a: string | null | undefined, b: string | null | un
  */
 export const readMagnets = (text: string): string[] => {
   const byTorrent = new Map<string, string>()
-  for (const word of text.split(/\s+|(?=magnet:\?)/i)) {
+  const whole = text.replaceAll('&amp;', '&')
+    // a name written with its spaces, up to the last parameter in the line: cut at the first one, it loses its trackers
+    .replace(/magnet:\?(?:(?!magnet:\?).)*&[\w.]+=/gi, (start) => start.replace(/\s/g, '%20'))
+  for (const word of whole.split(/\s+|(?=magnet:\?)/i)) {
     const magnet = /^magnet:\?/i.test(word) ? word
       : /^([0-9a-f]{40}|[a-z2-7]{32})$/i.test(word) ? `magnet:?xt=urn:btih:${word}`
       : /^[0-9a-f]{64}$/i.test(word) ? `magnet:?xt=urn:btmh:1220${word}`

@@ -188,6 +188,14 @@ describe('every torrent a paste names', () => {
     expect(readMagnets('Sintel, 2010')).toEqual([])
   })
 
+  it('keeps the trackers behind a name written with spaces, or copied out of a page\'s source', () => {
+    const tracker = 'tr=https%3A%2F%2Ftracker.example%2Fkey'
+    const whole = `magnet:?xt=urn:btih:${V1}&dn=Sintel%20(2010)%20[1080p]&${tracker}`
+    expect(readMagnets(`magnet:?xt=urn:btih:${V1}&dn=Sintel (2010) [1080p]&${tracker}`)).toEqual([whole])
+    expect(readMagnets(`Sintel: magnet:?xt=urn:btih:${V1}&amp;dn=Sintel (2010) [1080p]&amp;${tracker} & more = better\n${TWO} & more`)).toEqual([whole, TWO])
+    expect(readMagnets(`${ONE} ${TWO}`)).toEqual([ONE, TWO])
+  })
+
   it('names each torrent once, however it is written', () => {
     expect(readMagnets(`${ONE} ${V1} BCW2LJ5GDA5K4HQJ3AY56Z2I2VTASWQQ`)).toEqual([ONE])
   })
