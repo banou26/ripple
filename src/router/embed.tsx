@@ -699,7 +699,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
 
   const playerLanguage = linked.language ?? readPickedLanguage() ?? browserLanguage()
   return (
-    <div css={playerStyle} ref={box} dir="ltr" data-anime={anime === undefined ? undefined : anime ? '1' : '0'}>
+    <main css={playerStyle} ref={box} dir="ltr" data-anime={anime === undefined ? undefined : anime ? '1' : '0'}>
       <MediaPlayer
         key={played}
         videoLayer={videoLayer}
@@ -740,7 +740,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
         {vpn.answer && <div dir={dir} style={{ display: 'contents' }}><VpnWarning inline onAnswer={vpn.answer}/></div>}
         <div dir={dir} ref={setPluginBox} style={{ display: 'contents' }}/>
       </MediaPlayer>
-    </div>
+    </main>
   )
 }
 

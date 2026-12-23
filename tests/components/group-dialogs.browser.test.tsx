@@ -58,6 +58,14 @@ describe('naming a group', () => {
     expect(props.onSave).toHaveBeenCalledWith({ name: 'Week 2', icon: { kind: 'preset', icon: 'film' }, imageFile: null })
   })
 
+  it('stops the Tab key only at what has a name', async () => {
+    const { cancel } = await open()
+    const stops: Element[] = []
+    for (; !stops.includes(document.activeElement!); await userEvent.tab()) stops.push(document.activeElement!)
+    expect(stops).toContain(cancel)
+    for (const stop of stops) expect(stop).toHaveAccessibleName()
+  })
+
   it('titles a rename in the direction of the name\'s own words', async () => {
     const { dialog } = await open('סדרה!')
     expect(dialog).toHaveAccessibleName('סדרה!')

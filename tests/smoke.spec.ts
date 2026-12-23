@@ -732,6 +732,8 @@ test('the pages the app knows still render where they are', async ({ page }) => 
     await page.goto(path)
     await expect(marker, path).toBeVisible({ timeout: 30_000 })
     expect(new URL(page.url()).pathname, path).toBe(path.split('?')[0])
+    // a screen reader jumps to it
+    await expect(page.getByRole('main'), path).toHaveCount(1)
   }
 })
 

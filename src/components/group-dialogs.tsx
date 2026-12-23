@@ -87,14 +87,6 @@ const nameStyle = css`
       object-fit: cover;
       display: block;
     }
-
-    input[type='file'] {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-      pointer-events: none;
-    }
   }
 
   .actions button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -195,6 +187,7 @@ export const GroupNameDialog = ({
               </button>
               <input
                 ref={fileInput}
+                hidden
                 type="file"
                 accept="image/*"
                 onChange={(e) => {

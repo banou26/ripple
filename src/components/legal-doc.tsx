@@ -73,12 +73,12 @@ const style = css`
 
 /** Kept in English whatever the page's language, so left to right on a right to left page too. */
 export const LegalDoc = ({ children }: { children: ReactNode }) => (
-  <div css={style} lang="en" dir="ltr">
+  <main css={style} lang="en" dir="ltr">
     <div className="shell">
       <Link className="wordmark" to={getRoutePath(Route.HOME)}>Ripple</Link>
       {children}
     </div>
-  </div>
+  </main>
 )
 
 export default LegalDoc
