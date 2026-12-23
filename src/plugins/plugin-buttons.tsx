@@ -160,8 +160,8 @@ const rowStyle = css`
 /**
  * Marks the header `data-plugins-wrapped` while `group` does not fit beside its other items: they would reach past it,
  * or squeezed, one of them would wrap and the bar grow, or the add field's text be under {@link TEXT_FLOOR}. The
- * header's rule for that mark takes `group` out of its row, which is the row measured alone. Measured whenever one of
- * them changes size, and never while a search unfolds the field over them.
+ * header's rule for that mark takes `group` out of its row, which is the row measured alone. Measured whenever `group`
+ * or one of them changes size, and never while a search unfolds the field over them.
  */
 const useOwnRowWhenFull = (group: HTMLElement | null) => useLayoutEffect(() => {
   const header = group?.parentElement
@@ -181,7 +181,7 @@ const useOwnRowWhenFull = (group: HTMLElement | null) => useLayoutEffect(() => {
   const watch = () => {
     sizes.disconnect()
     sizes.observe(header)
-    for (const item of header.children) if (item !== group) sizes.observe(item)
+    for (const item of header.children) sizes.observe(item)
     // a phone's field folds and unfolds in a form as wide as before, so the text is watched itself
     const field = text()
     if (field) sizes.observe(field)

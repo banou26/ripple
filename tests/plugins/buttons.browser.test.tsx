@@ -185,6 +185,24 @@ describe('the header\'s room', () => {
     await vi.waitFor(() => expect(room()).toHaveAttribute('data-plugins-wrapped'))
   })
 
+  it('is measured again when a plugin\'s button comes after the others, and when it goes', async () => {
+    let buttons: Button[] = []
+    await plugin({ buttons: () => [header('go', 'Sort')] })
+    const late = await plugin({ buttons: () => buttons })
+    // the bar and its one other item stay as big as they are, whatever the plugins draw
+    await crowded(<span style={{ flex: 'none', width: 500, height: 38 }}/>)
+    await vi.waitFor(() => expect(late.asked).toHaveLength(1))
+    await vi.waitFor(() => expect(inline()).toHaveLength(1))
+    expect(room(), 'the control: room for one').not.toHaveAttribute('data-plugins-wrapped')
+    buttons = [header('go', 'Group')]
+    await (await fkn.rippleOf(late.uri)).ui.buttonsChanged()
+    await vi.waitFor(() => expect(inline()).toHaveLength(2))
+    await vi.waitFor(() => expect(room()).toHaveAttribute('data-plugins-wrapped'))
+    await removePlugin(late.uri)
+    await vi.waitFor(() => expect(inline()).toHaveLength(1))
+    await vi.waitFor(() => expect(room()).not.toHaveAttribute('data-plugins-wrapped'))
+  })
+
   it('gives them a row of their own when, squeezed beside them, an item would wrap and the bar grow', async () => {
     await plugin({ buttons: () => [header('go', 'Sort')] })
     // two words of 200 px: on one line in the 424 px a 460 px bar holds, on two beside a 38 px button and a 12 px gap
