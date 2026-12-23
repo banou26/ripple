@@ -1189,6 +1189,9 @@ const trickle = (h: number) => {
  * libtorrent-wasm, 2026-10-19). Its bytes stay where they are; only the engine's claim goes. The
  * window can also be planned over data already downloaded, which is how a slack starts out held.
  *
+ * At half, as the trickle holds back nothing while a read waits: at 14 MB/s the last pieces of a slack of
+ * 64 MiB came in between two passes, and the only peer was gone for a minute (a private window, 2026-12-23).
+ *
  * Not on a torrent that holds every piece (libtorrent's seeding, 5): a seek there waits on no peer, and since
  * libtorrent-wasm 0.3.36 a seed forgets pieces too, which would fetch again the bytes it has.
  */
@@ -1198,7 +1201,7 @@ const keepSlackMissing = (h: number) => {
   if (!w || !bf || w.slack.end <= w.slack.start || exported(h) || session?.status(h)?.state === 5) return
   const held: number[] = []
   for (let p = w.slack.start; p < w.slack.end; p++) if (hasPiece(bf, p)) held.push(p)
-  if (held.length && w.slack.end - w.slack.start - held.length < 2) session?.forgetPieces(h, held)
+  if (held.length * 2 >= w.slack.end - w.slack.start) session?.forgetPieces(h, held)
 }
 
 const claimsOn = (h: number) => [...viewers.get(h)?.values() ?? []]

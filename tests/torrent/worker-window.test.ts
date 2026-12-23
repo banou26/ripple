@@ -249,6 +249,21 @@ describe('a cache film bigger than a fixed ceiling', () => {
     expect(rig.of('storage-full')).toEqual([])
   })
 
+  it('forgets the slack once half of it is held, before what is already on its way can fill it', async () => {
+    const pieces = state.bitfield!.pieces
+    const hold = (p: number) => { pieces[p >> 3]! |= 0x80 >> (p & 7) }
+    // the stretch, the slack (chunks 153 and 154) and the last chunk, nothing of them held
+    const slack = 153 * (C / PIECE)
+    pieces.fill(0)
+    state.events.length = 0
+    for (const p of [0, 1, 2]) hold(slack + p)
+    await new Promise((resolve) => setTimeout(resolve, 1_200))
+    // THE CONTROL: under half of its eight pieces
+    expect(state.events, 'a slack hardly begun was fetched again').toEqual([])
+    hold(slack + 3)
+    await vi.waitFor(() => expect(state.events).toEqual([['forget', 153]]))
+  })
+
   it('lets the trickle go while a read waits for a piece', async () => {
     state.limits.length = 0
     state.bitfield!.pieces.fill(0xff)
