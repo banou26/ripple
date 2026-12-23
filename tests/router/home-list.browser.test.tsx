@@ -1,14 +1,15 @@
+import type { StoredListOrder } from '../../src/torrent/list-order'
 import type { EngineDouble } from '../plugins/engine-double'
 
 import { page } from '@vitest/browser/context'
-import { del } from 'idb-keyval'
+import { del, get } from 'idb-keyval'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
 import { IntlRoot } from '../../src/i18n'
 import { GROUPS_KEY, createGroup } from '../../src/torrent/groups'
-import { LIST_ORDER_KEY, saveListOrder } from '../../src/torrent/list-order'
+import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, currentListOrder, saveListOrder } from '../../src/torrent/list-order'
 import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_SORT_KEY } from '../../src/torrent/list-view'
 import { engineDouble, entry } from '../plugins/engine-double'
 
@@ -43,6 +44,9 @@ const open = async (kept: Record<string, string> = {}, here = NAMES) => {
   )
   await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
   await expect.poll(() => document.querySelector('.list-toolbar')).toBeTruthy()
+  // until the page has read the order, a move starts from the one of the test before
+  const stored = await get<StoredListOrder>(LIST_ORDER_KEY)
+  await expect.poll(currentListOrder).toEqual(stored?.order ?? EMPTY_LIST_ORDER)
 }
 
 const field = page.getByPlaceholder('Add a magnet link, or search')
