@@ -63,6 +63,19 @@ describe('the modal shell', () => {
     expect(overlay().parentElement).toBe(document.body)
   })
 
+  it('stays open for the second click of a double click whose first one opened it', async () => {
+    const Opener = () => {
+      const [open, setOpen] = useState(false)
+      return <><button type="button" onClick={() => setOpen(true)}>open</button>{open && <Harness onClose={() => setOpen(false)}/>}</>
+    }
+    const screen = await render(<Opener/>)
+    await userEvent.dblClick(screen.getByRole('button', { name: 'open' }))
+    expect(overlay()).not.toBeNull()
+    // the control: one click beside it closes it
+    await userEvent.click(overlay(), { position: { x: 2, y: 2 } })
+    expect(overlay()).toBeNull()
+  })
+
   it('closes on Escape, which is what showModal used to raise as cancel', async () => {
     const onClose = vi.fn()
     render(<Harness onClose={onClose}/>)

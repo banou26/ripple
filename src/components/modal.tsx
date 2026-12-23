@@ -158,7 +158,8 @@ export const Modal = ({
       onClick={(event) => {
         // in the player a click pauses, and a second one toggles fullscreen
         if (inline) event.stopPropagation()
-        if (event.target === overlay.current) onCloseRef.current()
+        // not for the second click of a double click, whose first one opened this
+        if (event.target === overlay.current && event.detail < 2) onCloseRef.current()
       }}
       onDoubleClick={inline ? (event) => event.stopPropagation() : undefined}
     >
