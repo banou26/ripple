@@ -456,7 +456,9 @@ export const applyViewing = (h: number) => {
     windows.delete(h)
     trickle(h)
     session.clearStreamWindow(h)
-    // that ends by turning sequential order off, the person's own included
+    // Only now: that call has it want every piece again, and a finished torrent closes the peers it kept.
+    session.setFlags(h, 0, TORRENT_FLAG.stayConnected)
+    // clearStreamWindow ends by turning sequential order off, the person's own included
     const switches = switchesByHandle.get(h)
     if (switches) session.setFlags(h, switches & TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
     if (!planIsDefault(planByHandle.get(h) ?? {})) applyPiecePlan(h)
@@ -499,6 +501,9 @@ export const applyViewing = (h: number) => {
   // Watched, so nothing is held back, and before the layout: in upload mode libtorrent drops every seed the moment the
   // metadata lands (`upload_upload_connection`), and with the VPN off the one WebRTC peer comes back too late.
   releaseHold(h)
+  // With every wanted piece here the engine closes its peers, and one over WebRTC stays away for a minute. A window
+  // that moves on, a jump back and the next episode want more long before.
+  session.setFlags(h, TORRENT_FLAG.stayConnected, TORRENT_FLAG.stayConnected)
   if (!files) { pendingViewing.add(h); return }
   if (newlyWatched.delete(h)) void runStorageBudget()
   const first = firstReadOf(h, files, active)
