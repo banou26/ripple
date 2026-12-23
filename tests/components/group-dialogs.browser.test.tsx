@@ -25,7 +25,7 @@ describe('naming a group', () => {
     const { props, dialog, field, save } = await open()
     expect(dialog).toHaveAccessibleName('New group')
     expect(field).toHaveAccessibleName('Name')
-    await expect.poll(() => document.activeElement).toBe(field)
+    expect(document.activeElement).toBe(field)
     expect(save.disabled).toBe(true)
     await userEvent.type(field, '   ')
     expect(save.disabled, 'a name of spaces').toBe(true)

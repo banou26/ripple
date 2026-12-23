@@ -408,6 +408,7 @@ export default defineConfig((env) => ({
         test: {
           name: 'browser',
           include: ['tests/**/*.browser.test.{ts,tsx}'],
+          setupFiles: ['tests/no-fkn-page.ts'],
           browser: {
             enabled: true,
             headless: !process.env.RIPPLE_HEADFUL,
