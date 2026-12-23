@@ -71,6 +71,7 @@ export const list = async () => { fkn.calls.push('list'); return [...fkn.install
 
 export const install = async (uri: string, options?: { latest?: boolean }) => {
   fkn.calls.push(options?.latest ? `install-latest ${uri}` : `install ${uri}`)
+  if (/^https:[^@]*\/./.test(uri)) throw Object.assign(new Error(`'${uri}' is not a valid https address`), { code: 'invalid' })
   const held = fkn.installed.find((p) => p.uri === uri)
   if (options?.latest && held) {
     const now = { ...held, version: fkn.plugins.get(uri)!.version }

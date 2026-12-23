@@ -87,6 +87,16 @@ describe('adding a plugin by its address', () => {
     expect(await answersOf(uri)).toEqual({ read: false, change: true, files: false })
   })
 
+  it('takes the web address of the folder that serves it, with or without its slashes', async () => {
+    const uri = 'https:plugins.example.com@L2dyb3VwLWJ5LXRyYWNrZXI'
+    fkn.plugins.set(uri, { name: 'Group by tracker', version: '1.0.0', payload: { asks: [] } })
+    for (const typed of ['https:plugins.example.com/group-by-tracker', 'https://plugins.example.com/group-by-tracker/', uri]) {
+      fkn.calls = []
+      expect(await addByAddress(typed), typed).toBe(true)
+      expect(fkn.calls).toContain(`install ${uri}`)
+    }
+  })
+
   it('uninstalls it on Cancel, and keeps nothing for it', async () => {
     const uri = plugin(['read'])
     await settings()

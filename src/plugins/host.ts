@@ -8,6 +8,7 @@ import * as packages from '@fkn/lib/packages'
 import { useSyncExternalStore } from 'react'
 
 import { isRightToLeft, onLanguageShown, shownLanguage } from '../i18n'
+import { toBase64Url } from '../router/magnet-codec'
 import { getTorrentClient, runningTorrentClient } from '../torrent/client'
 import { storedFolder } from '../torrent/use-folder'
 import { onVpnChange, vpnOn } from '../torrent/vpn-setting'
@@ -475,10 +476,16 @@ const ask = (queued: Queued) => {
   if (!asking) askNext()
 }
 
+/** The web address of a folder, as FKN spells a package's: the path goes behind an `@`, in base64url. */
+const packageAt = (typed: string): string => {
+  const [, host, path] = /^https:(?:\/\/)?([^/@]+)(\/.*[^/])\/*$/.exec(typed) ?? []
+  return host && path ? `https:${host}@${toBase64Url(new TextEncoder().encode(path))}` : typed
+}
+
 /** Adds the plugin at `address` behind FKN's confirm, then asks about its switches. False when FKN refused it. */
 export const addByAddress = async (address: string): Promise<boolean> => {
   if (!(await pluginsHere())) return false
-  const pkg = await packages.install(address.trim()).catch(() => undefined)
+  const pkg = await packages.install(packageAt(address.trim())).catch(() => undefined)
   if (pkg === undefined) return false
   if (pkg && !(await answersOf(pkg.uri))) ask({ pkg })
   void listPlugins()
