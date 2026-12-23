@@ -57,7 +57,9 @@ jobs:
           cache: npm
       - run: npm ci
       # Firefox and WebKit for the files vite.config.ts runs there too
+      # Ubuntu's mirror can crawl at 20 kB/s, which took this job to its own limit, read as cancelled (2026-12-23)
       - run: npx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 10
       # ubuntu-24 restricts unprivileged user namespaces, which Chrome's sandbox needs. Lift the
       # restriction rather than passing --no-sandbox: the sandbox is the thing under the tests.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -99,6 +101,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+        timeout-minutes: 10
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # tests/volume-normalizer.spec.ts builds its episode with ffmpeg, as media-player's CI does its fixtures
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -131,6 +134,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+        timeout-minutes: 10
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: sudo apt-get install -y xvfb
       - run: xvfb-run -a -s "-screen 0 1280x720x24" npm run test:e2e:swarm
@@ -162,6 +166,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps firefox
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
       # Firefox starts no audio graph on a machine without a sound device, which volume-normalizer.spec.ts reads
       - run: pulseaudio --start --exit-idle-time=-1
@@ -192,6 +197,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install webkit
+        timeout-minutes: 10
       # tests/subtitles.spec.ts and tests/embed-episode-subtitles.spec.ts build fixtures with ffmpeg
       - run: command -v ffmpeg || brew install ffmpeg
       # Without the tests that play a film or open a link in a new tab: WebKit does neither on GitHub's virtual Mac, in every
