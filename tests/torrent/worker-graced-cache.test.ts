@@ -24,8 +24,9 @@ const HELD = USED - EARLIER - 491_520
 const EARLIER_HASH = 'e'.repeat(40)
 const FILM_HASH = 'f'.repeat(40)
 
-const state = vi.hoisted(() => ({ held: 0, usageOf: [] as unknown[][] }))
+const state = vi.hoisted(() => ({ held: 0, earlier: 0, usageOf: [] as unknown[][] }))
 state.held = HELD
+state.earlier = EARLIER
 
 const earlier: Persisted = {
   infoHash: EARLIER_HASH,
@@ -67,7 +68,7 @@ vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
   createHybridStorage: () => ({
     usageOf: async (...args: unknown[]) => {
       state.usageOf.push(args)
-      return String(args[0]).endsWith(EARLIER_HASH) ? EARLIER : state.held
+      return String(args[0]).endsWith(EARLIER_HASH) ? state.earlier : state.held
     },
     usageOfStorage: async () => state.held,
     refusedFile: () => 0,
@@ -101,9 +102,10 @@ it('does not call a film too big while the cache it needs is only waiting out it
   await vi.waitFor(() => expect(film().windowed).toBe(true))
   expect(film().tooBig).toBeUndefined()
 
-  // THE CONTROL: the same refusal for a film that holds next to nothing, in a partition full of other data, which the
-  // episode cannot make room for even through a window
+  // THE CONTROL: the same refusal for a film that holds next to nothing, in a partition full of other data, which a
+  // short episode cannot make room for even through a window
   state.held = 16 * MiB
+  state.earlier = 400 * MiB
   rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + 'c'.repeat(40) })
   await vi.waitFor(() => expect(rig.of('storage-full')).toEqual([
     { type: 'storage-full', full: true, usedBytes: USED, limitBytes: USED },

@@ -4,11 +4,11 @@ import { STORAGE_NEED_FULL_CHECK, STORAGE_NO_ERROR } from 'libtorrent-wasm/opfs'
 import { write } from '@banou/ponyfill/file-system'
 
 import { admitWrite, createSyncAccessHandle, isFatal, retrying } from './opfs-storage'
-import { CHUNK_BYTES } from './window-plan'
+import { chunkBytesFor } from './window-plan'
 
 /** What the window over a cache torrent needs from its storage, on top of the engine's own calls. */
 export type ChunkedStorage = MeasurableStorage & {
-  /** The chunk size the torrent under `savePath` was written with, or the default when it is not mounted. */
+  /** The chunk size the torrent under `savePath` was written with, or the largest there is when it is not mounted. */
   chunkBytesOf: (savePath: string) => number
   /** The chunks of one file that hold bytes, ascending; empty when the storage is not mounted. */
   chunksOf: (savePath: string, fileIndex: number) => number[]
@@ -46,11 +46,12 @@ const SIZE_NAME = /^\d+$/
  * holds the file's bytes `[k * size, (k + 1) * size)`. A chunk that does not exist reads as zeros, so
  * a dropped range hashes wrong and is simply not had.
  *
- * New torrents are written in chunks of `chunkBytes`. One already on disk is read in the size it was
- * written with, which its directory names: a restore trusts the resume blob without reading the
- * files, so chunks read at another size would be served as the pieces they claim to be.
+ * New torrents are written in chunks of `chunkBytes`, by their own size when left out. One already on
+ * disk is read in the size it was written with, which its directory names: a restore trusts the
+ * resume blob without reading the files, so chunks read at another size would be served as the pieces
+ * they claim to be.
  */
-export const createChunkedStorage = (chunkBytes = CHUNK_BYTES, admit?: Admit): ChunkedStorage => {
+export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): ChunkedStorage => {
   const mounts = new Map<number, Mount>()
   const mounting = new Map<number, Promise<Mount>>()
   const idBySavePath = new Map<string, number>()
@@ -147,14 +148,14 @@ export const createChunkedStorage = (chunkBytes = CHUNK_BYTES, admit?: Admit): C
     return m ? usage(m, fileIndex) : null
   }
 
-  const mount = async (savePath: string): Promise<Mount> => {
+  const mount = async (savePath: string, torrentBytes: number): Promise<Mount> => {
     const segs = savePath.split('/').filter(Boolean)
     const name = segs.pop() ?? ''
     let parent = await navigator.storage.getDirectory()
     for (const seg of segs) parent = await parent.getDirectoryHandle(seg, { create: true })
     const root = await parent.getDirectoryHandle(name, { create: true })
     const entries = (dir: FileSystemDirectoryHandle) => (dir as unknown as { values: () => AsyncIterable<FileSystemHandle> }).values()
-    let size = chunkBytes
+    let size = chunkBytes ?? chunkBytesFor(torrentBytes)
     for await (const entry of entries(root)) if (entry.kind === 'directory' && SIZE_NAME.test(entry.name)) size = Number(entry.name)
     const dir = await root.getDirectoryHandle(String(size), { create: true })
     const extents = new Map<string, number>()
@@ -167,7 +168,7 @@ export const createChunkedStorage = (chunkBytes = CHUNK_BYTES, admit?: Admit): C
   }
 
   return {
-    chunkBytesOf: (savePath) => mountOf(savePath)?.chunkBytes ?? chunkBytes,
+    chunkBytesOf: (savePath) => mountOf(savePath)?.chunkBytes ?? chunkBytes ?? chunkBytesFor(Infinity),
 
     chunksOf: (savePath, fileIndex) => {
       const m = mountOf(savePath)
@@ -228,11 +229,11 @@ export const createChunkedStorage = (chunkBytes = CHUNK_BYTES, admit?: Admit): C
       return out
     },
 
-    onNewStorage: (id, savePath) => {
+    onNewStorage: (id, savePath, files) => {
       dying.delete(id)
       refused.delete(id)
       idBySavePath.set(savePath, id)
-      const pending = Promise.resolve(retry(id, () => {}, () => mount(savePath)))
+      const pending = Promise.resolve(retry(id, () => {}, () => mount(savePath, files.reduce((sum, { size }) => sum + size, 0))))
       mounting.set(id, pending)
       // a failed mount stays in `mounting`, so check() can tell it from an empty one
       return pending.then((m) => {

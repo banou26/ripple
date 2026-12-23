@@ -290,6 +290,7 @@
   "Options": "विकल्प",
   "Options for {name}": "{name} के विकल्प",
   "Or drop a magnet or a .torrent anywhere": "या मैग्नेट लिंक या .torrent कहीं भी छोड़ें",
+  "Out of storage space": "स्टोरेज में जगह नहीं बची",
   "Out of storage space. Remove a download in Ripple to free room.": "स्टोरेज में जगह नहीं बची। जगह बनाने के लिए Ripple में कोई डाउनलोड हटाएं।",
   "Padding": "पैडिंग",
   "Paste a magnet link": "मैग्नेट लिंक पेस्ट करें",

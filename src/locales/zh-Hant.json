@@ -290,6 +290,7 @@
   "Options": "選項",
   "Options for {name}": "{name} 的選項",
   "Or drop a magnet or a .torrent anywhere": "或將磁力連結或 .torrent 拖放到任意位置",
+  "Out of storage space": "儲存空間已滿",
   "Out of storage space. Remove a download in Ripple to free room.": "儲存空間已滿。請在 Ripple 中移除一個下載以釋放空間。",
   "Padding": "填充",
   "Paste a magnet link": "貼上磁力連結",

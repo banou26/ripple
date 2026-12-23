@@ -16,8 +16,6 @@
  * caller re-measures between evictions rather than trusting this arithmetic to be complete.
  */
 
-import { CHUNK_BYTES, MIN_WINDOW_CHUNKS } from './window-plan'
-
 /** Free space kept in hand beyond what the torrents being watched still have to write. */
 export const MIN_FREE_BYTES = 1_000_000_000
 
@@ -32,11 +30,10 @@ export const MARGIN_BYTES = 64 * 1024 * 1024
 
 /**
  * The room downloads the person keeps leave for a temporary film, in Ripple's player or embedded by a page on the
- * same site, so any film can still play through its window: the least a window takes, the margin its room leaves
- * out, and a chunk more, 1.56 GiB. The window counts whole chunks, so with no chunk more the room falls short of one
- * as soon as the origin holds a byte more (the library's records, the app's own files after an update).
+ * same site, so any film can still play through its window: the margin its room leaves out, and 1.5 GiB, a window
+ * with a gigabyte ahead of the reader in the largest chunks (`window-plan.ts`).
  */
-export const RESERVE_BYTES = (MIN_WINDOW_CHUNKS + 1) * CHUNK_BYTES + MARGIN_BYTES
+export const RESERVE_BYTES = 1.5 * 1024 ** 3 + MARGIN_BYTES
 
 /** {@link RESERVE_BYTES}, or half of a budget under twice it, so a small device's library still downloads. */
 export const keptReserve = (limitBytes: number): number =>

@@ -290,6 +290,7 @@
   "Options": "Параметры",
   "Options for {name}": "Параметры: {name}",
   "Or drop a magnet or a .torrent anywhere": "Или перетащите магнит-ссылку или .torrent в любое место",
+  "Out of storage space": "Нет места в хранилище",
   "Out of storage space. Remove a download in Ripple to free room.": "Нет места в хранилище. Удалите загрузку в Ripple, чтобы освободить место.",
   "Padding": "Заполнение",
   "Paste a magnet link": "Вставьте магнит-ссылку",

@@ -9,23 +9,42 @@
  * room allows, behind the reader or wherever a seek left it.
  */
 
+const MIB = 1024 * 1024
+
 /**
- * The size of one chunk file of a cache torrent.
+ * The size of one chunk file of a new cache torrent of `torrentBytes`.
  *
  * OPFS charges a file its extent, so a file the length of the torrent's file is charged all of it
  * once the demuxer reads the index at its end, and only the end of a file can ever be given back. A
  * chunk is charged on its own and deleting one gives its room back at once (measured in the stub
  * frame, 2026-10-19: Firefox 157 at the first poll, Chromium 149 within 1 ms). Delete, never
  * truncate: Chromium had not given a truncate's room back 5 s later.
+ *
+ * Small, since a window takes {@link LEAST_CHUNKS} of them and a private window of Chrome 159 has 5 to 7 % of the
+ * machine's memory to give (2026-12-23), and never more than some 512 to a torrent, as each one written stays open.
  */
-export const CHUNK_BYTES = 64 * 1024 * 1024
+export const chunkBytesFor = (torrentBytes: number): number =>
+  (torrentBytes > 16 * 1024 * MIB ? 64 : torrentBytes > 8 * 1024 * MIB ? 32 : 16) * MIB
 
 /** Room for the reader moving between two passes (2), and for a piece across a chunk edge (1). */
 export const ALLOWANCE_CHUNKS = 3
 
+// the header's chunk and the index's
+const ENDS_CHUNKS = 2
+const LEAST_SLACK_CHUNKS = 2
+const LEAST_RUNWAY_CHUNKS = 2
+const MOST_SLACK_BYTES = 128 * MIB
+const MOST_RUNWAY_BYTES = 1024 * MIB
+
+/** Below this many chunks of room there is no window, and the file is refused as too big. */
+export const LEAST_CHUNKS = ENDS_CHUNKS + ALLOWANCE_CHUNKS + LEAST_SLACK_CHUNKS + LEAST_RUNWAY_CHUNKS
+
 /**
- * Wanted past the stretch and held at a trickle, so the torrent always has a missing wanted piece.
+ * How a window shares out its room, in chunks.
  *
+ * `runway` is the least kept ahead of the reader, whatever is held behind it.
+ *
+ * `slack` is wanted past the stretch and held at a trickle, so the torrent always has a missing wanted piece.
  * With none, libtorrent calls `finished()`, drops its seeds and a seek then waits for peers again:
  * 28 to 34 s measured on the local swarm (libtorrent-wasm, 2026-10-19), where the trickle held them
  * and the same seek took 1.5 to 1.9 s. A slack of 8 MiB was filled by requests already in flight and
@@ -35,13 +54,11 @@ export const ALLOWANCE_CHUNKS = 3
  * a slack behind the reader would download first, at full speed, and leave nothing missing once the
  * rest arrived. So in the last chunks of the file there is none, and the torrent may finish there.
  */
-export const SLACK_CHUNKS = 2
-
-/** The least kept ahead of the reader, whatever is held behind it. */
-export const RUNWAY_CHUNKS = 16
-
-/** Below this many chunks of room there is no window, and the file is refused as too big. */
-export const MIN_WINDOW_CHUNKS = 2 + ALLOWANCE_CHUNKS + SLACK_CHUNKS + RUNWAY_CHUNKS
+export const windowShares = (room: number, chunkBytes: number): { slack: number, runway: number } => {
+  const spare = Math.floor(room / chunkBytes) - ALLOWANCE_CHUNKS - ENDS_CHUNKS
+  const slack = Math.max(LEAST_SLACK_CHUNKS, Math.min(Math.floor(spare / 4), Math.floor(MOST_SLACK_BYTES / chunkBytes)))
+  return { slack, runway: Math.min(spare - slack, Math.floor(MOST_RUNWAY_BYTES / chunkBytes)) }
+}
 
 /** The download limit a full window holds its torrent at, in bytes per second. */
 export const TRICKLE_BYTES_PER_SECOND = 16 * 1024
@@ -112,13 +129,17 @@ export const shareRoom = (sizes: number[], pool: number): number[] => {
 
 /** Whether a file of `size` in `room` plays through a window. */
 export const isWindowed = (size: number, room: number, chunkBytes: number): boolean =>
-  size > room && Math.floor(room / chunkBytes) >= MIN_WINDOW_CHUNKS
+  size > room && Math.floor(room / chunkBytes) >= LEAST_CHUNKS
+
+/** Whether a window in `room` has all it can use ahead of the reader. */
+export const isAmple = (room: number, chunkBytes: number): boolean =>
+  windowShares(room, chunkBytes).runway * chunkBytes >= MOST_RUNWAY_BYTES
 
 /**
  * The window for one reader, or null when the file gets the whole-file plan.
  *
  * Every chunk held stays while the room allows. The stretch runs from the reader for at least
- * {@link RUNWAY_CHUNKS}, then on over what is held, and over what is missing only while the room
+ * the runway of {@link windowShares}, then on over what is held, and over what is missing only while the room
  * has space for it besides everything held. When the room is short, the held chunks farthest from
  * the reader go first, the one ahead on a tie. So reading on, the stretch stops growing once the
  * room is full and the oldest of what was watched goes as the runway moves; after a seek, what was
@@ -134,21 +155,22 @@ export const planWindow = ({ file, chunkBytes, room, reader, held, pinned = [] }
   const last = Math.ceil(file.size / chunkBytes) - 1
   const r = Math.floor(Math.min(Math.max(reader, 0), file.size - 1) / chunkBytes)
   const budget = Math.floor(room / chunkBytes) - ALLOWANCE_CHUNKS
+  const share = windowShares(room, chunkBytes)
   const has = new Set(held)
   const head = piecesOf(file, 0, chunkBytes)
   // the slack and the last chunk stay past the stretch
-  const aheadRoom = Math.max(0, last - SLACK_CHUNKS - r)
+  const aheadRoom = Math.max(0, last - share.slack - r)
   const shape = (e: number) => {
     if (!aheadRoom) {
       const rest = piecesOf(file, r * chunkBytes, file.size)
       return { want: [head, rest], ahead: rest, slack: NONE }
     }
     const ahead = piecesOf(file, r * chunkBytes, e * chunkBytes)
-    const slack = piecesOf(file, e * chunkBytes, (e + SLACK_CHUNKS) * chunkBytes)
+    const slack = piecesOf(file, e * chunkBytes, (e + share.slack) * chunkBytes)
     return { want: [head, ahead, slack, piecesOf(file, last * chunkBytes, file.size)], ahead, slack }
   }
   const needs = (e: number) => chunksReached(file, chunkBytes, [...shape(e).want, ...pinned])
-  let e = r + Math.min(RUNWAY_CHUNKS, aheadRoom)
+  let e = r + Math.min(share.runway, aheadRoom)
   let need = needs(e)
   while (e < r + aheadRoom) {
     const next = needs(e + 1)

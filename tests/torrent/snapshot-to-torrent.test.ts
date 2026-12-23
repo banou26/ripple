@@ -32,6 +32,13 @@ describe('a row built from the engine', () => {
     expect(called('\u202e'), 'a name of nothing else is no name').toBe('Pack')
   })
 
+  it('says that storage is out of space where the browser refused its bytes, which the engine calls an I/O error', () => {
+    const recovery = { reason: 'stopped', attempt: 1, retryAt: Date.now() + 60_000, message: 'I/O error' } as const
+    const said = (over: Partial<TorrentSnapshot>) => snapshotToTorrent({ ...pack({ state: 3 }), recovery, ...over }).retry?.message
+    expect(said({ refused: true })).toBe('Out of storage space')
+    expect(said({}), 'THE CONTROL: any other error keeps the words of the engine').toBe('I/O error')
+  })
+
   it('counts as remaining only what the chosen files still need', () => {
     expect(snapshotToTorrent(pack({})).stats!.remaining).toBe(0)
     expect(snapshotToTorrent(pack({ state: 3, totalWantedDone: 1.5 * GB })).stats!.remaining).toBe(0.5 * GB)

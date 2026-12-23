@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { CACHE_SHARE, MAX_CACHE_BYTES, MIN_FREE_BYTES, RESERVE_BYTES, cacheBudget, evictionFloor, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction, stopsTorrent } from '../../src/torrent/storage-budget'
 import type { Budget, EvictionCandidate, Verdict } from '../../src/torrent/storage-budget'
-import { MIN_WINDOW_CHUNKS, isWindowed } from '../../src/torrent/window-plan'
+import { windowShares } from '../../src/torrent/window-plan'
 
 const GB = 1_000_000_000
 const MiB = 1024 * 1024
@@ -39,13 +39,12 @@ describe('evictionFloor', () => {
 describe('the reserve downloads the person keeps leave for a temporary film', () => {
   const CHUNK = 64 * MiB
 
-  it('is about 1.5 GB: the least a film bigger than it needs to play through its window, and a chunk more', () => {
+  it('is about 1.5 GB: a window with a gigabyte ahead of the reader in the largest chunks, and a chunk more', () => {
     expect(RESERVE_BYTES).toBe(1.5 * GiB + 64 * MiB)
-    expect(MIN_WINDOW_CHUNKS).toBe(23)
     // a window's room leaves the margin out; the chunk more is for whatever else the origin comes to hold
     const room = RESERVE_BYTES - 64 * MiB
-    expect(isWindowed(10 * GiB, room - CHUNK, CHUNK)).toBe(true)
-    expect(isWindowed(10 * GiB, room - CHUNK - 1, CHUNK)).toBe(false)
+    expect(windowShares(room - CHUNK, CHUNK).runway * CHUNK).toBe(GiB)
+    expect(windowShares(room - CHUNK - 1, CHUNK).runway * CHUNK).toBeLessThan(GiB)
   })
 
   it('is the whole of it on Firefox\'s 10 GiB, and never less than the eviction floor', () => {

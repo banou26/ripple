@@ -184,8 +184,8 @@ it('keeps the film its window while a download the person keeps, stopped at the 
   await vi.waitFor(() => expect(windowed()).toBe(true), { timeout: 5_000 })
   expect(full(), 'the film was called too big').toBe(false)
 
-  // a library already two chunks into the reserve leaves the film 22, too few for a window
-  state.used = LIMIT - RESERVE_BYTES + 2 * 64 * MiB
+  // a library already 16 chunks into the reserve leaves the film 8, too few for a window
+  state.used = LIMIT - RESERVE_BYTES + 16 * 64 * MiB
   await pass()
   await vi.waitFor(() => expect(windowed()).toBe(false), { timeout: 5_000 })
   rig.send({ type: 'unwatch', viewer: 'player' })
@@ -274,8 +274,8 @@ it('leaves a film only the room a watched download the person keeps cannot take,
   await pass()
   await vi.waitFor(() => expect(windowed()).toBe(true), { timeout: 5_000 })
 
-  // four chunks of it, which the download may take once they are given up, leave the film 20
-  played('e'.repeat(40), 4 * 64 * MiB)
+  // 16 chunks of it, which the download may take once they are given up, leave the film 8
+  played('e'.repeat(40), 16 * 64 * MiB)
   await pass()
   await vi.waitFor(() => expect(windowed()).toBe(false), { timeout: 5_000 })
   rig.send({ type: 'unwatch', viewer: 'player' })

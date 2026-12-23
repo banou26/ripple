@@ -290,6 +290,7 @@
   "Options": "オプション",
   "Options for {name}": "{name} のオプション",
   "Or drop a magnet or a .torrent anywhere": "またはマグネットリンクや .torrent をどこにでもドロップ",
+  "Out of storage space": "ストレージの空き容量がありません",
   "Out of storage space. Remove a download in Ripple to free room.": "ストレージの空き容量がありません。Ripple でダウンロードを削除して空き容量を確保してください。",
   "Padding": "パディング",
   "Paste a magnet link": "マグネットリンクを貼り付け",

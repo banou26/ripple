@@ -290,6 +290,7 @@
   "Options": "Seçenekler",
   "Options for {name}": "{name} seçenekleri",
   "Or drop a magnet or a .torrent anywhere": "Ya da bir magnet veya .torrent dosyasını herhangi bir yere bırakın",
+  "Out of storage space": "Depolama alanı kalmadı",
   "Out of storage space. Remove a download in Ripple to free room.": "Depolama alanı kalmadı. Yer açmak için Ripple'da bir indirmeyi kaldırın.",
   "Padding": "Dolgu",
   "Paste a magnet link": "Bir magnet bağlantısı yapıştırın",

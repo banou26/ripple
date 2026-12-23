@@ -8,6 +8,7 @@ import { createChunkedStorage } from '../../src/torrent/chunked-storage'
 import { collectableHandles, installOpfs, memoryDir, memoryFile } from '../utils/memory-opfs'
 
 const C = 1024
+const GiB = 1024 ** 3
 const HASH = 'a'.repeat(40)
 const SAVE_PATH = '/cache/' + HASH
 const FILES = [{ path: 'Pack/film.mkv', size: 40 * C }, { path: 'Pack/extras.mkv', size: 3 * C }]
@@ -117,6 +118,14 @@ describe('the chunked storage', () => {
     await other.write(2, 0, 5 * C, bytes(8))
     const made = ((fresh.children.get('cache') as MemoryDir).children.get('b'.repeat(40)) as MemoryDir).children.get(String(4 * C)) as MemoryDir
     expect([...made.children.keys()]).toEqual(['0-1'])
+  })
+
+  it('writes a new torrent in chunks of its own size, and one bigger in bigger ones', async () => {
+    installOpfs(memoryDir('', [memoryDir('cache')]))
+    const storage = createChunkedStorage()
+    const sizes = [[1.6 * GiB], [6 * GiB, 6 * GiB], [30 * GiB]]
+    for (const [i, files] of sizes.entries()) await storage.onNewStorage(i, `/cache/${i}`, files.map((size, k) => ({ path: `${k}.mkv`, size })))
+    expect(sizes.map((_, i) => storage.chunkBytesOf(`/cache/${i}`) / 1024 ** 2)).toEqual([16, 32, 64])
   })
 
   it('drops a chunk a read is still opening, closing the handle it lands', async () => {

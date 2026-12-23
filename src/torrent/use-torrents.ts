@@ -224,7 +224,7 @@ export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = 
         reason: s.recovery.reason,
         attempt: s.recovery.attempt,
         retryInSeconds: Math.max(0, Math.round((s.recovery.retryAt - now) / 1000)),
-        message: s.recovery.message,
+        message: s.refused ? intl.formatMessage({ id: 'Out of storage space', defaultMessage: 'Out of storage space' }) : s.recovery.message,
       }
       : undefined,
   }

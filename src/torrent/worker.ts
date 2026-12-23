@@ -24,7 +24,7 @@ import type { Totals, Uptime } from './uptime'
 
 import { NO_TOTALS, TOTAL_KEYS, accumulate, mergeTotals, sessionTotals, worthWriting } from './uptime'
 import { MARGIN_BYTES, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
-import { CHUNK_BYTES, TRICKLE_BYTES_PER_SECOND, chunksReached, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
+import { TRICKLE_BYTES_PER_SECOND, chunksReached, isAmple, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
 // aliased: `storage` at module scope here is the hybrid backend, and the ponyfill's is
 // navigator.storage. Two different things that would otherwise want the same name.
 import { storage as originStorage } from '@banou/ponyfill'
@@ -76,6 +76,8 @@ export type TorrentSnapshot = {
   status: TorrentStatus | null
   bitfield: { numPieces: number, pieceLength: number, length: number, pieces: Uint8Array } | null
   recovery: RecoveryState | null
+  /** `recovery`'s message is the browser refusing a write for want of room, an I/O error to the engine like any other. */
+  refused?: boolean
   userPaused: boolean
   /** The watched file is bigger than the room here, so only a window of it is kept as it plays. */
   windowed: boolean
@@ -167,7 +169,7 @@ const admit: Admit = (id, growth) => {
   return !refused
 }
 // a build-time knob, for the end to end test of a file bigger than a small room
-const cache = createChunkedStorage(Number(import.meta.env.VITE_RIPPLE_CHUNK_BYTES) || CHUNK_BYTES, admit)
+const cache = createChunkedStorage(Number(import.meta.env.VITE_RIPPLE_CHUNK_BYTES) || undefined, admit)
 /**
  * The directories the user granted, as handed over by a page, the one new films go to first.
  *
@@ -297,18 +299,21 @@ const snapshot = (): TorrentSnapshot[] =>
   handles.map((h) => {
     const bf = session!.bitfield(h)
     const totals = totalsOf(h)
+    const files = session!.files(h)
+    const stopped = recovery.state(h)
     return {
       handle: h,
       magnet: magnetByHandle.get(h) ?? '',
-      files: session!.files(h),
+      files,
       status: session!.status(h),
       bitfield: bf ? { numPieces: bf.numPieces, pieceLength: bf.pieceLength, length: bf.length, pieces: bf.pieces } : null,
-      recovery: recovery.state(h),
+      recovery: stopped,
       userPaused: isUserPaused(h),
       windowed: windows.has(h),
       ephemeral: ephemeralHandles.has(h),
       // left out while it has nothing to say: this rides every beat, for every torrent
       ...(tooBig.has(h) ? { tooBig: true } : {}),
+      ...(stopped?.message && files && storage?.refusedFile(files.storageIndex) !== undefined ? { refused: true } : {}),
       ...(noPeersSince.has(h) ? { noPeersSince: noPeersSince.get(h) } : {}),
       ...(unavailableSince.has(h) ? { unavailableSince: unavailableSince.get(h) } : {}),
       swarmDownloads: Math.max(-1, ...(session?.lastTrackers(h).map((t) => t.downloaded) ?? [])),
@@ -1784,7 +1789,7 @@ const missingPieces = (h: number, fileIndex: number, offset: number, len: number
 
 /**
  * What a prepared file is charged on disk once its two bands land. OPFS charges a file from its start, so the tail
- * costs its chunk from that chunk's start (up to 64 MiB for a few MiB fetched), and all of the file when it is one
+ * costs its chunk from that chunk's start (all of it for a few MiB fetched), and all of the file when it is one
  * file on disk (no `chunkBytes`) or the head shares the tail's chunk.
  */
 const bandsCharge = (size: number, pieceLength: number, chunkBytes?: number) => {
@@ -1876,8 +1881,8 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
     return { shares, windowed, owed }
   }
   const fits = owing(0)
-  // only for a file that neither fits whole nor windows, so going back an episode finds it still there when it can
-  const spare = mine.some((f, i) => f.size > (fits.shares[i] ?? 0) && !fits.windowed.has(f.h)) ? [...left.values()].reduce((sum, b) => sum + b, 0) : 0
+  // only for a file that neither fits whole nor has an ample window, so going back an episode finds it still there when it can
+  const spare = mine.some((f, i) => f.size > (fits.shares[i] ?? 0) && !isAmple(fits.shares[i] ?? 0, f.chunkBytes)) ? [...left.values()].reduce((sum, b) => sum + b, 0) : 0
   if (!spare) left.clear()
   const now = owing(spare)
   const later = owing(spare + bytes(cold.graced))
