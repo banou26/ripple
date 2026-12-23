@@ -17,6 +17,11 @@ vi.mock('idb-keyval', async () => {
   memory.store = made.store
   return made.module
 })
+// signed out: with no FKN page to answer, each choice would wait for its time limit before it is stored
+vi.mock('@fkn/lib', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@fkn/lib')>()),
+  account: { info: async () => null, onChange: async () => () => {} },
+}))
 
 const { rippleFor, ADD_ANSWER_MS, READ_MAX_BYTES } = await import('../../src/plugins/calls')
 const { createFeed } = await import('../../src/plugins/feed')
