@@ -404,6 +404,18 @@ describe('the docked torrent details', () => {
       ])
     })
 
+    it('lights its grip only while it is dragged', async () => {
+      const screen = await mount()
+      const grip = screen.getByRole('separator', { name: 'Resize the details panel' }).element()
+      const lit = () => grip.hasAttribute('data-dragging')
+      expect(lit()).toBe(false)
+      grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientY: 300 }))
+      await expect.poll(lit).toBe(true)
+      window.dispatchEvent(new PointerEvent('pointermove', { clientY: 280 }))
+      window.dispatchEvent(new PointerEvent('pointerup', { clientY: 280 }))
+      await expect.poll(lit).toBe(false)
+    })
+
     it('names its parts, and words its other tabs, their columns, tags and states', async () => {
       const screen = await mount()
       expect(named(screen)).toEqual(['Details for Big Buck Bunny', 'Resize the details panel', 'Torrent details', 'Close', 'General', 'Content | 1', 'Peers', 'Trackers'])

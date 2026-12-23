@@ -927,7 +927,7 @@ export const TorrentDetailDock = ({
   const [tab, setTab] = useState<Tab>('general')
   const [height, setHeight] = useState(readHeight)
   useEffect(() => onSettingApplied('dockHeight', setHeight), [])
-  const dragging = useRef(false)
+  const [dragging, setDragging] = useState(false)
   const detail = useTorrentDetail(handle)
   const client = getTorrentClient()
   const onWanted = handle == null || t.ephemeral ? null : (wanted: number[] | undefined) => client.setPlan(handle, { wanted, firstLast: t.firstLast })
@@ -935,7 +935,7 @@ export const TorrentDetailDock = ({
   // On the window rather than with pointer capture on the grip: a fast drag leaves its 7px before capture is established
   const startResize = useCallback((e: React.PointerEvent) => {
     e.preventDefault()
-    dragging.current = true
+    setDragging(true)
     const startY = e.clientY
     const startHeight = height
     let latestHeight = startHeight
@@ -944,7 +944,7 @@ export const TorrentDetailDock = ({
       setHeight(latestHeight)
     }
     const up = () => {
-      dragging.current = false
+      setDragging(false)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       setHeight(latestHeight)
@@ -971,7 +971,7 @@ export const TorrentDetailDock = ({
     <section css={dockStyle} style={{ height }} aria-label={intl.formatMessage({ id: 'Details for {name}', defaultMessage: 'Details for {name}' }, { name: t.name })}>
       <div
         className="grip"
-        data-dragging={dragging.current || undefined}
+        data-dragging={dragging || undefined}
         onPointerDown={startResize}
         role="separator"
         aria-orientation="horizontal"
