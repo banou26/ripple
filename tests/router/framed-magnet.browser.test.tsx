@@ -1,5 +1,6 @@
-// The browser opens Ripple at /?magnet= for a magnet: link somebody pressed. A page that shows Ripple in a frame writes that
-// address itself, and nobody pressed anything.
+// The browser opens Ripple at /?magnet= for a magnet: link somebody pressed. Any page can open that address by itself too, so
+// it asks first unless the person switched the question off. In a frame the page around it wrote the address, and nobody
+// pressed anything.
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { MemoryRouter } from 'react-router-dom'
@@ -22,9 +23,12 @@ vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, u
 const { default: Home } = await import('../../src/router/home')
 
 const here = location.href
-afterEach(() => { history.replaceState(null, '', here) })
+afterEach(() => {
+  history.replaceState(null, '', here)
+  localStorage.clear()
+})
 
-/** The library opened at that address: what the engine is told to add, once the list has arrived. */
+/** The library opened at that address: what the engine is told to add once the list has arrived, and what the page asks. */
 const open = async (framed: boolean) => {
   frame.around = framed
   engine.fresh()
@@ -34,14 +38,22 @@ const open = async (framed: boolean) => {
   // the address is read once the list is there, and cleaned in the same step
   await expect.poll(() => location.search).toBe('')
   const added = engine.double.posted.filter((message) => message.type === 'add-magnet').map((message) => message.magnet)
+  const question = document.querySelector('[aria-labelledby="add-torrent-title"] header')?.textContent
   await screen.unmount()
-  return added
+  return { added, question }
 }
 
-it('adds a magnet the browser hands over, in a tab', async () => {
-  expect(await open(false)).toEqual([MAGNET])
+it('asks about a magnet the browser hands over, in a tab', async () => {
+  expect(await open(false)).toEqual({ added: [], question: 'FilmOpened from a link' })
 })
 
-it('adds nothing in a frame', async () => {
-  expect(await open(true)).toEqual([])
+it('adds it with the question switched off', async () => {
+  localStorage.setItem('ripple:add-dialog', '0')
+  expect(await open(false)).toEqual({ added: [MAGNET], question: undefined })
+})
+
+it('neither asks nor adds in a frame', async () => {
+  expect(await open(true)).toEqual({ added: [], question: undefined })
+  localStorage.setItem('ripple:add-dialog', '0')
+  expect(await open(true)).toEqual({ added: [], question: undefined })
 })

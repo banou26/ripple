@@ -30,6 +30,14 @@ export const namedMagnet = (magnet: string, name: string | null): string => {
   return given ? `${magnet}&dn=${encodeURIComponent(given)}` : magnet
 }
 
+/** The site whose page opened this one, null for Ripple's own, for another app's and where the browser does not say. */
+export const referringSite = (): string | null => {
+  try {
+    const { origin } = new URL(document.referrer)
+    return origin === 'null' || origin === window.location.origin ? null : origin
+  } catch { return null }
+}
+
 export const describeAddRequest = ({ magnet }: { magnet: string | null | undefined }): AddRequest => {
   if (!magnet) return { ok: false, problem: intl.formatMessage({ id: 'This link has no torrent in it.', defaultMessage: 'This link has no torrent in it.' }) }
   if (!magnet.startsWith('magnet:')) {

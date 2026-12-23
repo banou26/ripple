@@ -960,8 +960,7 @@ const Home = () => {
           onAskPersist={() => void persistence.request()}
           onConfirm={confirmAdd}
           onCancel={cancelAdd}
-          // offered for the person's OWN adds only: no setting may silence the consent step for links from anywhere
-          onNeverAsk={pendingAdd.external ? undefined : neverAsk}
+          onNeverAsk={pendingAdd.always ? undefined : neverAsk}
         />
       )}
 

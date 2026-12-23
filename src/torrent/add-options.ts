@@ -30,9 +30,9 @@ export const defaultChoices = (
   topOfQueue: false,
 })
 
-/** For an add the person made here: one that comes from another site through `/add` always asks. */
+/** For what the person adds here and for a magnet link they open: a link through `/add` and a plugin's proposal always ask. */
 export const dialogEnabled = (read: (key: string) => string | null): boolean => {
-  try { return read(ADD_DIALOG_KEY) === '1' } catch { return false }
+  try { return read(ADD_DIALOG_KEY) !== '0' } catch { return true }
 }
 
 /** `wanted` is left out when every file is selected: that says no selection, also for files not known yet. */

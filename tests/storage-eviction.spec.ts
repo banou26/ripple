@@ -445,6 +445,7 @@ test.describe('storage eviction', () => {
     test.setTimeout(240_000)
 
     // a torrent the USER added, pasted into the toolbar, which is the whole subject of this test
+    await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '0'))
     await page.goto('/')
     await page.getByPlaceholder('Add a magnet link').fill(BUNNY)
     await page.getByRole('button', { name: 'Add', exact: true }).click()

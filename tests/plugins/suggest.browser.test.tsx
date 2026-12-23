@@ -109,7 +109,7 @@ describe('suggest', () => {
     const p1 = ripple.suggest({ magnet: magnet(M1, 'Film 1') })
     await vi.waitFor(() => expect(addDialog()).not.toBeNull())
     expect(addDialog()!.textContent).toContain(`Sent here by ${made.name}`)
-    expect(addDialog()!.textContent).not.toContain('Do not ask again')
+    expect(addDialog()!.textContent).not.toContain('Don\'t ask again')
     const bytes = new Uint8Array(await (await fetch(SINTEL_URL)).arrayBuffer())
     await answerRead(magnet(M1, 'Film 1'), bytes.slice())
     await vi.waitFor(() => expect(buttonNamed(addDialog()!, 'Add torrent')?.disabled).toBe(false))

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { dialogEnabled } from '../../src/torrent/add-options'
 import {
   DEFAULT_SETTINGS,
   createSettingsSyncController,
@@ -84,6 +85,12 @@ describe('parseSettingsSync', () => {
 })
 
 describe('resolveSettingsSync', () => {
+  // read as on while its default were off, an untouched device would send it to the account as the person's choice
+  it('has the add question on where nobody chose, as the page reads it', () => {
+    expect(DEFAULT_SETTINGS.addDialog).toBe(true)
+    expect(dialogEnabled(() => null)).toBe(DEFAULT_SETTINGS.addDialog)
+  })
+
   it('avoids noisy cloud writes for untouched default state', () => {
     const res = resolveSettingsSync({
       account: ACCT_A,

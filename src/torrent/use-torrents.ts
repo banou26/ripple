@@ -257,7 +257,7 @@ export const libraryRows = (snaps: TorrentSnapshot[], list: Persisted[], words: 
 export type UseTorrents = {
   torrents: Torrent[]
   list: Persisted[]
-  addMagnet: (magnet: string) => void
+  addMagnet: TorrentClient['addMagnet']
   addTorrentFile: TorrentClient['addTorrentFile']
   start: (infoHash: string) => void
   startMany: (infoHashes: string[]) => void
@@ -341,7 +341,7 @@ export const useTorrents = (): UseTorrents => {
 
   const torrents = useMemo(() => libraryRows(snaps, list, words), [snaps, list, words])
 
-  const addMagnet = useCallback((magnet: string) => { holdWhileStored(); return client.addMagnet(magnet) }, [client])
+  const addMagnet = useCallback<TorrentClient['addMagnet']>((magnet, options) => { holdWhileStored(); return client.addMagnet(magnet, options) }, [client])
   const addTorrentFile = useCallback<TorrentClient['addTorrentFile']>((bytes, options) => { holdWhileStored(); return client.addTorrentFile(bytes, options) }, [client])
   // the account's .torrent is kept first where this device has none, so the engine has the file list from the start
   const start = useCallback((infoHash: string) => { void keepSyncedTorrentFile(infoHash).then(() => client.start(infoHash)) }, [client])

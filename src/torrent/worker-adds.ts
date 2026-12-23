@@ -264,6 +264,57 @@ const keepInLibrary = async (
   await patchList(ih, { ephemeral: false, seedStopped: false, seedBypass: false, lastUsedAt: Date.now(), ...options?.patch })
 }
 
+/** What the question about an add was answered, as either add brings it. With no `firstLast` nobody was asked. */
+const answersOf = (m: Message) => ({
+  // somebody answered, so what it was set to before goes: with every file ticked, none left out earlier stays out
+  answered: typeof m.firstLast === 'boolean',
+  wanted: Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined,
+  firstLast: m.firstLast === true,
+  // here and not in a `set-location` after it: `add-torrent-file` is unqueued, so that would find no entry
+  saveTo: m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {},
+})
+
+/** What a torrent being added is set to: the answers over what its entry had. */
+const setAs = (m: Message, known: Persisted | undefined, ephemeral: boolean): Partial<Persisted> => {
+  const { answered, wanted, firstLast } = answersOf(m)
+  return { ...known, ...(answered
+    ? { wantedFiles: wanted, firstLast, switches: (known?.switches ?? 0) & ~TORRENT_FLAG.sequentialDownload }
+    : { wantedFiles: wanted ?? keptChoice(known, ephemeral) }) }
+}
+
+/** The answers as its entry has them, where the merge would keep what an entry this device is not running had. */
+const listedAs = (h: number, m: Message): Partial<Persisted> => {
+  const { answered, wanted, firstLast, saveTo } = answersOf(m)
+  return {
+    ...(answered ? { wantedFiles: wanted, firstLast: firstLast || undefined, switches: switchesByHandle.get(h), saveTo: undefined } : {}),
+    ...saveTo,
+  }
+}
+
+/** The answers the engine takes at once, with no file list. */
+const startAs = (live: Session, h: number, m: Message) => {
+  if (m.sequential === true) setSwitches(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
+  if (m.paused === true) { setStopReason(h, 'user'); wantPause(h) }
+  if (m.top === true) live.moveInQueue(h, 'top')
+}
+
+/** An add of a torrent held as cache: it stays, set to the answers. */
+const keepCached = async (live: Session, h: number, ih: string, m: Message, patch: Partial<Persisted> = {}) => {
+  const { answered, wanted, firstLast, saveTo } = answersOf(m)
+  if (answered) {
+    if (!live.files(h)) needsPriorityReset.add(h)
+    await setPlan(h, { wanted, firstLast })
+    setSwitches(h, m.sequential === true ? TORRENT_FLAG.sequentialDownload : 0, TORRENT_FLAG.sequentialDownload)
+    if (m.paused !== true) wake(h, 'user')
+  } else await wantAll(h)
+  if (m.top === true) live.moveInQueue(h, 'top')
+  await keepInLibrary(h, ih, {
+    paused: m.paused === true,
+    patch: { ...(answered ? { paused: m.paused === true, switches: switchesByHandle.get(h) } : {}), ...patch, ...saveTo },
+  })
+  if (m.top === true) await keepQueueOrder(live)
+}
+
 export const addFromMagnet = async (session: Session, m: Message) => {
   const asked = magnetInfoHash(m.magnet)
   const running = asked ? [...infoHashByHandle].find(([, hash]) => sameInfoHash(hash, asked)) : undefined
@@ -271,10 +322,8 @@ export const addFromMagnet = async (session: Session, m: Message) => {
     const [existing, ih] = running
     const already = !ephemeralHandles.has(existing)
     if (m.ephemeral) touchUsed(existing)
-    else {
-      if (!already) await wantAll(existing)
-      await keepInLibrary(existing, ih)
-    }
+    else if (already) await keepInLibrary(existing, ih)
+    else await keepCached(session, existing, ih, m)
     answerAdd(m, { type: 'added', handle: existing, magnet: magnetByHandle.get(existing) || m.magnet }, already)
   } else {
     // bytes already on disk stay where they were written, so a re-add never orphans the old directory
@@ -302,9 +351,10 @@ export const addFromMagnet = async (session: Session, m: Message) => {
       if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) }); return }
     }
     track(h, magnet, ih, savePath, ephemeral)
-    applyEntry(h, known && { ...known, wantedFiles: keptChoice(known, ephemeral) })
+    applyEntry(h, setAs(m, known, ephemeral))
+    startAs(session, h, m)
     // the pass writes the files the person chose; it never parks a library torrent
-    if (known && !ephemeral) needsPriorityReset.add(h)
+    if ((known || answersOf(m).answered) && !ephemeral) needsPriorityReset.add(h)
     // A hold settles the priorities in the first pump after the metadata, where `applyViewing` parks a cache
     // torrent with no viewer: a page-opened one gets its file list and stops. Only when asked for: a player claims
     // its viewer a round trip after that pump, and a park in between would cost the swarm just built.
@@ -319,7 +369,11 @@ export const addFromMagnet = async (session: Session, m: Message) => {
     if (elsewhere) await forgetPlaces(known.infoHash)
     const at = Date.now()
     // started and paused written out, as this add is what clears an eviction's tombstone
-    if (ih) await upsertList({ infoHash: ih, magnet, savePath, addedAt: at, lastUsedAt: at, ephemeral, started: true, paused: false }, elsewhere ? { savePath, saveTo: keptSaveTo(known, ephemeral) } : undefined)
+    if (ih) await upsertList(
+      { infoHash: ih, magnet, savePath, addedAt: at, lastUsedAt: at, ephemeral, started: true, paused: m.paused === true },
+      { ...(elsewhere ? { savePath, saveTo: keptSaveTo(known, ephemeral) } : {}), ...listedAs(h, m) },
+    )
+    if (m.top === true) await keepQueueOrder(session)
     answerAdd(m, { type: 'added', handle: h, magnet })
     // now rather than on the next pass: a player claims a torrent from a state, and its claim starts it past the
     // engine's queue (494 ms of a first watch's 588 ms from the add to the first connection, swarm rig, 2026-11-17)
@@ -427,12 +481,7 @@ export const addFromFile = async (session: Session, m: Message) => {
   // by its hash first: the engine gives a hybrid torrent that came by its v1 magnet a second handle for its file
   const h = handleOf(named) ?? session.addTorrentFile(bytes, savePath)
   if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That file is not a valid .torrent', defaultMessage: 'That file is not a valid .torrent' }) }); return }
-  const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
-  const firstLast = m.firstLast === true
-  // here and not in a `set-location` after it: this handler is unqueued, so that would find no entry
-  const saveTo = m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {}
-  // somebody answered, so what it was set to before goes: with every file ticked, none left out earlier stays out
-  const answered = typeof m.firstLast === 'boolean'
+  const { wanted, firstLast, saveTo } = answersOf(m)
   // The engine answers a torrent it already holds with that torrent's handle, whose entry stays as it is. The page
   // is told, as it cannot see one whose hash the poll below has yet to find. A non-temporary add keeps one the
   // player holds.
@@ -440,22 +489,7 @@ export const addFromFile = async (session: Session, m: Message) => {
     const cached = !m.ephemeral && ephemeralHandles.has(h) ? infoHashByHandle.get(h) : undefined
     if (cached) {
       await set(torrentKey(cached), bytes)
-      if (answered) {
-        if (!session.files(h)) needsPriorityReset.add(h)
-        await setPlan(h, { wanted, firstLast })
-        setSwitches(h, m.sequential === true ? TORRENT_FLAG.sequentialDownload : 0, TORRENT_FLAG.sequentialDownload)
-        if (m.paused !== true) wake(h, 'user')
-      } else await wantAll(h)
-      if (m.top === true) session.moveInQueue(h, 'top')
-      await keepInLibrary(h, cached, {
-        paused: m.paused === true,
-        patch: {
-          ...(answered ? { paused: m.paused === true, switches: switchesByHandle.get(h) } : {}),
-          ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}),
-          ...saveTo,
-        },
-      })
-      if (m.top === true) await keepQueueOrder(session)
+      await keepCached(session, h, cached, m, isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {})
     } else if (m.ephemeral && ephemeralHandles.has(h)) {
       touchUsed(h)
     }
@@ -476,9 +510,7 @@ export const addFromFile = async (session: Session, m: Message) => {
     holdingUpload.add(h)
     session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
   }
-  if (m.sequential === true) setSwitches(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
-  if (m.paused === true) { setStopReason(h, 'user'); wantPause(h) }
-  if (m.top === true) session.moveInQueue(h, 'top')
+  startAs(session, h, m)
   recovery.hold(h, Date.now())
   // a tick brings its add alert with its files, so its row has its name at once
   session.tick()
@@ -513,9 +545,7 @@ export const addFromFile = async (session: Session, m: Message) => {
   const magnet = [asked && m.magnet, known?.magnet].find((given) => given && magnetInfoHash(given) === ih) ?? made
   track(h, magnet, ih, savePath, staysEphemeral(known, m.ephemeral === true))
   // the add's own answers over what the entry had, as the upsert below merges them
-  applyEntry(h, { ...known, ...(answered
-    ? { wantedFiles: wanted, firstLast, switches: (known?.switches ?? 0) & ~TORRENT_FLAG.sequentialDownload }
-    : { wantedFiles: wanted ?? keptChoice(known, m.ephemeral === true) }) })
+  applyEntry(h, setAs(m, known, m.ephemeral === true))
   // libtorrent takes super seeding off an unfinished torrent itself, but only as its check ends
   if (known?.switches) session.setFlags(h, 0, TORRENT_FLAG.superSeeding)
   if (known && !ephemeralHandles.has(h)) needsPriorityReset.add(h)
@@ -529,8 +559,7 @@ export const addFromFile = async (session: Session, m: Message) => {
     {
       savePath,
       ...(known && fetchesToBrowser(known) ? { saveTo: keptSaveTo(known, m.ephemeral === true) } : {}),
-      ...(answered ? { wantedFiles: wanted, firstLast: firstLast || undefined, switches: switchesByHandle.get(h), saveTo: undefined } : {}),
-      ...saveTo,
+      ...listedAs(h, m),
     },
   )
   // the row its entry stands for, or the page draws it as one still starting until the next state

@@ -14,7 +14,7 @@ import { onSettingApplied, setSetting } from '../torrent/settings-sync'
 import { readTorrentFile } from '../torrent/torrent-file'
 import { keepSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { isFramed } from '../utils/framed'
-import { describeAddRequest } from './add-request'
+import { describeAddRequest, referringSite } from './add-request'
 
 type AddOutcome = 'added' | 'declined' | 'already' | 'failed'
 
@@ -23,14 +23,17 @@ type PendingAdd = {
   magnet?: string
   infoHash: string
   name: string
+  /** Not typed, pasted, dropped or picked here. */
   external: boolean
+  /** Asked about whatever the setting says. */
+  always?: boolean
   from: string | null
   bytes?: Uint8Array
   files?: { name: string, size: number, index: number }[]
   settle?: (outcome: AddOutcome) => void
 }
 
-type QueuedMagnet = Pick<PendingAdd, 'external' | 'from' | 'settle'> & { magnet: string }
+type QueuedMagnet = Pick<PendingAdd, 'external' | 'always' | 'from' | 'settle'> & { magnet: string }
 
 type AddContext = Pick<ReturnType<typeof useTorrents>, 'client' | 'list' | 'addMagnet' | 'addTorrentFile'> & {
   defaultLocation: SaveLocation
@@ -38,8 +41,9 @@ type AddContext = Pick<ReturnType<typeof useTorrents>, 'client' | 'list' | 'addM
 }
 
 /**
- * Adding torrents, and the dialog that asks about them one after the other. The person's own adds ask only where the setting
- * says so, a link from another site always. Nothing is added before the answer, so turning it down undoes nothing.
+ * Adding torrents, and the dialog that asks about them one after the other. A link through `/add` and a plugin's proposal
+ * always ask, everything else unless the setting is off. Nothing is added before the answer, so turning it down undoes
+ * nothing.
  */
 export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, defaultLocation, showToast }: AddContext) => {
   const intl = useIntl()
@@ -66,7 +70,8 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
   /** What the person changed in the dialog, null while that is nothing. */
   const [choices, setChoices] = useState<AddChoices | null>(null)
 
-  const beginAdd = useCallback((magnet: string, external: boolean, from: string | null = null, settle?: (outcome: AddOutcome) => void): boolean => {
+  const beginAdd = useCallback(({ magnet, ...asked }: QueuedMagnet): boolean => {
+    const { settle } = asked
     const request = describeAddRequest({ magnet })
     if (!request.ok) { showToast(request.problem); return false }
     const entry = entryOf(request.infoHash)
@@ -75,7 +80,7 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
       else showToast(intl.formatMessage({ id: 'Already in your list', defaultMessage: 'Already in your list' }))
       return false
     }
-    const next: PendingAdd = { magnet: request.magnet, infoHash: entry?.infoHash ?? request.infoHash, name: request.name, external, from, settle }
+    const next: PendingAdd = { ...asked, magnet: request.magnet, infoHash: entry?.infoHash ?? request.infoHash, name: request.name }
     pendingRef.current = next
     setPendingAdd(next)
     setChoices(null)
@@ -96,17 +101,18 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
         setChoices(null)
         return
       }
-      if (beginAdd(next.magnet, next.external, next.from, next.settle)) return
+      if (beginAdd(next)) return
     }
   }, [beginAdd, isKept])
 
   /** A link from anywhere, which the person never chose to add: it always asks. */
   const askAboutLink = useCallback((magnet: string, from: string | null = null) => {
-    addQueue.current.push({ magnet, external: true, from })
+    addQueue.current.push({ magnet, external: true, always: true, from })
     if (!pendingRef.current) askNext()
   }, [askNext])
 
-  const commitMagnet = useCallback((raw: string): boolean => {
+  /** `link` where Ripple was opened with it: any page can open that address, by itself too, and `from` is the one that did. */
+  const commitMagnet = useCallback((raw: string, link?: { from: string | null }): boolean => {
     const magnets = readMagnets(raw)
     if (!magnets.length) return false
     // Re-adding would start the download, and a synced "Files missing" torrent starts only from its own Download button
@@ -116,7 +122,7 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
       return true
     }
     if (addDialog) {
-      addQueue.current.push(...fresh.map((magnet) => ({ magnet, external: false, from: null })))
+      addQueue.current.push(...fresh.map((magnet) => ({ magnet, external: !!link, from: link?.from ?? null })))
       if (!pendingRef.current) askNext()
       return true
     }
@@ -209,14 +215,19 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
   }, [pendingAdd, closeAdd])
 
   const confirmAdd = () => {
-    if (!pendingAdd?.bytes || pendingRef.current !== pendingAdd) return
+    if (!pendingAdd || pendingRef.current !== pendingAdd) return
+    const { magnet, infoHash, bytes } = pendingAdd
     // the engine has nothing of it yet, or has it for a player alone, so the answers go with the add
-    addTorrentFile(pendingAdd.bytes, {
-      magnet: pendingAdd.magnet, savePath: savePathFor(pendingAdd.infoHash), ...planFor(chosen, pendingFiles),
+    const answers = {
+      ...planFor(chosen, pendingFiles),
       // left at the default it is no choice, and follows a default chosen later
       saveTo: chosen.location === defaultLocation ? undefined : chosen.location,
       sequential: chosen.sequential, paused: !chosen.start, top: chosen.topOfQueue,
-    })
+    }
+    if (bytes) addTorrentFile(bytes, { magnet, savePath: savePathFor(infoHash), ...answers })
+    // before its file list is known. The account's .torrent of one not on this device first, as Download has it
+    else if (magnet && entryOf(infoHash)?.started === false) void keepSyncedTorrentFile(infoHash).then(() => addMagnet(magnet, answers))
+    else if (magnet) addMagnet(magnet, answers)
     showToast(chosen.start
       ? intl.formatMessage({ id: '{name} added', defaultMessage: '{name} added' }, { name: pendingAdd.name })
       : intl.formatMessage({ id: '{name} added, paused', defaultMessage: '{name} added, paused' }, { name: pendingAdd.name }))
@@ -226,9 +237,8 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
   const neverAsk = () => {
     setAddDialog(false)
     void setSetting('addDialog', false)
-    // the setting is for their own adds, so a waiting link is still asked about
     for (const next of addQueue.current.splice(0)) {
-      if (next.external) addQueue.current.push(next)
+      if (next.always) addQueue.current.push(next)
       else if (!('infoHash' in next)) addMagnet(next.magnet)
       else if (next.bytes) addTorrentFile(next.bytes, { savePath: savePathFor(next.infoHash) })
     }
@@ -244,8 +254,8 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
       }
       const settle = (outcome: AddOutcome) => resolve({ infoHash: proposal.infoHash, outcome })
       addQueue.current.push(proposal.bytes
-        ? { infoHash: proposal.infoHash, name: proposal.name, external: true, from: proposal.from, bytes: proposal.bytes, files: proposal.files, settle }
-        : { magnet: proposal.magnet, external: true, from: proposal.from, settle })
+        ? { infoHash: proposal.infoHash, name: proposal.name, external: true, always: true, from: proposal.from, bytes: proposal.bytes, files: proposal.files, settle }
+        : { magnet: proposal.magnet, external: true, always: true, from: proposal.from, settle })
       if (!pendingRef.current) askNextRef.current()
     }))
     return () => {
@@ -262,10 +272,7 @@ export const useAddTorrent = ({ client, list, addMagnet, addTorrentFile, default
     if (!magnet) return
     if (isFramed()) { setParams(new URLSearchParams(), { replace: true }); return }
     if (!listed) return
-    let from: string | null = null
-    try { from = document.referrer ? new URL(document.referrer).origin : null } catch { from = null }
-    if (from === window.location.origin) from = null
-    askAboutLink(magnet, from)
+    askAboutLink(magnet, referringSite())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get('add'), listed])
 

@@ -136,6 +136,7 @@ const installTrace = async (page: Page) => {
   }, { incoming: [...tracedIncoming], outgoing: [...tracedOutgoing] })
 
   await page.addInitScript((key) => localStorage.setItem(key, '1'), DEMO_SEEDED_KEY)
+  await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '0'))
 }
 
 const trace = (page: Page): Promise<TraceEvent[]> =>

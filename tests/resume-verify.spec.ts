@@ -38,6 +38,7 @@ test('a reload keeps the bytes a torrent already downloaded', async ({ page }) =
     window.Worker = Probe
   })
 
+  await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '0'))
   await page.goto('/')
 
   await page.locator('label.file-button input[type="file"]').setInputFiles('src/assets/sintel.torrent')

@@ -133,6 +133,7 @@ const installProbe = async (page: Page) => {
     Object.defineProperty(window, 'Worker', { configurable: true, writable: true, value: WrappedWorker })
   })
   await page.addInitScript((key) => localStorage.setItem(key, '1'), DEMO_SEEDED_KEY)
+  await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '0'))
 }
 
 const readSample = (page: Page): Promise<Omit<Sample, 'atMs'> | null> => page.evaluate((magnet) => {

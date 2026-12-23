@@ -225,7 +225,7 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
     },
   },
   addDialog: {
-    default: false,
+    default: true,
     parse: boolParse,
     equal: boolEqual,
     read: () => dialogEnabled(safeGetItem),

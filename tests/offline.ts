@@ -14,7 +14,8 @@
  * asking the resolver, so on Chrome and Firefox a STUN server named by its address is still reached; ripple names its
  * STUN host, which the block refuses. With no relay to reach, an engine with the VPN on starts only once its 8 s port
  * reservation has given up, so every page starts with the VPN off, whose engine reserves no port, except in the specs
- * VPN_ON names.
+ * VPN_ON names. A torrent a spec adds goes straight in, except in magnet-link.spec.ts, where Ripple asks as it does for a
+ * person.
  */
 import type { BrowserContext } from '@playwright/test'
 import { test as base, expect } from '@playwright/test'
@@ -125,6 +126,10 @@ export const test = base.extend<{ onlyLocal: void }>({
         await context.addInitScript(() => {
           window.addEventListener('cancel', (event) => { if (event.target instanceof HTMLInputElement) event.stopImmediatePropagation() }, true)
         })
+      }
+      if (basename(base.info().file) !== 'magnet-link.spec.ts') {
+        // only where nothing is stored: a spec that turns the question on may run its own script before this one
+        await context.addInitScript(() => { try { localStorage.getItem('ripple:add-dialog') ?? localStorage.setItem('ripple:add-dialog', '0') } catch { /* a frame with no storage */ } })
       }
       if (offline && !VPN_ON.includes(basename(base.info().file))) {
         await context.addInitScript(() => { try { localStorage.setItem('ripple:vpn', 'off') } catch { /* a frame with no storage */ } })

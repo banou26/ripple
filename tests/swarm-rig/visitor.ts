@@ -155,6 +155,7 @@ export const visitor = async (browser: Browser, infoHash: string, vpn: 'on' | 'o
     if (/Aborted\(|RuntimeError|playback failed/.test(message.text())) errors.push(`${message.text()} (${(message.worker()?.url() ?? message.location().url).replace(/^.*\//, '')})`)
   })
   await context.addInitScript(install, { key: DEMO_SEEDED_KEY, infoHash, vpn })
+  await context.addInitScript(() => localStorage.setItem('ripple:add-dialog', '0'))
   return { context, page, errors }
 }
 

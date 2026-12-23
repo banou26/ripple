@@ -43,18 +43,18 @@ describe('what a torrent starts with', () => {
   })
 })
 
-describe('the dialog is off unless it was turned on', () => {
-  it('stays off when nothing was stored', () => {
-    expect(dialogEnabled(() => null)).toBe(false)
+describe('the dialog is on unless it was switched off', () => {
+  it('is on when nothing was stored', () => {
+    expect(dialogEnabled(() => null)).toBe(true)
   })
 
-  it('is on only for the exact stored value', () => {
-    expect(dialogEnabled((k) => (k === ADD_DIALOG_KEY ? '1' : null))).toBe(true)
-    for (const junk of ['true', 'yes', '0', '']) expect(dialogEnabled(() => junk)).toBe(false)
+  it('is off only for the exact stored value', () => {
+    expect(dialogEnabled((k) => (k === ADD_DIALOG_KEY ? '0' : null))).toBe(false)
+    for (const other of ['1', 'false', '']) expect(dialogEnabled(() => other)).toBe(true)
   })
 
-  it('stays off when storage throws, as it does in a locked-down browser', () => {
-    expect(dialogEnabled(() => { throw new Error('denied') })).toBe(false)
+  it('is on when storage throws, as it does in a locked-down browser', () => {
+    expect(dialogEnabled(() => { throw new Error('denied') })).toBe(true)
   })
 })
 

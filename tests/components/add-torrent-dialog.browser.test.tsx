@@ -155,6 +155,42 @@ describe('the add dialog for a v2 or hybrid torrent', () => {
   })
 })
 
+describe('the add dialog before its file list is there', () => {
+  const place = () => {
+    const { left, top } = named('Add torrent')!.getBoundingClientRect()
+    return { left, top }
+  }
+
+  it('adds, and its buttons stay in place as the list comes in', async () => {
+    const onConfirm = vi.fn()
+    const dialog = (list: TorrentFile[]) => (
+      <IntlRoot>
+        <AddTorrentDialog
+          name="Film" files={list} choices={defaultChoices({ files: list, location: 'browser' })} onChoices={() => {}} onConfirm={onConfirm} onCancel={() => {}}
+          onNeverAsk={() => {}}
+        />
+      </IntlRoot>
+    )
+    const screen = await render(dialog([]))
+    await expect.poll(() => named('Add torrent')).toBeDefined()
+    const before = place()
+    named('Add torrent')!.click()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(['Select all', 'Select none'].map((name) => named(name)!.disabled)).toEqual([true, true])
+
+    for (const list of [files(GB), files(...Array.from({ length: 30 }, () => GB))]) {
+      await screen.rerender(dialog(list))
+      expect(document.querySelectorAll('.file')).toHaveLength(list.length)
+      expect(place()).toEqual(before)
+    }
+  })
+
+  it.each([['the person\'s own add', false, 'Add torrent'], ['one that came from outside', true, 'Cancel']])('gives the first key on %s to the safe answer', async (_, external, answer) => {
+    mount({ files: [], external })
+    await expect.poll(() => document.activeElement?.textContent).toBe(answer)
+  })
+})
+
 afterEach(showEnglish)
 
 const TWO = [{ name: 'Big.Buck.Bunny.mkv', size: 4.5 * GB, index: 0 }, { name: 'Extras/Commentary.srt', size: 1_000, index: 1 }]
@@ -207,11 +243,14 @@ describe('the add dialog in English, as it read before its text was translated',
         '0 B of 4.5 GB, 0 of 2 files', 'Big.Buck.Bunny.mkv', '4.5 GB', 'Extras/Commentary.srt', 'Extras/', '1 kB', 'Choose at least one file.',
         'Where the files go', 'Browser storage', 'Your folder', ...OPTIONS, 'Cancel', 'Add torrent',
       ],
-      'opened from a link': ['Big Buck Bunny', 'Opened from a link', 'Files', 'Loading the file list...', 'Where the files go', 'Browser storage', 'Downloads', ...OPTIONS, 'Cancel', 'Add torrent'],
+      'opened from a link': [
+        'Big Buck Bunny', 'Opened from a link', 'Files', 'Select all', 'Select none', 'Loading the file list...', 'Where the files go', 'Browser storage',
+        'Downloads', ...OPTIONS, 'Cancel', 'Add torrent',
+      ],
       'their own': [
         'Big Buck Bunny', 'Files', 'Select all', 'Select none', '4.5 GB of 4.5 GB, 2 of 2 files', 'Big.Buck.Bunny.mkv', '4.5 GB',
         'Extras/Commentary.srt', 'Extras/', '1 kB', ...OPTIONS, 'Bigger than the room left', '4.5 GB selected, 1.2 GB free', 'Ask for more room',
-        'Do not ask again', 'Cancel', 'Add torrent',
+        'Don\'t ask again', 'Cancel', 'Add torrent',
       ],
     })
   })
@@ -227,11 +266,14 @@ describe('the add dialog in German', () => {
         '0 Byte von 4,5 GB, 0 von 2 Dateien', 'Big.Buck.Bunny.mkv', '4,5 GB', 'Extras/Commentary.srt', 'Extras/', '1 kB', 'Wähle mindestens eine Datei.',
         'Speicherort', 'Browserspeicher', 'Dein Ordner', ...options, 'Abbrechen', 'Torrent hinzufügen',
       ],
-      'opened from a link': ['Big Buck Bunny', 'Über einen Link geöffnet', 'Dateien', 'Dateiliste wird geladen...', 'Speicherort', 'Browserspeicher', 'Downloads', ...options, 'Abbrechen', 'Torrent hinzufügen'],
+      'opened from a link': [
+        'Big Buck Bunny', 'Über einen Link geöffnet', 'Dateien', 'Alle wählen', 'Keine wählen', 'Dateiliste wird geladen...', 'Speicherort', 'Browserspeicher',
+        'Downloads', ...options, 'Abbrechen', 'Torrent hinzufügen',
+      ],
       'their own': [
         'Big Buck Bunny', 'Dateien', 'Alle wählen', 'Keine wählen', '4,5 GB von 4,5 GB, 2 von 2 Dateien', 'Big.Buck.Bunny.mkv', '4,5 GB',
         'Extras/Commentary.srt', 'Extras/', '1 kB', ...options, 'Größer als der freie Platz', '4,5 GB ausgewählt, 1,2 GB frei', 'Mehr Platz anfragen',
-        'Nicht mehr fragen', 'Abbrechen', 'Torrent hinzufügen',
+        'Nicht erneut nachfragen', 'Abbrechen', 'Torrent hinzufügen',
       ],
     })
   })

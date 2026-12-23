@@ -55,6 +55,21 @@ const START_MANY_TIMEOUT = 5_000
 const REACHABLE_STALE_MS = 10_000
 const HEALING_LONG_MS = 60_000
 
+/**
+ * What the person answered about an add. Sent with it: `add-torrent-file` is unqueued in the engine, so a `set-location`
+ * sent after it runs first, finds no entry and does nothing, silently. `firstLast`, true or false, says that they were
+ * asked, and the answers replace what was set before.
+ */
+export type AddAnswers = {
+  saveTo?: SaveLocation
+  /** Left out for every file. */
+  wanted?: number[]
+  firstLast?: boolean
+  sequential?: boolean
+  paused?: boolean
+  top?: boolean
+}
+
 export type TorrentClient = {
   ready: Promise<void>
   onState: (cb: (torrents: TorrentSnapshot[]) => void) => () => void
@@ -112,7 +127,10 @@ export type TorrentClient = {
    * `ephemeral` marks a torrent the player asked for, or the sample: the engine may reclaim its bytes for room.
    * `hold` fetches the file list, then transfers nothing until somebody watches or reads it.
    */
-  addMagnet: (magnet: string, options?: { savePath?: string, ephemeral?: boolean, hold?: boolean, addId?: string }) => void
+  addMagnet: (
+    magnet: string,
+    options?: AddAnswers & { savePath?: string, ephemeral?: boolean, hold?: boolean, addId?: string },
+  ) => void
   /**
    * The bytes of a magnet's .torrent, without adding it. Waits until its files are known or `signal` aborts. Null for a
    * magnet the engine refuses, which it has said.
@@ -120,23 +138,12 @@ export type TorrentClient = {
   readMagnet: (magnet: string, signal: AbortSignal) => Promise<Uint8Array | null>
   addTorrentFile: (
     bytes: Uint8Array,
-    options?: {
+    options?: AddAnswers & {
       /** Never one made from a private .torrent's own trackers. */
       magnet?: string
       savePath?: string
       ephemeral?: boolean
-      /**
-       * Sent with the add: `add-torrent-file` is unqueued in the engine, so a `set-location` sent after it runs first,
-       * finds no entry and does nothing, silently.
-       */
-      saveTo?: SaveLocation
       created?: boolean
-      /** Sent with the add for the same reason. `firstLast`, true or false, replaces what was set before. */
-      wanted?: number[]
-      firstLast?: boolean
-      sequential?: boolean
-      paused?: boolean
-      top?: boolean
       addId?: string
     },
   ) => void
@@ -604,7 +611,7 @@ export const createTorrentClient = (): EngineClient => {
     }),
     importList: (list, removed = []) => send({ type: 'import-list', list, removed }),
     clearList: () => send({ type: 'clear-list' }),
-    addMagnet: (magnet, options) => send({ type: 'add-magnet', magnet, savePath: options?.savePath, ephemeral: options?.ephemeral === true, hold: options?.hold === true, addId: options?.addId }),
+    addMagnet: (magnet, options) => send({ type: 'add-magnet', magnet, ...options, ephemeral: options?.ephemeral === true, hold: options?.hold === true }),
     readMagnet: async (magnet, signal) => {
       while (!signal.aborted) {
         try {

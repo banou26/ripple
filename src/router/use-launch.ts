@@ -2,13 +2,13 @@ import { useEffect } from 'react'
 import { matchPath } from 'react-router-dom'
 
 import { isFramed } from '../utils/framed'
-import { namedMagnet } from './add-request'
+import { namedMagnet, referringSite } from './add-request'
 import { Route, getRouterRoutePath } from './path'
 
 type Launch = {
   /** The library has been read, so what is already in it is known. */
   listed: boolean
-  commitMagnet: (text: string) => boolean
+  commitMagnet: (text: string, link: { from: string | null }) => boolean
   addTorrentFiles: (files: Iterable<File>) => Promise<void>
   askAboutLink: (magnet: string) => void
   /** The link of a group. */
@@ -21,12 +21,12 @@ export const useLaunch = ({ listed, commitMagnet, addTorrentFiles, askAboutLink,
     if (!listed) return
     // a launch's address is read as the router reads a path, so /Add and /add/ are /add, as they are in a tab
     const at = (route: Route, url: URL) => matchPath(getRouterRoutePath(route), url.pathname)
-    const addFromLaunchUrl = (rawUrl: string | undefined) => {
+    const addFromLaunchUrl = (rawUrl: string | undefined, from: string | null = null) => {
       if (!rawUrl) return
       try {
         const url = new URL(rawUrl, window.location.origin)
         const magnet = at(Route.HOME, url) && url.searchParams.get('magnet')
-        if (magnet) commitMagnet(magnet)
+        if (magnet) commitMagnet(magnet, { from })
       } catch {}
     }
     // asks first, as a tab does for the same address; the launch does not say which site sent it
@@ -48,7 +48,7 @@ export const useLaunch = ({ listed, commitMagnet, addTorrentFiles, askAboutLink,
     }
 
     // protocol-handler launches arrive as /?magnet=..., and never in a frame, whose page wrote the address
-    if (!isFramed()) addFromLaunchUrl(window.location.href)
+    if (!isFramed()) addFromLaunchUrl(window.location.href, referringSite())
     // left in place, a removed torrent would come back on the next reload, and the list sync would send it to every device
     if (window.location.search.includes('magnet=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.hash)

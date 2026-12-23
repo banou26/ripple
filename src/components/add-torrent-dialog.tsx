@@ -23,6 +23,7 @@ import { getHumanReadableByteString } from '../utils/bytes'
 
 // `.primary` sets its hover colours again: `button:hover:not(:disabled)` out-specifies it, and would put a light label
 // on the light fill
+// `.files` has one height for every list and for none yet, or Add would move from under the pointer as the list comes in
 const style = css`
   width: 100%;
   display: flex;
@@ -85,7 +86,7 @@ const style = css`
   .files {
     border: 1px solid ${BORDER};
     border-radius: 6px;
-    max-height: 260px;
+    height: 180px;
     overflow-y: auto;
   }
 
@@ -121,8 +122,11 @@ const style = css`
 
   .bulk {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
+
+    button { white-space: nowrap; }
 
     .count {
       margin-inline-start: auto;
@@ -150,6 +154,8 @@ const style = css`
   }
 
   .waiting {
+    margin: 0;
+    padding: 7px 12px;
     font-size: 0.85rem;
     color: ${TEXT_MUTED};
   }
@@ -183,6 +189,10 @@ const style = css`
     flex-wrap: wrap;
 
     .spacer { margin-inline-start: auto; }
+
+    @media (max-width: 480px) {
+      .check { flex-basis: 100%; }
+    }
   }
 
   button {
@@ -229,16 +239,17 @@ export const AddTorrentDialog = ({
 }: {
   name: string
   from?: string | null
-  /** Each at its engine index. Empty until the engine has read a magnet's, which carries none. */
+  /** Each at its engine index. Empty until the engine has read a magnet's, which carries none: Add then takes them all. */
   files: { name: string, size: number, index: number }[]
   choices: AddChoices
   onChoices: (choices: AddChoices) => void
   folderName?: string
   folderReady?: boolean
+  /** Not the person's own add: says where it came from, and a key pressed as it opens turns it down. */
   external?: boolean
   onConfirm: () => void
   onCancel: () => void
-  /** Absent for an external add: no setting may switch off the consent step for links from other sites. */
+  /** Absent where no setting may switch the question off. */
   onNeverAsk?: () => void
   /** Null or absent until measured, which hides the notice: there is no safe default for a limit. */
   storage?: StorageUsage | null
@@ -247,6 +258,7 @@ export const AddTorrentDialog = ({
 }) => {
   const intl = useIntl()
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const addRef = useRef<HTMLButtonElement>(null)
   const [neverAsk, setNeverAsk] = useState(false)
 
   const ready = files.length > 0
@@ -262,13 +274,13 @@ export const AddTorrentDialog = ({
   const set = (patch: Partial<AddChoices>) => onChoices({ ...choices, ...patch })
 
   const confirm = () => {
-    if (problem || !ready) return
+    if (problem) return
     if (neverAsk) onNeverAsk?.()
     onConfirm()
   }
 
   return (
-    <Modal labelledBy="add-torrent-title" onClose={onCancel} initialFocus={cancelRef}>
+    <Modal labelledBy="add-torrent-title" onClose={onCancel} initialFocus={external ? cancelRef : addRef}>
       <div css={style}>
       <div className="card">
         <header>
@@ -285,39 +297,36 @@ export const AddTorrentDialog = ({
         <div className="body">
           <div className="group">
             <label>{intl.formatMessage({ id: 'Files', defaultMessage: 'Files' })}</label>
-            {ready
-              ? (
-                <>
-                  <div className="bulk">
-                    <button className="small" onClick={() => onChoices(selectAll(choices, files))}>{intl.formatMessage({ id: 'Select all', defaultMessage: 'Select all' })}</button>
-                    <button className="small" onClick={() => onChoices(selectNone(choices))}>{intl.formatMessage({ id: 'Select none', defaultMessage: 'Select none' })}</button>
-                    <span className="count">
-                      {intl.formatMessage({
-                        id: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
-                        defaultMessage: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
-                      }, {
-                        selected: getHumanReadableByteString(selected, true),
-                        total: getHumanReadableByteString(total, true),
-                        picked: choices.files.length,
-                        count: files.length,
-                      })}
-                    </span>
-                  </div>
-                  <div className="files">
-                    {files.map((file) => {
-                      const on = choices.files.includes(file.index)
-                      return (
-                        <label className={on ? 'file' : 'file off'} key={file.index}>
-                          <input type="checkbox" checked={on} onChange={() => onChoices(toggleFile(choices, file.index))}/>
-                          <span className="path" dir="auto"><FilePath path={file.name}/></span>
-                          <span className="size">{getHumanReadableByteString(file.size, true)}</span>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </>
-              )
-              : <p className="waiting">{intl.formatMessage({ id: 'Loading the file list...', defaultMessage: 'Loading the file list...' })}</p>}
+            <div className="bulk">
+              <button className="small" disabled={!ready} onClick={() => onChoices(selectAll(choices, files))}>{intl.formatMessage({ id: 'Select all', defaultMessage: 'Select all' })}</button>
+              <button className="small" disabled={!ready} onClick={() => onChoices(selectNone(choices))}>{intl.formatMessage({ id: 'Select none', defaultMessage: 'Select none' })}</button>
+              {ready && (
+                <span className="count">
+                  {intl.formatMessage({
+                    id: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
+                    defaultMessage: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
+                  }, {
+                    selected: getHumanReadableByteString(selected, true),
+                    total: getHumanReadableByteString(total, true),
+                    picked: choices.files.length,
+                    count: files.length,
+                  })}
+                </span>
+              )}
+            </div>
+            <div className="files">
+              {!ready && <p className="waiting">{intl.formatMessage({ id: 'Loading the file list...', defaultMessage: 'Loading the file list...' })}</p>}
+              {files.map((file) => {
+                const on = choices.files.includes(file.index)
+                return (
+                  <label className={on ? 'file' : 'file off'} key={file.index}>
+                    <input type="checkbox" checked={on} onChange={() => onChoices(toggleFile(choices, file.index))}/>
+                    <span className="path" dir="auto"><FilePath path={file.name}/></span>
+                    <span className="size">{getHumanReadableByteString(file.size, true)}</span>
+                  </label>
+                )
+              })}
+            </div>
             {problem && <p className="problem">{problem}</p>}
           </div>
 
@@ -388,12 +397,12 @@ export const AddTorrentDialog = ({
           {onNeverAsk && (
             <label className="check">
               <input type="checkbox" checked={neverAsk} onChange={(e) => setNeverAsk(e.currentTarget.checked)}/>
-              <span>{intl.formatMessage({ id: 'Do not ask again', defaultMessage: 'Do not ask again' })}</span>
+              <span>{intl.formatMessage({ id: 'Don\'t ask again', defaultMessage: 'Don\'t ask again' })}</span>
             </label>
           )}
           <span className="spacer"/>
           <button ref={cancelRef} onClick={onCancel}>{intl.formatMessage({ id: 'Cancel', defaultMessage: 'Cancel' })}</button>
-          <button className="primary" onClick={confirm} disabled={!ready || !!problem}>{intl.formatMessage({ id: 'Add torrent', defaultMessage: 'Add torrent' })}</button>
+          <button ref={addRef} className="primary" onClick={confirm} disabled={!!problem}>{intl.formatMessage({ id: 'Add torrent', defaultMessage: 'Add torrent' })}</button>
         </footer>
       </div>
       </div>

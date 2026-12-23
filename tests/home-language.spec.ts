@@ -3569,7 +3569,7 @@ test('a paste of several magnets or bare hashes adds each torrent not listed yet
 const ADDING = ['read-magnet', 'add-magnet', 'add-torrent-file', 'pause']
 const askedFor = (sent: Record<string, unknown>[]) => sent.map(({ type, magnet }) => [type, /dn=(\w+)/u.exec(magnet as string)?.[1]])
 
-test('with Ask on, several magnets are asked about one after another, and Do not ask again adds the rest', async ({ page }) => {
+test('with Ask on, several magnets are asked about one after another, and "Don\'t ask again" adds the rest', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
@@ -3583,7 +3583,7 @@ test('with Ask on, several magnets are asked about one after another, and Do not
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog.locator('h2')).toHaveText('Eight')
   await found(page, magnetOf('8', 'Eight'), [{ path: 'Eight/Eight.mkv', size: 5 }])
-  await dialog.getByRole('checkbox', { name: 'Do not ask again' }).check()
+  await dialog.getByRole('checkbox', { name: 'Don\'t ask again' }).check()
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await expect(dialog).toHaveCount(0)
   expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven'], ['read-magnet', 'Eight'], ['add-magnet', 'One'], ['add-torrent-file', 'Eight']])
@@ -3617,7 +3617,7 @@ test('with Ask on, a picked .torrent is asked about from its own file list, and 
   await dialog.getByRole('checkbox', { name: 'Download in sequential order' }).check()
   await dialog.getByRole('checkbox', { name: 'Put it first' }).check()
   await dialog.getByRole('checkbox', { name: 'Download first and last pieces first' }).check()
-  await dialog.getByRole('checkbox', { name: 'Do not ask again' }).check()
+  await dialog.getByRole('checkbox', { name: 'Don\'t ask again' }).check()
   expect(await sent()).toEqual([])
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await expect(dialog).toHaveCount(0)
@@ -3663,7 +3663,7 @@ test('with Ask on, a magnet the dialog refuses is passed over for the next one',
   await expect(page.getByRole('dialog').locator('h2')).toHaveText('Seven')
 })
 
-test('the next torrent asked about starts with Do not ask again unticked', async ({ page }) => {
+test('the next torrent asked about starts with "Don\'t ask again" unticked', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
@@ -3672,13 +3672,13 @@ test('the next torrent asked about starts with Do not ask again unticked', async
   await field.press('Enter')
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('h2')).toHaveText('Seven')
-  await dialog.getByRole('checkbox', { name: 'Do not ask again' }).check()
+  await dialog.getByRole('checkbox', { name: 'Don\'t ask again' }).check()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog.locator('h2')).toHaveText('Eight')
-  await expect(dialog.getByRole('checkbox', { name: 'Do not ask again' })).not.toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: 'Don\'t ask again' })).not.toBeChecked()
 })
 
-test('with Ask on, a link arriving while the dialog asks is asked about next, even after Do not ask again', async ({ page }) => {
+test('with Ask on, a link arriving while the dialog asks is asked about next, even after "Don\'t ask again"', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '1'))
   await page.goto(origin, { referer: 'https://example.org/list' })
   await library(page, LIST, TORRENTS)
@@ -3697,7 +3697,7 @@ test('with Ask on, a link arriving while the dialog asks is asked about next, ev
   expect(askedFor(await sent())).toEqual([['read-magnet', 'Seven']])
 
   await found(page, magnetOf('7', 'Seven'), [{ path: 'Seven/Seven.mkv', size: 5 }])
-  await dialog.getByRole('checkbox', { name: 'Do not ask again' }).check()
+  await dialog.getByRole('checkbox', { name: 'Don\'t ask again' }).check()
   await dialog.getByRole('button', { name: 'Add torrent' }).click()
   await expect(dialog.locator('h2')).toHaveText('Eight')
   await expect(dialog.getByText('Sent here by https://example.org')).toBeVisible()
@@ -3773,7 +3773,7 @@ test('with Ask off, a link the system opens Ripple with asks first, as in a tab,
   await launch(`${origin}/add?magnet=${encodeURIComponent(`magnet:?xt=urn:btih:${'8'.repeat(40)}`)}&name=Eight`)
   await expect(dialog.locator('h2')).toHaveText('Eight')
   await expect(dialog.getByText('Opened from a link')).toBeVisible()
-  await expect(dialog.getByRole('checkbox', { name: 'Do not ask again' })).toHaveCount(0)
+  await expect(dialog.getByRole('checkbox', { name: 'Don\'t ask again' })).toHaveCount(0)
   // the address an /add link leads to, opened while the dialog asks
   await launch(`${origin}/?add=${encodeURIComponent(magnetOf('7', 'Seven'))}`)
   await drawn(page)
