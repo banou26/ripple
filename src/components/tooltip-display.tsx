@@ -35,7 +35,7 @@ const style = css`
     }
   }
 
-  padding: calc(0.6 * var(--mp-unit))!important;
+  .react-tooltip-content-wrapper { padding: calc(0.6 * var(--mp-unit)); }
 `
 
 const pointer = { x: -1, y: -1, anchors: 0 }

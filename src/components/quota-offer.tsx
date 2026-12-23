@@ -14,13 +14,14 @@ const style = css`
 
   box-sizing: border-box;
   max-width: min(320px, calc(100vw - 24px));
-  padding: 10px 12px !important;
   border-radius: 6px !important;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: start;
   text-shadow: none;
   z-index: 1000;
+
+  .react-tooltip-content-wrapper { padding: 10px 12px; }
 
   .offer {
     font-size: 0.8rem;
@@ -64,9 +65,10 @@ const style = css`
 // inside the player every size is in its unit, since rem belongs to the page framing it
 const playerStyle = css`
   max-width: min(calc(32 * var(--mp-unit)), calc(100vw - calc(2.4 * var(--mp-unit))));
-  padding: calc(0.8 * var(--mp-unit)) calc(1 * var(--mp-unit)) !important;
   border-radius: calc(0.6 * var(--mp-unit)) !important;
   z-index: 3;
+
+  .react-tooltip-content-wrapper { padding: calc(0.8 * var(--mp-unit)) calc(1 * var(--mp-unit)); }
 
   .offer {
     font-size: calc(1.2 * var(--mp-unit));

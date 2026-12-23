@@ -123,6 +123,24 @@ test('hints work on the download page too, which mounts none of its own', async 
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1)
 })
 
+/* A dialog hands the focus back to the button that opened it, and that is nobody asking what the button is. */
+test('no hint is left beside a button once its dialog has closed', async ({ page }) => {
+  await page.goto('/')
+  const button = page.getByRole('button', { name: 'Create a torrent' })
+  const chip = page.locator(CHIP)
+  await button.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(button).toBeFocused()
+  await page.mouse.move(1, 600)
+  await page.waitForTimeout(INSTANT_MS)
+  await expect(chip).toHaveCount(0)
+  // the control: the same button, come to with the keyboard
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  await expect(button).toBeFocused()
+  await expect(chip).toBeVisible()
+})
+
 /*
  * A hover that lands as the chip ends its fade out. Measured 2026-11-21 under load: the fade's end, or the timer
  * react-tooltip keeps beside it, removed the chip while the hover's show waited on its own 10 ms timer, and no chip

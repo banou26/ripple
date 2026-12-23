@@ -1,6 +1,5 @@
 import { css } from '@emotion/react'
-import { useRef } from 'react'
-import { Tooltip, TooltipRefProps } from 'react-tooltip'
+import { Tooltip } from 'react-tooltip'
 
 import { BORDER_STRONG, ELEVATED_BG, TEXT } from '../theme'
 
@@ -31,7 +30,6 @@ const style = css`
   white-space: normal;
   overflow-wrap: anywhere;
 
-  padding: 6px 9px !important;
   border: 1px solid ${BORDER_STRONG};
   border-radius: 6px;
   font-size: 0.8rem;
@@ -40,27 +38,21 @@ const style = css`
   text-align: start;
 
   z-index: 1000;
+
+  .react-tooltip-content-wrapper { padding: 6px 9px; }
 `
 
 /** Mounted once, at the router's root, outside every container that clips. */
-export const Hints = () => {
-  const tooltip = useRef<TooltipRefProps>(null)
-  return (
-    <Tooltip
-      ref={tooltip}
-      id={HINT_ID}
-      css={style}
-      delayShow={0}
-      delayHide={0}
-      // against the viewport: an absolute chip lands wrong in a transformed or scrolled container
-      positionStrategy="fixed"
-      place="top"
-      // by selector, so that it also takes the anchors which mount after it
-      anchorSelect={`[data-tooltip-id='${HINT_ID}']`}
-      // react-tooltip 5 can remove the chip as its fade out ends, or as the timer kept for that fade fires, while a hover
-      // asks for it again, and then shows nothing. Asking again after each show lands after any such removal. Fixed
-      // upstream in 6.0.12.
-      afterShow={() => { if (tooltip.current?.activeAnchor?.matches(':hover, :focus')) tooltip.current.open() }}
-    />
-  )
-}
+export const Hints = () => (
+  <Tooltip
+    id={HINT_ID}
+    css={style}
+    delayShow={0}
+    delayHide={0}
+    // against the viewport: an absolute chip lands wrong in a transformed or scrolled container
+    positionStrategy="fixed"
+    place="top"
+    // by selector, so that it also takes the anchors which mount after it
+    anchorSelect={`[data-tooltip-id='${HINT_ID}']`}
+  />
+)

@@ -96,7 +96,7 @@
     "react-intl": "^12.1.5",
     "react-router": "^7.4.0",
     "react-router-dom": "^7.4.0",
-    "react-tooltip": "^5.28.0"
+    "react-tooltip": "^6.0.15"
   },
   "overrides": {
     "@banou/ponyfill": "$@banou/ponyfill",
