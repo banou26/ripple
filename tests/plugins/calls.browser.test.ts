@@ -71,6 +71,7 @@ const setup = () => {
   const tab: PluginTab = {
     client: () => engine.client,
     buttonsChanged: () => {},
+    serveChanged: () => {},
     openPage: async () => {},
     beginClosePage: () => 1,
     closePage: (u) => { closedPages.push(u) },
@@ -88,7 +89,7 @@ const setup = () => {
     onVpn: () => () => {},
     onLocale: () => () => {},
   }
-  const { ripple, close } = rippleFor(URI, tab, async () => ['read', 'add', 'change', 'remove', 'files', 'folder', 'peers', 'network'])
+  const { ripple, close } = rippleFor(URI, tab, async () => ['read', 'add', 'change', 'remove', 'files', 'folder', 'peers', 'network', 'serve'])
   return {
     engine, feed, ripple, close, navigated, closedPages,
     setGesture: (on: boolean) => { gesture = on },
@@ -149,11 +150,12 @@ const CALLS: [Switch, string, () => Promise<unknown>][] = [
   ['peers', 'sessionLimits', () => made.ripple.sessionLimits()],
   ['peers', 'setSessionLimits', () => made.ripple.setSessionLimits({ up: 2000 })],
   ['network', 'network', () => made.ripple.network()],
+  ['serve', 'serveChanged', () => made.ripple.serveChanged()],
 ]
 
 describe('a call while its switch is off', () => {
   it.each(CALLS)('%s: %s is refused, and nothing reaches the engine', async (_name, _call, call) => {
-    await answer(URI, { read: false, add: false, change: false, remove: false, files: false, folder: false, peers: false, network: false })
+    await answer(URI, { read: false, add: false, change: false, remove: false, files: false, folder: false, peers: false, network: false, serve: false })
     made.setGesture(true)
     const before = made.engine.posted.length
     expect(await refusal(call())).toBe('not-allowed')
@@ -493,7 +495,7 @@ describe('folder and move', () => {
 describe('peers, trackers and speed limits', () => {
   beforeEach(() => answer(URI, { peers: true }))
 
-  it('returns projected peers (blinking WebRTC internal endpoints) and strips tracker passkeys and messages', async () => {
+  it('returns projected peers (blinking WebRTC internal endpoints, leaving plugins out) and strips tracker passkeys and messages', async () => {
     const n1 = made.engine.posted.length
     const peersP = made.ripple.peers(A)
     await vi.waitFor(() => expect(made.engine.posted.length).toBeGreaterThan(n1))
@@ -506,6 +508,7 @@ describe('peers, trackers and speed limits', () => {
         peers: [
           { endpoint: '198.51.100.7:6881', client: 'Transmission 4', downloadRate: 2048, uploadRate: 512, totalDownload: 9999, totalUpload: 1111, progress: 0.75, flags: 3, source: 1, transport: 'tcp', localConnection: false },
           { endpoint: 'webrtc-internal-42', client: 'WebTorrent', downloadRate: 100, uploadRate: 0, totalDownload: 0, totalUpload: 0, progress: 1, flags: 0, source: 0, transport: 'webrtc', localConnection: false },
+          { endpoint: 'webrtc-internal-43', client: 'Another plugin', downloadRate: 100, uploadRate: 0, totalDownload: 0, totalUpload: 0, progress: 1, flags: 0, source: 0, transport: 'webrtc', localConnection: false, plugin: true },
         ],
         trackers: [],
       },
@@ -627,6 +630,7 @@ describe('network', () => {
     const tab: PluginTab = {
       client: () => fresh.client,
       buttonsChanged: () => {},
+      serveChanged: () => {},
       openPage: async () => {},
       beginClosePage: () => null,
       closePage: () => {},

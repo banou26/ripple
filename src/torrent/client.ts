@@ -1,5 +1,6 @@
 import type { Persisted, Reachability as EngineReachability, TorrentDetail, TorrentSnapshot as WorkerTorrentSnapshot } from './worker'
-import type { PeerInfo, TrackerInfo } from 'libtorrent-wasm'
+import type { TrackerInfo } from 'libtorrent-wasm'
+import type { PeerInfo, PluginServe } from './plugin-peers'
 import type { RateLimits } from './rate-limits'
 import type { InboundNow } from './inbound'
 
@@ -116,6 +117,8 @@ export type TorrentClient = {
    * Resolves to null when `handle` is not running in this session.
    */
   torrentDetail: (handle: number) => Promise<{ peers: PeerInfo[], trackers: TrackerInfo[] } | null>
+  /** Makes a plugin a peer of a torrent. Only from the tab that {@link owns} the engine, since a port reaches no other. */
+  serve: (serve: PluginServe) => void
   /**
    * Turn libtorrent flags on and off: `mask` names the bits to touch, `flags` their new value.
    *
@@ -784,6 +787,7 @@ export const createTorrentClient = (): EngineClient => {
     onDetail: (cb) => { detailCbs.add(cb); return () => { detailCbs.delete(cb) } },
     inspect: (handle) => send({ type: 'inspect', handle }),
     torrentDetail: (handle) => ask({ type: 'torrent-detail', handle }) as Promise<{ peers: PeerInfo[], trackers: TrackerInfo[] } | null>,
+    serve: (serve) => send({ type: 'serve', ...serve }, [serve.port]),
     setFlags: (handle, flags, mask) => send({ type: 'set-flags', handle, flags, mask }),
     reannounce: (handle) => send({ type: 'reannounce', handle }),
     addTrackers: (handle, urls) => ask({ type: 'add-trackers', handle, urls }) as Promise<string[]>,

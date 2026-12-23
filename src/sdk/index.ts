@@ -132,29 +132,4 @@ export type {
   WireReadOptions,
 } from './protocol'
 
-export type {
-  AddResult,
-  Button,
-  ButtonPage,
-  ButtonPlace,
-  ClickContext,
-  DetailTab,
-  FileAddOptions,
-  PageOpen,
-  PageSize,
-  PluginError,
-  PluginEvents,
-  PluginFile,
-  PluginFolder,
-  PluginGroup,
-  PluginLimits,
-  PluginNetwork,
-  PluginPeer,
-  PluginState,
-  PluginTorrent,
-  PluginTracker,
-  Ripple,
-  RipplePlugin,
-  Source,
-  Switch,
-} from '../plugins/contract'
+export type * from '../plugins/contract'

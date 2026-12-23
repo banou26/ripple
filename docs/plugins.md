@@ -70,6 +70,7 @@ next click on one of the plugin's buttons.
 | `folder` | Move files to and from your folder | `folder`, `move` |
 | `peers` | See peers and trackers, set speed limits | `peers`, `trackers`, `setLimits`, `sessionLimits`, `setSessionLimits` |
 | `network` | See connection status | `network` |
+| `serve` | See your downloads and send you parts of them | `serveChanged`, and Ripple asks the plugin's own `serve` |
 
 No switch is needed for `version`, `locale`, `dir`, `vpn`, `active`, `page`, `on('vpn' | 'locale' | 'active')`,
 `store`, `ui`, `suggest` and the buttons.
@@ -131,6 +132,62 @@ Never handed over, with every switch on:
 
 Ripple runs plugins only while a Ripple tab is open. Do automatic work, such as following a feed, only where `active`
 is true, or each open tab does it once.
+
+## Being a peer
+
+A plugin that can get at a torrent's files in a way of its own, a server that wants a sign-in for instance, can send
+them to Ripple as one more peer, beside the others or with none. Here they are on an HTTPS server that wants a header,
+which no web seed can send, and `createPlugin` is what [Connecting](#connecting) answers with:
+
+```ts
+import type { Ripple, RipplePlugin } from '@banou/ripple'
+
+import { fetch as relayFetch } from '@fkn/lib/cloud'
+
+const SERVER = 'https://files.example.com'
+const headers = { authorization: 'Bearer 0123456789' }
+
+export const createPlugin = (ripple: Promise<Ripple>): RipplePlugin => {
+  let vpn = true
+  void ripple.then((remote) => { vpn = remote.vpn; return remote.on('vpn', (on) => { vpn = on }) })
+  const ask = (path: string, init: RequestInit) => (vpn ? relayFetch : fetch)(`${SERVER}/${path}`, init)
+
+  return {
+    asks: ['serve'],
+    serve: async ({ infoHash }) => {
+      const lacks = await ask(infoHash, { method: 'HEAD', headers }).then(({ status }) => status === 404, () => false)
+      return lacks ? null : {
+        read: async (file, offset, length, { signal }) => {
+          const range = `bytes=${offset}-${offset + length - 1}`
+          const response = await ask(`${infoHash}/${file}`, { headers: { ...headers, range }, signal })
+          if (response.status !== 206) throw new Error(`The server answered ${response.status}`)
+          return new Uint8Array(await response.arrayBuffer())
+        },
+      }
+    },
+  }
+}
+```
+
+- Ripple asks `serve` about each torrent that downloads once its files are known, temporary ones included, with the
+  `PluginTorrent` that `torrent` answers. It asks only in the tab that runs the engine, and once: again after a reload,
+  when the engine moves to another tab, or after `serveChanged()`.
+- Answer `{ read }`, `{ files, read }` or `null` within 30 s. Anything else counts as `null`, which holds until Ripple
+  asks again. Answer it only when you know that you lack the torrent, and let `read` reject while your server is away.
+- `files` holds the indexes of the files you have whole, as `torrent.files` gives them. Without it you have them all. A
+  piece that also holds bytes of a file you left out is not asked of you.
+- `read` answers exactly `length` bytes, at most 1 MB, and never past the file's end. At most 4 run at a time for each
+  torrent. Ripple aborts `signal` when it needs them no more: they came from another peer, the torrent was paused, the
+  switch was turned off, or the read is over.
+- When a read rejects, answers another length or takes over 30 s, other peers are asked for those bytes, and the plugin
+  again after 5 s, then after twice as long each time, up to 5 minutes, until a read is good.
+- Call `serveChanged()`, in any tab, when you can send more, or less, than you said. It counts at most once a second. A
+  torrent whose `files` stay the same goes on, and you are asked for its bytes again at once if a read had failed. One
+  whose `files` change starts over: its reads under way are aborted, and the engine is slow at first.
+- Ripple checks every piece. A plugin whose bytes are not the torrent's is asked for no more of it while this engine
+  runs.
+- The torrent's Peers tab lists the plugin by its name. While the VPN is on, what it fetches goes through FKN's relay,
+  as [all its requests](#the-vpn) do.
 
 ## Buttons
 

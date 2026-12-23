@@ -31,6 +31,7 @@ export const switchLabel = (intl: IntlShape, name: Switch): string => {
     case 'folder': return intl.formatMessage({ id: 'Move files to and from your folder', defaultMessage: 'Move files to and from your folder' })
     case 'peers': return intl.formatMessage({ id: 'See peers and trackers, set speed limits', defaultMessage: 'See peers and trackers, set speed limits' })
     case 'network': return intl.formatMessage({ id: 'See connection status', defaultMessage: 'See connection status' })
+    case 'serve': return intl.formatMessage({ id: 'See your downloads and send you parts of them', defaultMessage: 'See your downloads and send you parts of them' })
   }
 }
 

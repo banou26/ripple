@@ -9,11 +9,13 @@ import { existsSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { BUTTONS_CHANGED_MS, BUTTONS_MS, CLICK_MS, HEADER_INLINE, ICON_BYTES, LABEL_MAX, PER_PLUGIN, PLACE_INLINE } from '../../src/plugins/buttons'
+import { BUTTONS_MS, CHANGED_MS, CLICK_MS, HEADER_INLINE, ICON_BYTES, LABEL_MAX, PER_PLUGIN, PLACE_INLINE } from '../../src/plugins/buttons'
 import { READ_MAX_BYTES } from '../../src/plugins/calls'
 import { GESTURE_MS, MOUNT_MS, SUGGEST_LIMIT } from '../../src/plugins/host'
+import { SERVE_MS } from '../../src/plugins/serve'
 import { STORE_BYTES } from '../../src/plugins/store'
 import { OFFERED_SWITCHES } from '../../src/plugins/switches'
+import { READ_BYTES, READ_MS, READS, RETRY_MAX_MS, RETRY_MS } from '../../src/torrent/plugin-peers'
 
 const text = plugins.replace(/\s+/g, ' ')
 
@@ -23,7 +25,7 @@ describe('the author page', () => {
     expect(text).toContain(`an SVG \`data:\` url of ${ICON_BYTES / 1024} KB at most`)
     expect(text).toContain(`should answer within ${CLICK_MS / 1000} s, or Ripple says the plugin is not responding`)
     expect(text).toContain(`\`buttons\` should answer within ${BUTTONS_MS / 1000} s`)
-    expect(BUTTONS_CHANGED_MS).toBe(1_000)
+    expect(CHANGED_MS).toBe(1_000)
     expect(text).toContain('Ripple asks again at most once a second')
     expect(text).toContain(`${STORE_BYTES / 1024} KB in all`)
     expect(text).toContain(`At most ${SUGGEST_LIMIT} proposals per gesture window`)
@@ -41,6 +43,16 @@ describe('the author page', () => {
     expect(text).toContain('| `file` | a file\'s row in Details, beside Save | one per plugin; the first plugin\'s is inline, the rest in its More menu | `{ infoHash, file }` |')
     expect(text).toContain('| `player` | the player\'s top row, beside Open in Ripple | one per plugin; the first plugin\'s is inline, the rest in its More menu | `{ infoHash, file, time }` |')
     expect(text).toContain('| `settings` | the plugin\'s row in Settings | one | `{}` |')
+  })
+
+  it('gives the limits ripple holds a plugin that is a peer to', () => {
+    const peer = plugins.slice(plugins.indexOf('## Being a peer'), plugins.indexOf('## Buttons')).replace(/\s+/g, ' ')
+    expect(peer).toContain('Call `serveChanged()`, in any tab, when you can send more, or less, than you said. It counts at most once a second.')
+    expect(peer).toContain(`or \`null\` within ${SERVE_MS / 1000} s`)
+    expect(peer).toContain(`exactly \`length\` bytes, at most ${READ_BYTES / (1024 * 1024)} MB`)
+    expect(peer).toContain(`At most ${READS} run at a time for each torrent`)
+    expect(peer).toContain(`takes over ${READ_MS / 1000} s`)
+    expect(peer).toContain(`again after ${RETRY_MS / 1000} s, then after twice as long each time, up to ${RETRY_MAX_MS / 60_000} minutes`)
   })
 
   it('lists the switches ripple offers, each with the words the person reads', () => {

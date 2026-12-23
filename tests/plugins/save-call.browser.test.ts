@@ -59,7 +59,7 @@ describe('save() streamOnly routing and viewer lifecycle', () => {
     })
     feed = createFeed(engine.client)
     const tab: PluginTab = {
-      client: () => engine.client, buttonsChanged: () => {}, openPage: async () => {}, beginClosePage: () => null, closePage: () => {},
+      client: () => engine.client, buttonsChanged: () => {}, serveChanged: () => {}, openPage: async () => {}, beginClosePage: () => null, closePage: () => {},
       inGesture: () => true, takeSuggest: () => false, canSuggest: () => false, suggest: async () => ({ infoHash: null, outcome: 'failed' }),
       navigate: () => {}, folder: async () => null, feed: () => feed, owns: () => true, vpn: () => true,
       locale: () => ({ locale: 'en', dir: 'ltr' }), onActive: () => () => {}, onVpn: () => () => {}, onLocale: () => () => {},

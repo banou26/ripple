@@ -3,7 +3,7 @@ import './node-shims'
 import { lookup } from '@fkn/lib/dns'
 import { get, set, del, update } from 'idb-keyval'
 import { createSession, offlineHost, PRIORITY, TORRENT_FLAG } from 'libtorrent-wasm'
-import type { PeerInfo, Reachability, Session, TorrentFiles, TorrentStatus, TrackerInfo } from 'libtorrent-wasm'
+import type { Reachability, Session, TorrentFiles, TorrentStatus, TrackerInfo } from 'libtorrent-wasm'
 
 import type { ObservedStatus, RecoveryState } from './recovery'
 import type { Admit, MeasurableStorage } from './opfs-storage'
@@ -49,8 +49,10 @@ import type { SeedingPolicy } from './seeding-policy'
 import type { SourceRef } from './walk-source'
 import type { Said } from '../i18n/said'
 import type { EngineTransport } from './vpn-config'
+import type { PeerInfo } from './plugin-peers'
 import type { WebrtcPeers } from './webrtc-peers'
 
+import { pluginPeers } from './plugin-peers'
 import { WEBRTC_PEERS } from './vpn-config'
 import { fileFrom } from './walk-source'
 import { directPeers, relayPeers } from './webrtc-peers'
@@ -59,7 +61,7 @@ import { FKN_SERVERS, relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
 
 export type TorrentSnapshot = {
   handle: number
@@ -150,6 +152,7 @@ const relay = transport === 'relay' ? relaySockets() : null
 
 let session: Session | null = null
 let webrtc: WebrtcPeers | null = null
+const plugins = pluginPeers()
 let storage: MeasurableStorage | null = null
 /*
  * What downloads the person keeps may grow browser storage by, as the last budget pass measured it, against every
@@ -387,6 +390,12 @@ const patchEntries = async (patches: ReadonlyMap<string, Partial<Persisted>>, qu
 const patchList = (ih: string, patch: Partial<Persisted>, quiet = false) => patchEntries(new Map([[ih, patch]]), quiet)
 
 /**
+ * Every pump goes through here. Of what it hands out, only who sent wrong bytes is heard: every other failure worth
+ * acting on arrives attributed on the status.
+ */
+const pumpAlerts = (live: Session) => plugins.hear(live.popAlerts())
+
+/**
  * Store the list in the order of the engine's queue: no saved state holds a torrent's place in it, and the restart adds
  * the list from first to last, each at the queue's end.
  */
@@ -394,7 +403,7 @@ const keepQueueOrder = async (live: Session) => {
   // a move shows only in the statuses asked for after it
   for (const h of handles) live.postStatus(h)
   live.tick()
-  live.popAlerts()
+  pumpAlerts(live)
   const places = new Map([...infoHashByHandle].map(([h, ih]) => [ih, live.status(h)?.queuePosition ?? -1]))
   const last = handles.length
   // a finished torrent's place is -1, and it goes last with those not on this device
@@ -537,7 +546,7 @@ const inspectDetail = (now: number): TorrentDetail | null => {
   const availability = session?.pieceAvailability(handle)
   return {
     handle,
-    peers: session!.lastPeers(handle),
+    peers: plugins.mark(session!.lastPeers(handle)),
     // the WebSocket trackers WebRTC peers are found through are no trackers of libtorrent's, so its list lacks them
     trackers: [...(relay ? own : own.map(notContacted)), ...webrtc?.trackers(handle) ?? []],
     storageBytes: inspectedBytes?.handle === handle ? inspectedBytes.bytes ?? undefined : undefined,
@@ -1951,12 +1960,13 @@ const opfsAvailable = async (): Promise<boolean> => {
 }
 
 // libtorrent keeps auto_managed set through an error and Ripple's own pause clears it, so paused + autoManaged + no error is the queue, not a user pause
-const observed = (st: TorrentStatus): ObservedStatus => ({
+const observed = (h: number, st: TorrentStatus): ObservedStatus => ({
   paused: st.paused,
   state: st.state,
   totalDone: st.totalDone,
   downloadRate: st.downloadRate,
-  numPeers: st.numPeers,
+  // a plugin knows of no other peers, so with nobody beside it the trackers are asked again as with nobody at all
+  numPeers: Math.max(0, st.numPeers - plugins.on(h)),
   queued: st.paused && st.autoManaged && !st.errorCode,
   error: st.error,
 })
@@ -2559,7 +2569,7 @@ const pumpWhileWaiting = () => {
     for (const h of reading) live.postStatus(h)
     // a status is answered inside a tick, and with no socket traffic the engine's own next tick is up to 250 ms away
     live.tick()
-    live.popAlerts()
+    pumpAlerts(live)
     const listed = unlisted.filter((h) => live.files(h))
     // planned here rather than on the next pass, or a seeder already sending is asked for pieces at random until then
     for (const h of listed) applyViewing(h)
@@ -2741,19 +2751,19 @@ const init = async () => {
   // second and a second from now, and until then a finished film would read as a download at 0%.
   for (const h of handles) session.postStatus(h)
   session.tick()
-  session.popAlerts()
+  pumpAlerts(session)
   postState()
 
   setInterval(() => {
     if (!session) return
     const now = Date.now()
-    // the stream itself is deliberately drained and dropped, since every failure worth acting on arrives attributed on the status instead
-    session.popAlerts()
+    pumpAlerts(session)
     for (const h of handles) session.postStatus(h)
     // WebRTC peers are found only for a torrent with a status, and with the VPN off a reader has no others
     for (const { reader } of reading.values()) if (reader !== undefined) session.postStatus(reader)
     findWebrtcPeers()
     webrtc?.refresh()
+    plugins.refresh(session)
 
     // both of these need the file layout, which only exists once the torrent-ready record has been
     // decoded, so they wait here rather than being dropped at the call that wanted them
@@ -2913,7 +2923,7 @@ const init = async () => {
       const st = session.status(h)
       // an idle-paused cache torrent or policy-stopped library torrent is stopped on purpose too, so recovery must not read it as a
       // failure and start it again five seconds later
-      recovery.observe(h, st && observed(st), isStoppedOnPurpose(h), now)
+      recovery.observe(h, st && observed(h, st), isStoppedOnPurpose(h), now)
       if (!st || st.paused || !ACTIVE_STATES.has(st.state) || st.numPeers > 0) noPeersSince.delete(h)
       else if (!noPeersSince.has(h)) noPeersSince.set(h, now)
       if (!st || st.paused || st.state !== 3 || !st.hasMetadata || st.numPeers <= 0 || (st.numSeeds ?? 0) > 0
@@ -3465,7 +3475,7 @@ const handleMessage = async (session: Session, m: any) => {
       recovery.hold(h, Date.now())
       // a tick brings its add alert, and with that its files, so its row has its name at once
       session.tick()
-      session.popAlerts()
+      pumpAlerts(session)
       // the alert has the infohash too, for a file only the engine can read
       let hash = named
       for (let i = 0; i < 40 && !hash && !(hash = session.infohash(h)); i++) await new Promise((r) => setTimeout(r, 250))
@@ -4102,7 +4112,7 @@ const handleMessage = async (session: Session, m: any) => {
           post({ type: 'answer', id: m.id, value: null })
         } else {
           const trackers = [...(relay ? own : own.map(notContacted)), ...webrtc?.trackers(m.handle) ?? []]
-          post({ type: 'answer', id: m.id, value: { peers, trackers } })
+          post({ type: 'answer', id: m.id, value: { peers: plugins.mark(peers), trackers } })
         }
       }
     } else if (m.type === 'read-magnet') {
@@ -4118,6 +4128,8 @@ const handleMessage = async (session: Session, m: any) => {
       if (needsFile) post({ type: 'add-failed', message: forPage.formatMessage({ id: 'This private torrent needs its .torrent file. Add it again.', defaultMessage: 'This private torrent needs its .torrent file. Add it again.' }) })
       else if (!bytes) post({ type: 'add-failed', message: forPage.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) })
       post({ type: 'answer', id: m.id, value: bytes })
+    } else if (m.type === 'serve') {
+      plugins.serve(session, m)
     } else if (m.type === 'unwatch-owner') {
       // viewer ids are prefixed with the id of the tab that handed them out
       unwatch((viewer) => viewer.startsWith(m.owner + ':'))
@@ -4135,9 +4147,10 @@ const handleMessage = async (session: Session, m: any) => {
 // command handlers read, modify and write one shared IndexedDB list across awaits, so two of them interleaving can drop an entry or post a stale list
 // add-torrent-file is unqueued because its infohash poll can hold the lane for ten seconds; it guards itself instead, with the handle re-check after the poll
 // read, export-chunk and torrent-detail are unqueued because reads are pure, and playback must never wait behind a list mutation
-// read-magnet too, which waits minutes for a magnet nobody shares, and find-files, whose walk may take as long
+// read-magnet too, which waits minutes for a magnet nobody shares, find-files, whose walk may take as long, and serve,
+// which touches no list
 // set-folders, so that a find-files sent after it looks in the folders it names
-const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder'])
+const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder', 'serve'])
 let commands: Promise<void> = Promise.resolve()
 /** A step of the engine's own in the commands' lane. */
 const inLane = (step: () => Promise<void>) =>

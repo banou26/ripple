@@ -45,6 +45,8 @@ export type PluginTab = {
   client: () => TorrentClient
   /** The plugin's `ui.buttonsChanged()`. */
   buttonsChanged: (uri: string) => void
+  /** The plugin's `serveChanged()`. */
+  serveChanged: (uri: string) => void
   /** Opens a popup page for `uri` inside Ripple's dialog. */
   openPage: (uri: string, page: PageOpen) => Promise<void>
   /** Ends `uri`'s page gesture immediately and returns its page key so deferred unmount closes only that page. */
@@ -461,7 +463,8 @@ export const rippleFor = (
       const { handle } = await running(infoHash, 'peers')
       const detail = await tab.client().torrentDetail(handle).catch(() => fail('unavailable'))
       if (!detail) fail('unavailable')
-      return detail.peers.map((p) => ({
+      // a plugin is told nothing of the others
+      return detail.peers.filter((p) => !p.plugin).map((p) => ({
         address: p.transport === 'webrtc' ? '' : p.endpoint,
         client: p.client,
         down: p.downloadRate,
@@ -510,6 +513,10 @@ export const rippleFor = (
       const dhtNodes = direct ? 0 : peek(client.onDhtNodes, 0)
       const storageFull = Boolean(peek<StorageFull>(client.onStorageFull, false))
       return { transport, reachable, inbound, dhtNodes, storageFull }
+    },
+    serveChanged: async () => {
+      await need('serve')
+      tab.serveChanged(uri)
     },
   }
 

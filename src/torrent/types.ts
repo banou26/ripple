@@ -1,7 +1,7 @@
-import type { PieceBitfield } from 'libtorrent-wasm'
+import type { PieceBitfield, TorrentStatus } from 'libtorrent-wasm'
 import type { SaveLocation } from './library'
 
-import { TORRENT_FLAG } from 'libtorrent-wasm'
+import { TORRENT_FLAG, TORRENT_STATE } from 'libtorrent-wasm'
 
 import { isGrantedSavePath } from './hybrid-storage'
 
@@ -50,6 +50,10 @@ export const onlyChosenFile = (t: { files?: TorrentFile[], wantedFiles?: number[
   const chosen = chosenFiles(t)
   return chosen.length === 1 ? chosen[0] : undefined
 }
+
+/** Whether the engine asks peers for pieces of it right now: no pause, no place in its queue and no error keeps it from that. */
+export const isDownloading = (status: TorrentStatus | null | undefined): boolean =>
+  status?.state === TORRENT_STATE.downloading && !status.paused && !status.errorCode && !(status.flags & TORRENT_FLAG.uploadMode)
 
 export const leavesFilesOut = (t: { files?: TorrentFile[], wantedFiles?: number[] }): boolean =>
   chosenFiles(t).length < contentFiles(t.files).length

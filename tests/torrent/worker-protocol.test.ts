@@ -91,7 +91,7 @@ describe('the commands that only mean something inside one session', () => {
   }
 
   /*
-   * Every branch of the worker's dispatch that reads `m.handle`, taken from the source.
+   * Every branch of the worker's dispatch that reads `m.handle` or hands the whole command on, taken from the source.
    *
    * `\b` is load bearing: `m.handles` is a list of FileSystemHandles on create-source and
    * start-source, which are keyed by info hash and must keep crossing a handover. Without the
@@ -104,7 +104,7 @@ describe('the commands that only mean something inside one session', () => {
       // `m.type === 'a' || m.type === 'b'` is one branch for both
       let body = i + 1
       while (/^\s*\|\|\s*$/.test(parts[body]!)) body += 2
-      if (/m\.handle\b/.test(parts[body]!.slice(0, 1_200))) out.push(parts[i]!)
+      if (/m\.handle\b|\(session, m\)/.test(parts[body]!.slice(0, 1_200))) out.push(parts[i]!)
     }
     return [...new Set(out)]
   }

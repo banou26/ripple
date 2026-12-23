@@ -5,7 +5,7 @@
  * What a plugin may ask the person for, one switch per group of calls. Each starts off and the person turns it on per
  * plugin; a call whose switch is off rejects with `not-allowed`.
  */
-export type Switch = 'read' | 'add' | 'change' | 'remove' | 'files' | 'folder' | 'peers' | 'network'
+export type Switch = 'read' | 'add' | 'change' | 'remove' | 'files' | 'folder' | 'peers' | 'network' | 'serve'
 
 /** The reasons a call rejects with, as its error's message. */
 export type PluginError = 'not-allowed' | 'not-found' | 'unavailable' | 'invalid' | 'full'
@@ -129,6 +129,17 @@ export type PluginNetwork = {
   storageFull: boolean
 }
 
+/** What a plugin can send of one torrent. */
+export type Served = {
+  /** The files it can send, by index, each of them whole. Every file when left out. */
+  files?: number[]
+  /**
+   * Exactly `length` bytes of `file` from `offset`, 1 MB at most. Rejects when it cannot send them now, and is asked
+   * again after a while. `signal` aborts once nobody needs them, and once they are sent.
+   */
+  read: (file: number, offset: number, length: number, options: { signal: AbortSignal }) => Promise<Uint8Array>
+}
+
 /** What ripple hands a plugin as its `remote`. Every call names torrents by info hash. */
 export type Ripple = {
   version: 1
@@ -208,6 +219,11 @@ export type Ripple = {
   sessionLimits: () => Promise<PluginLimits>
   setSessionLimits: (limits: { down?: number, up?: number }) => Promise<void>
   network: () => Promise<PluginNetwork>
+  /**
+   * Asks `serve` again about each torrent that downloads, for a plugin that can send more, or less, than it said. At most
+   * once a second. An answer that names other files ends the reads under way.
+   */
+  serveChanged: () => Promise<void>
 }
 
 /** What a plugin hands ripple as its payload. */
@@ -221,4 +237,9 @@ export type RipplePlugin = {
   buttons?: (locale: string) => Button[] | Promise<Button[]>
   /** A press of the button `id`. Answered within 10 s, or ripple says the plugin is not responding. */
   click?: (id: string, context: ClickContext) => void | Promise<void>
+  /**
+   * Makes the plugin a peer of `torrent`, as a web seed is: what it can send of it, or null, which holds until
+   * `serveChanged`. Needs `serve`.
+   */
+  serve?: (torrent: PluginTorrent) => Served | null | Promise<Served | null>
 }

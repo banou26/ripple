@@ -1,5 +1,5 @@
 import type { InstalledPackage } from '@fkn/lib/packages'
-import type { AddResult, ButtonPage, ClickContext, PageOpen, PageSize, RipplePlugin, Switch } from './contract'
+import type { AddResult, ButtonPage, ClickContext, PageOpen, PageSize, PluginTorrent, RipplePlugin, Switch } from './contract'
 import type { Feed } from './feed'
 import type { PluginTab, SuggestedAdd } from './calls'
 
@@ -12,9 +12,10 @@ import { getTorrentClient, runningTorrentClient } from '../torrent/client'
 import { storedFolder } from '../torrent/use-folder'
 import { onVpnChange, vpnOn } from '../torrent/vpn-setting'
 import { isFramed } from '../utils/framed'
-import { BUTTONS_CHANGED_MS, BUTTONS_MS, cleanButtons, CLICK_MS } from './buttons'
+import { BUTTONS_MS, CHANGED_MS, cleanButtons, CLICK_MS } from './buttons'
 import { rippleFor } from './calls'
 import { createFeed } from './feed'
+import { SERVE_MS, servePlugin } from './serve'
 import { answer, answeredUris, answersOf, anyPlugin, forget, keepButtons, keptButtons, OFFERED_SWITCHES } from './switches'
 
 /** The protocol tag ripple connects a plugin with. A breaking change is `ripple-plugin@2`. */
@@ -38,7 +39,12 @@ const NOTICE_MS = 2_600
 
 export type PluginStatus = 'connecting' | 'connected' | 'failed'
 
-type Remote = { buttons?: (locale: string) => Promise<unknown>, click?: (id: string, context: ClickContext) => Promise<unknown> }
+type Remote = {
+  asks?: unknown
+  buttons?: (locale: string) => Promise<unknown>
+  click?: (id: string, context: ClickContext) => Promise<unknown>
+  serve?: (torrent: PluginTorrent) => Promise<unknown>
+}
 
 type Live = {
   abort: AbortController
@@ -46,6 +52,8 @@ type Live = {
   asks: Switch[] | null
   asksReady: Promise<Switch[]>
   remote: Remote | null
+  /** Its part as a peer, once it connected with one. */
+  peer?: ReturnType<typeof servePlugin>
   /** Settles once it connected or gave up. */
   ready: Promise<void>
   close: () => void
@@ -160,20 +168,23 @@ const changes = <T>(now: () => T, watch: (heard: () => void) => () => void) => (
   })
 }
 
-const changedAt = new Map<string, number>()
-const changing = new Set<string>()
 const quickCloses = new Map<string, number>()
 
-// counted at most once a second, and the last call in a second is answered once it ends
-const buttonsChanged = (uri: string) => {
-  const wait = (changedAt.get(uri) ?? -Infinity) + BUTTONS_CHANGED_MS - Date.now()
-  if (wait <= 0) {
-    changedAt.set(uri, Date.now())
-    void askButtons(uri, true)
-  } else if (!changing.has(uri)) {
-    changing.add(uri)
-    setTimeout(() => { changing.delete(uri); buttonsChanged(uri) }, wait)
+// counted at most once a second for each plugin, and the last call in a second is answered once it ends
+const onceASecond = (work: (uri: string) => void) => {
+  const workedAt = new Map<string, number>()
+  const waiting = new Set<string>()
+  const call = (uri: string) => {
+    const wait = (workedAt.get(uri) ?? -Infinity) + CHANGED_MS - Date.now()
+    if (wait <= 0) {
+      workedAt.set(uri, Date.now())
+      work(uri)
+    } else if (!waiting.has(uri)) {
+      waiting.add(uri)
+      setTimeout(() => { waiting.delete(uri); call(uri) }, wait)
+    }
   }
+  return call
 }
 
 const inGesture = (uri: string) =>
@@ -228,7 +239,8 @@ const openPageFor = async (uri: string, page: PageOpen) => {
 
 const tab: PluginTab = {
   client: getTorrentClient,
-  buttonsChanged,
+  buttonsChanged: onceASecond((uri) => { void askButtons(uri, true) }),
+  serveChanged: onceASecond((uri) => lives.get(uri)?.peer?.again()),
   openPage: openPageFor,
   beginClosePage,
   closePage: (uri, key) => closePage(uri, key),
@@ -312,6 +324,7 @@ const disconnect = (uri: string) => {
     openPage = null
   }
   live.abort.abort()
+  live.peer?.stop()
   live.close()
   notify()
 }
@@ -404,8 +417,14 @@ export const connectPlugin = async (uri: string): Promise<void> => {
     if (lives.get(uri) !== live) return
     live.status = 'connected'
     live.remote = connection.remote
-    live.asks = offered((connection.remote as { asks?: unknown } | undefined)?.asks)
+    live.asks = offered(live.remote?.asks)
     asked(live.asks)
+    const serve = live.remote?.serve
+    if (typeof serve === 'function' && live.asks.includes('serve')) {
+      live.peer = servePlugin({
+        uri, name: pluginName(uri), client: tab.client(), feed: tab.feed(), ask: (torrent) => within(serve(torrent), SERVE_MS),
+      })
+    }
     notify()
     void askButtons(uri)
     const connectedAt = Date.now()

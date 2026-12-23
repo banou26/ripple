@@ -633,6 +633,19 @@ describe('the docked torrent details', () => {
   })
 
   // the engine made the endpoint up for it: a number, where the others have an address
+  it('lists a plugin by its name and as a plugin, and a WebRTC peer that says the same name as that', async () => {
+    const screen = await mount()
+    await userEvent.click(tabButton(screen, 'Peers'))
+    const same = { transport: 'webrtc', client: 'Cloud files', flags: PEER_FLAG.seed | PEER_FLAG.localConnection, source: 1 << 0 } as const
+    send({ peers: [peer({ ...same, endpoint: 'webrtc:3', plugin: true, downloadRate: 500_000 }), peer({ ...same, endpoint: 'webrtc:4' })] })
+    await expect.element(screen.getByText('Plugin')).toBeInTheDocument()
+    const rows = [...screen.container.querySelectorAll('.rows.peers .row')].slice(1)
+    expect(rows.map((row) => [row.querySelector('.client')?.textContent, [...row.querySelectorAll('.tag')].map((tag) => tag.textContent)])).toEqual([
+      ['Cloud files', ['Plugin', 'seed']], ['Cloud files', ['WebRTC', 'seed', 'tracker']],
+    ])
+    expect(screen.container.textContent).not.toContain('webrtc:3')
+  })
+
   it('lists a WebRTC peer as one, with no address', async () => {
     const screen = await mount()
     tabButton(screen, 'Peers').click()

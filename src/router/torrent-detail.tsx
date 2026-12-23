@@ -363,13 +363,14 @@ const peerTags = (p: PeerInfo, intl: IntlShape): string[] => {
   // of this rule would put two numbers about one thing on screen, disagreeing, with nothing to say
   // which was right: the strip counting `localConnection` alone and this tagging the pair would
   // differ for every peer we dialled after it first reached us.
-  tags.push(TRANSPORT_TAG[peerTransport(p)])
+  tags.push(p.plugin ? intl.formatMessage({ id: 'Plugin', defaultMessage: 'Plugin' }) : TRANSPORT_TAG[peerTransport(p)])
   if (isInbound(p)) tags.push(intl.formatMessage({ id: 'incoming', defaultMessage: 'incoming' }))
   if (p.flags & (PEER_FLAG.rc4Encrypted | PEER_FLAG.plaintextEncrypted)) tags.push(intl.formatMessage({ id: 'encrypted', defaultMessage: 'encrypted' }))
   if (p.flags & PEER_FLAG.seed) tags.push(intl.formatMessage({ id: 'seed', defaultMessage: 'seed' }))
   if (p.source & PEER_SOURCE.dht) tags.push('DHT')
   else if (p.source & PEER_SOURCE.pex) tags.push('PEX')
-  else if (p.source & PEER_SOURCE.tracker) tags.push(intl.formatMessage({ id: 'tracker', defaultMessage: 'tracker' }))
+  // the engine takes every stream it is handed for a peer that a tracker named, a plugin's too
+  else if (p.source & PEER_SOURCE.tracker && !p.plugin) tags.push(intl.formatMessage({ id: 'tracker', defaultMessage: 'tracker' }))
   return tags
 }
 

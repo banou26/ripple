@@ -31,7 +31,7 @@ vi.mock('../../src/torrent/client', async (importOriginal) => {
   return { ...real, getTorrentClient: () => engine.double.client, runningTorrentClient: () => (engine.double.running ? engine.double.client : null) }
 })
 
-const { BUTTONS_CHANGED_MS, CLICK_MS, TEXT_FLOOR } = await import('../../src/plugins/buttons')
+const { CHANGED_MS, CLICK_MS, TEXT_FLOOR } = await import('../../src/plugins/buttons')
 const { closePage, removePlugin } = await import('../../src/plugins/host')
 const { PluginHost } = await import('../../src/plugins/plugin-host')
 const { AddFieldButtons, BulkBarButtons, DetailButtons, HeaderButtons, rowMenuGroups, usePlaced } = await import('../../src/plugins/plugin-buttons')
@@ -340,9 +340,9 @@ describe('what ripple keeps of a plugin\'s buttons', () => {
     const start = Date.now()
     await Promise.all([ripple.ui.buttonsChanged(), ripple.ui.buttonsChanged(), ripple.ui.buttonsChanged()])
     await vi.waitFor(() => expect(made.asked).toHaveLength(3))
-    await vi.waitFor(() => expect(made.asked).toHaveLength(4), { timeout: BUTTONS_CHANGED_MS + 1_000 })
-    expect(Date.now() - start).toBeGreaterThanOrEqual(BUTTONS_CHANGED_MS - 50)
-    await new Promise((resolve) => setTimeout(resolve, BUTTONS_CHANGED_MS + 200))
+    await vi.waitFor(() => expect(made.asked).toHaveLength(4), { timeout: CHANGED_MS + 1_000 })
+    expect(Date.now() - start).toBeGreaterThanOrEqual(CHANGED_MS - 50)
+    await new Promise((resolve) => setTimeout(resolve, CHANGED_MS + 200))
     expect(made.asked, 'three calls in a second count twice').toEqual(['en', 'he', 'en', 'en'])
     expect(Object.keys(kept()![made.uri]!.locales)).toEqual(['en'])
   })

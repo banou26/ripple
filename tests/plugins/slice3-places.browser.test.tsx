@@ -1,5 +1,5 @@
 // Slice 3 UI places (`file` and `player`), inline popup pages over the player, details-panel isolation,
-// and all 8 switches in the install sheet.
+// and every switch in the install sheet.
 import type { Button, ClickContext } from '../../src/plugins/contract'
 import type { Torrent } from '../../src/torrent/types'
 
@@ -65,7 +65,7 @@ const { default: Embed } = await import('../../src/router/embed')
 const { TorrentDetailDock } = await import('../../src/router/torrent-detail')
 const { PluginHost } = await import('../../src/plugins/plugin-host')
 const { browsePlugins, closePage, removePlugin } = await import('../../src/plugins/host')
-const { answer, keepButtons } = await import('../../src/plugins/switches')
+const { answer, keepButtons, OFFERED_SWITCHES } = await import('../../src/plugins/switches')
 
 const HASH_A = 'a'.repeat(40)
 const HASH_B = 'b'.repeat(40)
@@ -344,13 +344,13 @@ describe('player button place and inline popup page on /watch', () => {
   })
 })
 
-describe('all 8 switches in the install sheet', () => {
+describe('the switches in the install sheet', () => {
   it('displays every offered switch with its English label', async () => {
     const uri = 'npm:all-switches-plugin'
     fkn.plugins.set(uri, {
       name: 'Everything',
       version: '1.0.0',
-      payload: { asks: ['read', 'add', 'change', 'remove', 'files', 'folder', 'peers', 'network'] },
+      payload: { asks: [...OFFERED_SWITCHES] },
     })
 
     await render(
@@ -375,6 +375,7 @@ describe('all 8 switches in the install sheet', () => {
       'Move files to and from your folder',
       'See peers and trackers, set speed limits',
       'See connection status',
+      'See your downloads and send you parts of them',
     ])
     // every switch starts off
     expect([...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((i) => !i.checked)).toBe(true)
