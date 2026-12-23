@@ -94,6 +94,23 @@ describe('reading out of the user folder', () => {
     expect(absent.mock.calls).toEqual([[nativeSavePathFor('abc'), 0, 400, 200]])
   })
 
+  it.each([['in the folder', nativeSavePathFor('abc')], ['of a torrent made here', sourceSavePathFor('abc')]])(
+    'gives nothing of a file %s written since its pieces were checked, or gone, and says so', async (_where, savePath) => {
+      const folder = personFolder({ 'a.bin': data })
+      const file = await folder.handle.getFileHandle('a.bin')
+      const [asChecked, absent] = [vi.fn((_savePath: string, _fileIndex: number, written: number) => written === 0), vi.fn(() => false)]
+      const storage = createHybridStorage(fakeOpfs(), () => [folder.handle], () => [file], undefined, undefined, absent, asChecked)
+      storage.onNewStorage(1, savePath, [{ path: 'a.bin', size: 1000 }])
+      expect(await storage.read(1, 0, 400, 16)).toEqual(bytes(16, 5))
+      folder.write('a.bin', bytes(1000, 6))
+      await expect(storage.read(1, 0, 400, 16)).rejects.toThrow(/written since/)
+      folder.files.clear()
+      await expect(storage.read(1, 0, 500, 16)).rejects.toThrow(/is gone/)
+      expect(asChecked.mock.calls).toEqual([[savePath, 0, 0], [savePath, 0, 1_001]])
+      expect(absent.mock.calls).toEqual([[savePath, 0, 400, 16], [savePath, 0, 500, 16]])
+    },
+  )
+
   it('errors when the file is gone, rather than creating an empty one', async () => {
     const { storage, folder } = mounted({}, [{ path: 'a.bin', size: 1000 }])
     await expect(storage.read(1, 0, 0, 16)).rejects.toThrow(/is gone/)

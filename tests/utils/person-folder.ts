@@ -6,6 +6,8 @@ export type PersonFolder = {
   handle: FileSystemDirectoryHandle
   /** What is on the disk, by path. */
   files: Map<string, Uint8Array>
+  /** Writes a file as another program would, at a later time than any before. */
+  write: (path: string, bytes: Uint8Array) => void
   rename: (from: string, to: string) => void
   /** The error a call about a path answers with, '' for the folder: `NotAllowedError` as one not allowed, `NotFoundError` as one gone itself. */
   refuses: (path: string) => string | undefined
@@ -16,14 +18,21 @@ export type PersonFolder = {
 type Entry = { folder?: PersonFolder, path?: string }
 
 export const personFolder = (files: Record<string, Uint8Array> = {}): PersonFolder => {
+  const written = new Map<string, number>()
+  let now = 1_000
   const folder: PersonFolder = {
     handle: null as unknown as FileSystemDirectoryHandle,
     files: new Map(Object.entries(files)),
+    write: (path, bytes) => {
+      folder.files.set(path, bytes)
+      written.set(path, ++now)
+    },
     rename: (from, to) => {
       const bytes = folder.files.get(from)
       if (!bytes) throw new Error(`nothing at ${from}`)
       folder.files.delete(from)
       folder.files.set(to, bytes)
+      written.set(to, written.get(from) ?? 0)
     },
     refuses: () => undefined,
     opened: [],
@@ -43,7 +52,7 @@ export const personFolder = (files: Record<string, Uint8Array> = {}): PersonFold
       const bytes = folder.files.get(path)
       if (!bytes) throw new DOMException(path, 'NotFoundError')
       folder.opened.push(path)
-      return new Blob([bytes as Uint8Array<ArrayBuffer>])
+      return new File([bytes as Uint8Array<ArrayBuffer>], path, { lastModified: written.get(path) ?? 0 })
     },
   })
   const isDirectory = (path: string) => [...folder.files.keys()].some((each) => each.startsWith(path + '/'))

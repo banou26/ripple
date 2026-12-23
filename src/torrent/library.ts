@@ -394,3 +394,6 @@ export const copiedKey = (infoHash: string) => 'ripple:copied:' + infoHash
  * after a search and the page after a pick, and the worker drops it with the row or the copy it was for.
  */
 export const placesKey = (infoHash: string) => 'ripple:places:' + infoHash
+
+/** When each file of a torrent in a folder was last written as its pieces were checked, by the engine's file index. */
+export const writtenKey = (infoHash: string) => 'ripple:written:' + infoHash

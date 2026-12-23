@@ -10,7 +10,7 @@ import { afterAll, expect, it, vi } from 'vitest'
 
 import { hashPieces } from '../../src/torrent/hash-pieces'
 import { nativeSavePathFor } from '../../src/torrent/hybrid-storage'
-import { LIST_KEY, placesKey, torrentKey } from '../../src/torrent/library'
+import { LIST_KEY, placesKey, resumeKey, torrentKey, writtenKey } from '../../src/torrent/library'
 import { encodeInfo, encodeTorrentWithInfo, plan } from '../../src/torrent/make-torrent'
 import { personFolder } from '../utils/person-folder'
 import { installWorkerGlobals } from '../utils/worker-rig'
@@ -84,7 +84,8 @@ const lookalike = await film('Gone.mkv', { 'Gone.mkv': 80_000 })
 // whole pieces, as a piece shared with a file that is gone cannot pass
 const partly = await film('Season', { 'e1.mkv': 4 * PIECE, 'e2.mkv': 3 * PIECE }, { wantedFiles: [0] })
 const listed = await film('Stalker.mkv', { 'Stalker.mkv': 95_000 }, { started: false })
-const native = [playing, swapped, known, altered, renamed, sorted, twin, older, lookalike, partly]
+const edited = await film('Nostalghia.mkv', { 'Nostalghia.mkv': 105_000 })
+const native = [playing, swapped, known, altered, renamed, sorted, twin, older, lookalike, partly, edited]
 
 const movies = personFolder({
   'Dune (2021).mkv': renamed.files[0]!,
@@ -97,6 +98,7 @@ const movies = personFolder({
   'Solaris.mkv': playing.files[0]!,
   'Persona.mkv': swapped.files[0]!,
   'Season/e1.mkv': partly.files[0]!,
+  'Nostalghia.mkv': edited.files[0]!,
 })
 const before = personFolder({ 'Ran.mkv': older.files[0]! })
 const desktop = personFolder({ 'mirror (1975).mkv': known.files[0]!, 'stalker.mkv': listed.files[0]! })
@@ -226,6 +228,76 @@ it('has a film whose file was gone for a moment checked again, as another may ha
   }
   expect(await read(swapped)).toBe('refused')
   await filesMissing(swapped)
+}, 30_000)
+
+it('checks a film again that another program wrote to, and gives a peer none of its bytes before', async () => {
+  await shared(edited)
+  // THE CONTROL: what a read is answered with, and the time it was written, kept beside the state a restart begins from
+  expect(await read(edited)).toEqual(edited.files[0]!.slice(0, 32))
+  await until(() => expect([store.has(resumeKey(edited.infoHash)), store.get(writtenKey(edited.infoHash))]).toEqual([true, { 0: 0 }]))
+
+  // the same film, copied over itself by a program that is at it for longer than the check
+  let writing = true
+  movies.refuses = (path) => { if (writing && path === 'Nostalghia.mkv') movies.write(path, edited.files[0]!); return undefined }
+  expect(await read(edited)).toBe('refused')
+  await until(() => expect(store.get(writtenKey(edited.infoHash))).not.toEqual({ 0: 0 }))
+  writing = false
+  expect(await read(edited)).toBe('refused')
+  await vi.waitFor(async () => expect(await read(edited)).toEqual(edited.files[0]!.slice(0, 32)), { timeout: 15_000, interval: 500 })
+
+  const peer = await peerFor(edited)
+  rig.send({ type: 'force-start', handle: row(edited)!.handle })
+  movies.write('Nostalghia.mkv', edited.files[0]!.map((byte) => byte ^ 1))
+  peer.meet(row(edited)!.handle)
+  await filesMissing(edited)
+  expect(peer.got.every((byte) => byte === 0)).toBe(true)
+  expect(store.has(writtenKey(edited.infoHash))).toBe(false)
+}, 30_000)
+
+/** Shares a file of the person's own as a torrent made from it, which is in no folder Ripple saves to. */
+const make = async (name: string, size: number) => {
+  const made = await film(name, { [name]: size })
+  const desk = personFolder({ [name]: made.files[0]! })
+  rig.send({
+    type: 'create-source', infoHash: made.infoHash, magnet: `magnet:?xt=urn:btih:${made.infoHash}`, bytes: made.torrent,
+    handles: [await desk.handle.getFileHandle(name)], name, size, pieceLength: PIECE, files: [{ name, size }],
+  })
+  await shared(made)
+  return { made, desk }
+}
+
+it('shares a file the person made a torrent from until they change it, and gives a peer none of its new bytes', async () => {
+  const { made, desk } = await make('Notes.txt', 115_000)
+  const peer = await peerFor(made)
+  const [bytes] = made.files
+  // saved again as it was
+  desk.write('Notes.txt', bytes!.slice())
+  expect(await read(made)).toBe('refused')
+  await vi.waitFor(async () => expect(await read(made)).toEqual(bytes!.slice(0, 32)), { timeout: 15_000, interval: 500 })
+  expect(entryOf(made)).toMatchObject({ started: true, saveTo: 'source' })
+  await shared(made)
+  // still nothing it could ask for, which would be written into the person's file
+  expect(row(made)!.status!.flags & TORRENT_FLAG.uploadMode).not.toBe(0)
+
+  // past the engine's queue
+  rig.send({ type: 'force-start', handle: row(made)!.handle })
+  desk.write('Notes.txt', bytes!.map((byte) => byte ^ 1))
+  peer.meet(row(made)!.handle)
+  await until(() => expect(entryOf(made)).toMatchObject({ started: false, saveTo: 'source' }))
+  expect(peer.got.every((byte) => byte === 0)).toBe(true)
+}, 30_000)
+
+it('gives up a torrent made from a file the person deleted, or cut short, whatever folder is not allowed yet', async () => {
+  rig.send({ type: 'set-folders', folders: [], waiting: true })
+  for (const [name, change] of [
+    ['Gone.txt', (desk: ReturnType<typeof personFolder>) => desk.files.delete('Gone.txt')],
+    ['Short.txt', (desk: ReturnType<typeof personFolder>) => desk.write('Short.txt', new Uint8Array(10))],
+  ] as const) {
+    const { made, desk } = await make(name, 50_000)
+    change(desk)
+    expect(await read(made)).toBe('refused')
+    await until(() => expect(entryOf(made), name).toMatchObject({ started: false, saveTo: 'source' }))
+  }
 }, 30_000)
 
 it('goes on with everything else during a long search, and finds a film in a folder allowed meanwhile', async () => {

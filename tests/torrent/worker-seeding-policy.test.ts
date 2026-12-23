@@ -78,11 +78,12 @@ vi.mock('libtorrent-wasm', async () => {
         }
         return h
       },
+      // made from the person's own files, which are all there
       addTorrentFile: () => {
         const h = ++engine.added
         engine.queued.add(h)
         engine.autoManaged.add(h)
-        engine.statusByHandle.set(h, { state: 3, allTimeDownload: 0, allTimeUpload: 0, seedingSeconds: 0 })
+        engine.statusByHandle.set(h, { state: 5, allTimeDownload: 0, allTimeUpload: 0, seedingSeconds: 0 })
         return h
       },
       popAlerts: () => { for (const h of engine.live) engine.registered.add(h); return [] },
@@ -264,7 +265,6 @@ it('keeps a newly created source torrent seeding until its configured seeding li
   await vi.waitFor(() => expect(engine.added).toBeGreaterThanOrEqual(4))
   const h = engine.added
   await vi.waitFor(() => expect(engine.registered.has(h)).toBe(true))
-  engine.statusByHandle.set(h, { state: 5, allTimeDownload: 0, allTimeUpload: 0, seedingSeconds: 0 })
   await pumps()
   expect(engine.paused.has(h)).toBe(false)
 

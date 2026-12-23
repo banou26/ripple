@@ -21,6 +21,8 @@ import { installWorkerGlobals, sessions } from '../utils/worker-rig'
  * that check before the folder is allowed: the first read is refused, and the engine leaves the torrent paused with the
  * error in the middle of its check, which nothing started again (libtorrent-wasm 0.3.36, node, 2026-12-22).
  *
+ * Nor does the engine see that a file was written to meanwhile, and it would give a peer whatever that one holds.
+ *
  * The cases run in order on one worker (one import per file, see worker-rig), each from where the last left it.
  */
 
@@ -32,6 +34,7 @@ const SHORT = 'e'.repeat(40)
 const PADDED = 'f'.repeat(40)
 const CUT = '1'.repeat(40)
 const CUT_GONE = '2'.repeat(40)
+const EDITED = '3'.repeat(40)
 const LAYOUTS: Record<string, { path: string, size: number, pad?: boolean }[]> = {
   [GONE]: [{ path: 'Gone/ep1.mkv', size: 50_100 }, { path: 'Gone/ep2.mkv', size: 50_200 }],
   [KEPT]: [{ path: 'Kept/film.mkv', size: 80_000 }],
@@ -42,9 +45,10 @@ const LAYOUTS: Record<string, { path: string, size: number, pad?: boolean }[]> =
   [PADDED]: [{ path: 'Padded/ep1.mkv', size: 30_000 }, { path: 'Padded/.pad/2768', size: 2_768, pad: true }, { path: 'Padded/ep2.mkv', size: 30_000 }],
   [CUT]: [{ path: 'Cut/film.mkv', size: 80_300 }],
   [CUT_GONE]: [{ path: 'CutGone/film.mkv', size: 80_400 }],
+  [EDITED]: [{ path: 'Edited/film.mkv', size: 80_500 }],
 }
 const GIVEN_UP = [GONE, PARTIAL, SHORT, CUT_GONE]
-const KEPT_ALL = [KEPT, REFUSED, PADDED, CUT]
+const KEPT_ALL = [KEPT, REFUSED, PADDED, CUT, EDITED]
 // closed while their files were checked, so with no saved state
 const UNSAVED = [CUT, CUT_GONE]
 const saved = (infoHash: string) => !UNSAVED.includes(infoHash)
@@ -59,6 +63,7 @@ const CHECK_STOPPED = { ...SEEDING, state: 1, paused: true, autoManaged: false, 
 const store = vi.hoisted(() => new Map<string, unknown>())
 const handleOf = vi.hoisted(() => new Map<string, number>())
 const resumed = vi.hoisted(() => [] as number[])
+const engine = vi.hoisted(() => ({ storage: null as StorageBackend | null }))
 // the engine numbers its storages apart from its handles (handle 1 had storage 2 on libtorrent-wasm 0.3.28)
 const storageOf = (h: number) => h + 100
 
@@ -77,7 +82,7 @@ vi.mock('libtorrent-wasm', async () => {
     return h
   }
   return {
-    createSession: async ({ storage }: { storage: StorageBackend }) => fakeSession({
+    createSession: async ({ storage }: { storage: StorageBackend }) => (engine.storage = storage) && fakeSession({
       addTorrentWithResume: add(storage),
       addTorrentFile: add(storage),
       status: (h: number) => (hashOf(h) ? (saved(hashOf(h)!) ? SEEDING : CHECK_STOPPED) : null),
@@ -106,9 +111,13 @@ vi.mock('idb-keyval', () => {
     addedAt: 1, lastUsedAt: 1, started: true, paused: false, ephemeral: false,
   })))
   for (const infoHash of Object.keys(LAYOUTS)) store.set((saved(infoHash) ? 'ripple:resume:' : 'ripple:torrent:') + infoHash, new Uint8Array([1]))
+  // when each was last written as its pieces were checked: now that is 0 for both
+  store.set('ripple:written:' + PADDED, { 0: 0 })
+  store.set('ripple:written:' + EDITED, { 0: 5 })
   return {
-    get: async (key: string) => store.get(key),
-    set: async (key: string, value: unknown) => { store.set(key, value) },
+    // copies, as the browser's database gives and takes
+    get: async (key: string) => structuredClone(store.get(key)),
+    set: async (key: string, value: unknown) => { store.set(key, structuredClone(value)) },
     del: async (key: string) => { store.delete(key) },
     update: async (key: string, fn: (prev: unknown) => unknown) => { store.set(key, fn(store.get(key))) },
   }
@@ -160,7 +169,7 @@ it('gives up one with any file gone or short once the folders are allowed, and k
     type: 'set-folders',
     folders: [folderOf(), folderOf({
       'Kept/film.mkv': 80_000, 'Partial/ep1.mkv': 50_000, 'Short/film.mkv': 40_000, 'Padded/ep1.mkv': 30_000, 'Padded/ep2.mkv': 30_000,
-      'Cut/film.mkv': 80_300,
+      'Cut/film.mkv': 80_300, 'Edited/film.mkv': 80_500,
     })],
     waiting: false,
   })
@@ -195,4 +204,19 @@ it('looks again when the person has one checked again', async () => {
   await vi.waitFor(() => expect(entryOf(KEPT)).toMatchObject({ started: false, savePath: '/native/' + KEPT, saveTo: 'folder' }), { timeout: 5_000 })
   await pumps(2)
   expect(removed()).toEqual(handlesOf([...GIVEN_UP, KEPT]))
+}, 20_000)
+
+it('gives nobody a byte of a film written to while Ripple was closed, and has it checked again', async () => {
+  rig.send({ type: 'set-folders', folders: [folderOf({ 'Padded/ep1.mkv': 30_000, 'Padded/ep2.mkv': 30_000, 'Edited/film.mkv': 80_500 })], waiting: false })
+  await pumps(1)
+  const read = (infoHash: string, file = 0) => Promise.resolve(engine.storage!.read(storageOf(handleOf.get(infoHash)!), file, 0, 16))
+  expect(await read(PADDED)).toEqual(new Uint8Array(16))
+  // one it had no time of, as from a version before, is taken as it is and kept for the next visit
+  expect(await read(PADDED, 2)).toEqual(new Uint8Array(16))
+  await vi.waitFor(() => expect(store.get('ripple:written:' + PADDED)).toEqual({ 0: 0, 2: 0 }), { timeout: 5_000 })
+  await expect(read(EDITED)).rejects.toThrow(/written since/)
+  await vi.waitFor(() => expect(removed()).toEqual(handlesOf([...GIVEN_UP, KEPT, EDITED])), { timeout: 5_000 })
+  // added again with no saved state, which is a check of all of it
+  expect(store.has('ripple:resume:' + EDITED)).toBe(false)
+  expect(entryOf(EDITED)).toMatchObject({ started: true, savePath: '/native/' + EDITED })
 }, 20_000)

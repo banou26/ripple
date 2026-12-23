@@ -31,10 +31,10 @@ import { storage as originStorage } from '@banou/ponyfill'
 import { sweepProbes, sweepSaveRoot } from './opfs-sweep'
 import { ASKS } from './engine-protocol'
 import { DEMO_SAVE_PATH } from './constants'
-import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, keptChoice, mergeEntry, mergeRemovals, ownsItsDirectory, placesKey, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey } from './library'
+import { CACHE_ROOT, LIST_KEY, REMOVED_KEY, SHARED_ROOT, SYNCED_FILE_CAP, applyRemovals, cacheSavePathFor, copiedKey, isCacheSavePath, keptChoice, mergeEntry, mergeRemovals, ownsItsDirectory, placesKey, resumeKey, savePathFor, staysEphemeral, syncedMetadata, thumbnailKey, torrentKey, writtenKey } from './library'
 import { createHybridStorage, isGrantedSavePath, isNativeSavePath, isSourceSavePath, nativeSavePathFor, sourceSavePathFor } from './hybrid-storage'
 import { hasPiece } from './downloaded-ranges'
-import { findFilms } from './moved-files'
+import { findFilms, isGone } from './moved-files'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import { buildTorrentFile, infoFromResume, magnetExtras, resumeHasPrivateInfo } from './torrent-export'
 import { isPrivateTorrent, readTorrentFile } from './torrent-file'
@@ -52,6 +52,7 @@ import type { EngineTransport } from './vpn-config'
 import type { WebrtcPeers } from './webrtc-peers'
 
 import { WEBRTC_PEERS } from './vpn-config'
+import { fileFrom } from './walk-source'
 import { directPeers, relayPeers } from './webrtc-peers'
 import { FKN_SERVERS, relaySockets } from './relay-sockets'
 
@@ -178,6 +179,8 @@ let folders: readonly FileSystemDirectoryHandle[] = []
 let waiting = true
 /** The files found elsewhere than at their path in a folder, by the torrent's save path. */
 const placesByPath = new Map<string, Places>()
+/** `writtenKey` of each torrent in a folder, and the same of each one made here, by its save path. */
+const writtenByPath = new Map<string, Record<number, number>>()
 /**
  * The files each created torrent is served from, keyed by its save path, one handle per fileIndex.
  *
@@ -407,9 +410,12 @@ const keepPlaces = async (ih: string, places: Places) => {
   placesByPath.set(nativeSavePathFor(ih), places)
   await set(placesKey(ih), places).catch(() => {})
 }
+/** For a torrent that leaves the folder: where its files were, and when they were written. */
 const forgetPlaces = async (ih: string) => {
   placesByPath.delete(nativeSavePathFor(ih))
+  writtenByPath.delete(nativeSavePathFor(ih))
   await del(placesKey(ih)).catch(() => {})
+  await del(writtenKey(ih)).catch(() => {})
 }
 const forgetStored = async (ih: string) => {
   await del(resumeKey(ih)).catch(() => {})
@@ -568,7 +574,7 @@ const rootEntriesOf = (h: number): string[] => {
 }
 
 const track = (h: number, magnet: string, ih: string | null, savePath: string, ephemeral = false) => {
-  if (!handles.includes(h)) handles.push(h)
+  if (!handles.includes(h)) { handles.push(h); writtenByPath.delete(savePath) }
   magnetByHandle.set(h, magnet)
   if (ih) { infoHashByHandle.set(h, ih); needsRootEntry.add(h) }
   savePathByHandle.set(h, savePath)
@@ -947,9 +953,12 @@ const persistResume = async (h: number): Promise<ResumeResult> => {
       if (!handles.includes(h)) return 'failed'
       await ensureSavePath(savePathByHandle.get(h))
       if (!handles.includes(h)) return 'failed'
+      const written = writtenByPath.get(savePathByHandle.get(h) ?? '')
       await withIdbRetry(() => set(resumeKey(ih), blob))
+      if (written) await withIdbRetry(() => set(writtenKey(ih), written))
       if (!handles.includes(h)) {
         await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
+        await withIdbRetry(() => del(writtenKey(ih))).catch(() => {})
         return 'failed'
       }
       resumeSaved.set(h, from)
@@ -2044,32 +2053,72 @@ const neededHere = (h: number) =>
   needed(session?.files(h)?.files.map((file, index) => ({ ...file, index })) ?? [], planByHandle.get(h)?.wanted)
 
 /**
- * What the storage asks when it finds no file for a read in a folder, or one too short: whether the torrent does without it.
+ * Whether a file of the person's own is still the one its pieces were checked in. One that another program wrote to since
+ * may hold anything, and a peer would be given it as the torrent's. A check goes on to its end over one still being written,
+ * held to the time it found first: refused, it would start over at every write.
+ */
+const asChecked = (savePath: string, fileIndex: number, written: number): boolean => {
+  let checked = writtenByPath.get(savePath)
+  if (!checked) writtenByPath.set(savePath, checked = {})
+  if (checked[fileIndex] === written) return true
+  const h = handles.find((x) => savePathByHandle.get(x) === savePath)
+  if (h === undefined) return false
+  const st = session?.status(h)
+  if (checked[fileIndex] !== undefined) return !st || CHECKING_STATES.has(st.state)
+  checked[fileIndex] = written
+  // kept with the saved state, which is otherwise written again only when that changes
+  resumeSaved.delete(h)
+  return true
+}
+
+/** A torrent made here with a file that was written to is checked whole again, and one with a file gone or cut short is given up. */
+const checkSource = async (h: number) => {
+  const ih = infoHashByHandle.get(h)
+  // a read before this one had it added again
+  if (!ih || !session) return
+  const refs = sourceHandles.get(sourceSavePathFor(ih)) ?? []
+  // a byte of each is read, as a `File` goes on giving the size of one that is gone
+  const whole = await Promise.all(neededHere(h).map(async ({ index, size }) => {
+    const file = await fileFrom(refs[index] as SourceRef)
+    await file.slice(0, 1).arrayBuffer()
+    return file.size >= size
+  })).catch((error: unknown) => { if (isGone(error)) return [false]; throw error })
+  await (whole.includes(false) ? releaseMissing(session, h, ih) : relocate(session, h, ih, 'source'))
+}
+
+/**
+ * What the storage asks when a read finds a file of the person's own gone, written to since its check or too short: whether
+ * the torrent does without it.
  *
  * One the person left out then reads as zeroes, which no piece of it passes, and a check goes on past it. Never for bytes
  * the torrent says it holds, as those go to a peer. Any other file is looked for.
  */
 const doesWithout = (savePath: string, fileIndex: number, offset: number, len: number): boolean => {
   const h = handles.find((x) => savePathByHandle.get(x) === savePath)
+  const made = isSourceSavePath(savePath)
   // the next read says it again, once the browser has allowed every place it may be in
-  if (h === undefined || waiting) return false
+  if (h === undefined || (waiting && !made)) return false
   const wanted = planByHandle.get(h)?.wanted
   if (wanted && !wanted.includes(fileIndex)) return !hasBytes(h, fileIndex, offset, len)
-  if (Date.now() >= (nextLook.get(h) ?? 0)) { folderUnchecked.add(h); lost.add(h) }
+  if (made) void inLane(() => checkSource(h))
+  else if (Date.now() >= (nextLook.get(h) ?? 0)) { folderUnchecked.add(h); lost.add(h) }
   return false
 }
 
 /**
- * Files missing for a folder torrent with a file that is nowhere or was changed. Its Download fetches into browser storage,
- * as a folder takes no writes, and the move into the folder follows when it finishes.
+ * Files missing for a torrent in the person's own files with one that is nowhere or was changed. The Download of one in a
+ * folder fetches into browser storage, as a folder takes no writes, and the move into the folder follows when it finishes.
  */
 const releaseMissing = (live: Session, h: number, ih: string) =>
   releaseStorage(live, h, ih, forPage.formatMessage({ id: 'Files missing', defaultMessage: 'Files missing' }))
 
-/** Whether the check of a folder torrent ended with a byte of a wanted file missing, which nothing can fetch there. */
-const failedCheck = (h: number): boolean =>
-  !waiting && isNativeSavePath(savePathByHandle.get(h)) && session?.status(h)?.state === 3
-  && neededHere(h).some(({ index, size }) => !hasBytes(h, index, 0, size))
+/** Whether the check of the person's own files ended with a byte of a wanted one missing, which nothing can fetch there. */
+const failedCheck = (h: number): boolean => {
+  const savePath = savePathByHandle.get(h)
+  return (isSourceSavePath(savePath) || (!waiting && isNativeSavePath(savePath)))
+    && session?.status(h)?.state === 3
+    && neededHere(h).some(({ index, size }) => !hasBytes(h, index, 0, size))
+}
 
 let looking = false
 /**
@@ -2102,7 +2151,8 @@ const lookForFiles = async (live: Session) => {
 }
 
 /**
- * Point a torrent at the other storage, with its files already there, or at the folder again, where they moved.
+ * Point a torrent at the other storage, with its files already there, or at the person's own again, where they moved or were
+ * written to.
  *
  * The COPY is not done here. A page does it, because the mirror that writes into the user's folder
  * already exists there, already verifies content, and already has the directory handle. By the time
@@ -2167,10 +2217,10 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   track(next, magnet, ih, savePath, wasEphemeral)
   applyEntry(next, { ...entry, ...totals })
   needsPriorityReset.add(next)
-  // Upload only, for a folder. There is no way to write there that is safe for the user's own files,
+  // Upload only, outside browser storage. There is no way to write there that is safe for the user's own files,
   // so a torrent that could ask for a piece would eventually ask this backend to write and be
   // refused, which reaches libtorrent as a fatal disk error.
-  if (to === 'folder') live.setFlags(next, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
+  if (to !== 'browser') live.setFlags(next, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
   if (wasPaused) { setStopReason(next, 'user'); wantPause(next) }
   else if (wasSeedStopped) { setStopReason(next, 'seed-policy'); wantPause(next) }
   else wantStart(next)
@@ -2558,7 +2608,7 @@ const init = async () => {
   ])
 
   // persistent storage is asked for on the main thread, in use-storage-usage.ts: a worker's StorageManager has no persist
-  storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout)
+  storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout, asChecked)
   session = await createSession(relay
     // the relay looks names up: with no `dnsLookup` the engine asks 1.1.1.1 itself, from the person's own address
     ? { net: relay.net, dgram: relay.dgram, dnsLookup: (name, options) => lookup(name, { ...options, ...FKN_SERVERS }), storage, utpReceiveBufferBytes: 4_194_304 }
@@ -2614,6 +2664,7 @@ const init = async () => {
       }
       const places = isNativeSavePath(savePath) && await get<Places>(placesKey(e.infoHash)).catch(() => undefined)
       if (places) placesByPath.set(savePath, places)
+      const written = isNativeSavePath(savePath) && await get<Record<number, number>>(writtenKey(e.infoHash)).catch(() => undefined)
       dropReader(session, e.infoHash)
       let h = safeResume ? session.addTorrentWithResume(safeResume, savePath) : NOT_ADDED
       const resumed = !addFailed(h)
@@ -2629,6 +2680,7 @@ const init = async () => {
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
       if (isNativeSavePath(savePath)) {
         folderUnchecked.add(h)
+        if (resumed && written) writtenByPath.set(savePath, written)
         // a saved state brings it back, and with none the torrent would fetch into a folder that takes no writes
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
       }

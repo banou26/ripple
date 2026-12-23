@@ -117,7 +117,8 @@ type SourceStorage = StoredFiles & { handles: (SourceRef | null)[] | null }
  * `cache` holds the save paths under `/cache`, and `opfs` every other one in browser storage.
  *
  * A torrent under `/native` is read at its `places`, else at its paths in `folders`, both asked as they are at that moment
- * since a grant comes and goes. `absent` hears of a read there that found no file, or one shorter than the torrent says,
+ * since a grant comes and goes. There and under `/source`, `asChecked` answers whether a file last written then is the one
+ * its pieces were checked in, and `absent` hears of a read that found no such file, or one shorter than the torrent says,
  * and answers whether the torrent does without it.
  */
 export const createHybridStorage = (
@@ -127,6 +128,7 @@ export const createHybridStorage = (
   cache: MeasurableStorage = opfs,
   places: (savePath: string) => Places | undefined = () => undefined,
   absent: (savePath: string, fileIndex: number, offset: number, len: number) => boolean = () => false,
+  asChecked: (savePath: string, fileIndex: number, written: number) => boolean = () => true,
 ): MeasurableStorage => {
   const native = new Map<number, NativeStorage>()
   const source = new Map<number, SourceStorage>()
@@ -141,7 +143,7 @@ export const createHybridStorage = (
    * definition, it is never written anywhere, and the caller answers the read with zeroes. That the
    * index space includes them is the whole reason the handle array carries a slot for each.
    */
-  const sourceFileAt = async (entry: SourceStorage, fileIndex: number): Promise<File | null> => {
+  const sourceAt = (entry: SourceStorage, fileIndex: number): SourceRef | null => {
     // A source torrent is only ever added once its handles are registered, so this is a construction
     // error rather than a missing grant. Loud, because the alternative shape of this bug is a torrent
     // that reports nothing wrong and serves nothing.
@@ -152,8 +154,23 @@ export const createHybridStorage = (
     if (fileIndex < 0 || fileIndex >= entry.handles.length) {
       throw new Error(`hybrid storage: no source handle ${fileIndex} in ${entry.savePath}`)
     }
-    const ref = entry.handles[fileIndex]
-    return ref ? fileFrom(ref) : null
+    return entry.handles[fileIndex] ?? null
+  }
+
+  /** What a file of the person's own holds. `mounted` says whether the torrent it is read for is still there. */
+  const readOwn = async (
+    { savePath, files }: StoredFiles, fileIndex: number, offset: number, len: number, at: SourceRef | null, mounted: () => boolean,
+  ): Promise<Uint8Array> => {
+    const chunk = at && await fileFrom(at)
+      .then((file) => (asChecked(savePath, fileIndex, file.lastModified) ? file.slice(offset, offset + len).arrayBuffer() : null))
+      .catch((error: unknown) => { if (isGone(error)) return null; throw error })
+    if (chunk && chunk.byteLength >= len) return new Uint8Array(chunk)
+    // Deliberately NOT zero-filling, which is what the OPFS backend does. There, a hole is a piece not
+    // downloaded yet and zeros are the honest answer. Here it means the user's file is gone, another one or
+    // shorter than the torrent says, and zeros would be handed to a peer as real data, fail their hash check, and
+    // get us dropped for serving garbage. Only a file the torrent does without reads as zeros, for a check to go on.
+    if (mounted() && absent(savePath, fileIndex, offset, len)) return new Uint8Array(len)
+    throw new Error(`hybrid storage: ${files[fileIndex]?.path} is gone, was written since its check, or ended early, wanted ${len} at ${offset}`)
   }
 
   return {
@@ -192,7 +209,7 @@ export const createHybridStorage = (
       const picked = source.get(id)
       if (picked) {
         return (async () => {
-          const file = await sourceFileAt(picked, fileIndex)
+          const at = sourceAt(picked, fileIndex)
           /*
            * A pad reads as zeroes, and is answered here rather than left to the engine.
            *
@@ -201,14 +218,7 @@ export const createHybridStorage = (
            * side. Answering it here means a hybrid torrent is correct against whatever engine build
            * happens to be loaded rather than only against a fixed one.
            */
-          if (!file) return new Uint8Array(len)
-          const chunk = await file.slice(offset, offset + len).arrayBuffer()
-          // same rule as the folder case below: a short read means the person's file is not what the
-          // torrent says it is, and zeros would be served to a peer as real data
-          if (chunk.byteLength < len) {
-            throw new Error(`hybrid storage: source file ${fileIndex} of ${picked.savePath} ended early, wanted ${len} at ${offset}, got ${chunk.byteLength}`)
-          }
-          return new Uint8Array(chunk)
+          return at ? readOwn(picked, fileIndex, offset, len, at, () => source.get(id) === picked) : new Uint8Array(len)
         })()
       }
       const entry = native.get(id)
@@ -220,15 +230,7 @@ export const createHybridStorage = (
         // and a file that turns up elsewhere is another one until the engine has checked it, which takes a new add.
         const at = entry.at.get(fileIndex) ?? await locate(folders(), meta, places(entry.savePath)?.[fileIndex])
         if (at) entry.at.set(fileIndex, at)
-        const chunk = await at?.getFile().then((file) => file.slice(offset, offset + len).arrayBuffer())
-          .catch((error: unknown) => { if (isGone(error)) return null; throw error })
-        if (chunk && chunk.byteLength >= len) return new Uint8Array(chunk)
-        // Deliberately NOT zero-filling, which is what the OPFS backend does. There, a hole is a piece not
-        // downloaded yet and zeros are the honest answer. Here it means the user's file is gone or shorter than
-        // the torrent says, and zeros would be handed to a peer as real data, fail their hash check, and get us
-        // dropped for serving garbage. Only a file the torrent does without reads as zeros, for a check to go on.
-        if (native.get(id) === entry && absent(entry.savePath, fileIndex, offset, len)) return new Uint8Array(len)
-        throw new Error(`hybrid storage: ${meta.path} is gone or ended early, wanted ${len} at ${offset}`)
+        return readOwn(entry, fileIndex, offset, len, at, () => native.get(id) === entry)
       })()
     },
 

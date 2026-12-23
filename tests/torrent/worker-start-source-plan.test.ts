@@ -23,7 +23,7 @@ const TRACKER = 'udp://added.invalid:6969/announce'
 // the handle each torrent was added under, each map the engine was given, by handle, and what else it holds of each
 const engine = vi.hoisted(() => ({
   ids: new Map<string, number>(), plans: [] as string[], limits: new Map<number, { down?: number, up?: number }>(),
-  flags: new Map<number, number>(), trackers: new Map<number, string[]>(), paused: [] as number[],
+  flags: new Map<number, number>(), trackers: new Map<number, string[]>(), paused: [] as number[], made: new Set<number>(),
 }))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
@@ -37,6 +37,7 @@ vi.mock('libtorrent-wasm', async () => {
   const add = (named: string) => {
     const h = engine.ids.size + 1
     engine.ids.set(named.slice(-40), h)
+    if (named.startsWith('/source/')) engine.made.add(h)
     return h
   }
   // two files of 10 pieces each
@@ -48,7 +49,8 @@ vi.mock('libtorrent-wasm', async () => {
     createSession: async () => fakeSession({
       addMagnet: (magnet: string) => add(magnet),
       addTorrentFile: (_: Uint8Array, savePath: string) => add(savePath),
-      status: () => DOWNLOADING,
+      // the person's own files are all there
+      status: (h: number) => ({ ...DOWNLOADING, state: engine.made.has(h) ? 5 : 3 }),
       files: () => layout,
       infohash: (h: number) => [...engine.ids].find(([, id]) => id === h)?.[0],
       infohashV2: () => null,
