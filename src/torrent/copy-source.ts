@@ -118,7 +118,8 @@ export const copyPickIntoBrowserStorage = async (
 
   for (const [index, file] of layout.entries()) {
     if (signal?.aborted) throw new DOMException('the copy was cancelled', 'AbortError')
-    onProgress?.({ file: index, files: layout.length, name: file.path, copiedBytes, totalBytes })
+    const report = () => onProgress?.({ file: index, files: layout.length, name: file.path, copiedBytes, totalBytes })
+    report()
     const target = await fileAt(root, file.path)
     if ((await target.getFile()).size === file.size) { copiedBytes += file.size; continue }
     const source = await fileFrom(file.ref)
@@ -127,13 +128,11 @@ export const copyPickIntoBrowserStorage = async (
       throw new Error(`${file.path} is now ${source.size} bytes where the torrent describes ${file.size}`)
     }
     const writable = await target.createWritable()
-    try {
-      await source.stream().pipeTo(writable)
-    } catch (error) {
-      await writable.abort().catch(() => {})
-      throw error
-    }
-    copiedBytes += file.size
+    const counted = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform: (chunk, out) => { copiedBytes += chunk.byteLength; report(); out.enqueue(chunk) },
+    })
+    // a failure or a cancel on the way drops what was written
+    await source.stream().pipeThrough(counted).pipeTo(writable, { signal })
   }
   onProgress?.({ file: layout.length, files: layout.length, name: '', copiedBytes, totalBytes })
   return { savePath, copiedBytes }

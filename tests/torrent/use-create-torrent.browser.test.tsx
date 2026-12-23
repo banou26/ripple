@@ -307,22 +307,20 @@ describe('publishing a pick that cannot be re-opened', () => {
     expect(posted.handles[0], 'a native handle was flattened into a snapshot').not.toBeInstanceOf(File)
   })
 
-  it('goes back to where it started when the copy is cancelled', async () => {
+  it('counts the bytes of a file as they are copied, and goes back to where it started when cancelled in the middle of one', async () => {
     const { client, adds, reserved } = fakeClient()
     const api = await mount(client)
 
-    let release = () => {}
-    const gate = new Promise<void>((resolve) => { release = resolve })
     const stalled = new Uint8Array(50_002).fill(0x22)
 
     await pickWrapped(api, 'Cancel Pack', [
       pick('a.mkv', new Uint8Array(50_001).fill(0x11)),
       pick('b.mkv', stalled, {
+        // a part of the file, later than the tenth of a second the dialog waits between two counts, and never the rest
         stream: () => new ReadableStream({
           async start (controller) {
-            await gate
-            controller.enqueue(stalled)
-            controller.close()
+            await new Promise((resolve) => setTimeout(resolve, 200))
+            controller.enqueue(stalled.slice(0, 20_000))
           },
         }),
       }),
@@ -332,9 +330,8 @@ describe('publishing a pick that cannot be re-opened', () => {
     await expect.poll(() => api().state.room?.kind).toBe('fits')
 
     const publishing = api().publish(options('Cancel Pack'))
-    await expect.poll(() => api().state.copy?.file, { timeout: 20_000 }).toBe(1)
+    await expect.poll(() => api().state.copy?.copiedBytes, { timeout: 20_000 }).toBe(50_001 + 20_000)
     api().cancel()
-    release()
     await publishing
 
     await expect.poll(() => api().state.stage).toBe('idle')
@@ -409,7 +406,7 @@ describe('a create holds updates', () => {
     await expect.poll(() => api().state.room?.kind).toBe('fits')
 
     const publishing = api().publish(options('Hold Pack'))
-    await expect.poll(() => api().state.copy?.file, { timeout: 20_000 }).toBe(1)
+    await expect.poll(() => api().state.stage, { timeout: 20_000 }).toBe('copying')
     expect(running(from), 'publishing').toBe(1)
     copied()
     await publishing

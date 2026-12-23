@@ -295,7 +295,7 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
             const { savePath } = await copyPickIntoBrowserStorage({
               built: out,
               signal: controller.signal,
-              onProgress: (copy) => setState((prev) => ({ ...prev, copy })),
+              onProgress: tenTimesASecond((copy) => setState((prev) => ({ ...prev, copy }))),
             })
             setState((prev) => ({ ...prev, stage: 'adding' }))
             // sliced because `addTorrentFile` transfers the buffer, and `out` is kept in `state.built`. `saveTo` goes
