@@ -970,8 +970,15 @@ export const TorrentDetailDock = ({
   }, [onClose])
   useBack(onClose)
 
+  // a window too short for the list and the panel, as a phone's on its side, scrolls: it would open out of sight
+  const dock = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const top = dock.current?.getBoundingClientRect().top ?? 0
+    if (top > window.innerHeight - MIN_DOCK_HEIGHT) dock.current?.scrollIntoView({ block: 'nearest' })
+  }, [t.id])
+
   return (
-    <section css={dockStyle} style={{ height }} aria-label={intl.formatMessage({ id: 'Details for {name}', defaultMessage: 'Details for {name}' }, { name: t.name })}>
+    <section ref={dock} css={dockStyle} style={{ height }} aria-label={intl.formatMessage({ id: 'Details for {name}', defaultMessage: 'Details for {name}' }, { name: t.name })}>
       <div
         className="grip"
         data-dragging={dragging || undefined}

@@ -961,6 +961,31 @@ describe('the docked torrent details', () => {
     expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight)
   })
 
+  // a phone on its side: the list keeps its room, so the panel after it opened below the window and a press seemed lost
+  it('comes into view where the window has no room for it, and moves nothing where it has', async () => {
+    const list = document.body.appendChild(document.createElement('div'))
+    onTestFinished(() => { list.remove(); window.scrollTo(0, 0) })
+    const shown = (id: string) => <TorrentDetailDock t={torrent({ id })} handle={7} saving={{}} onSave={() => {}} onClose={() => {}}/>
+    const open = async (room: number) => {
+      list.style.height = `${window.innerHeight - room}px`
+      return render(shown('7'), { container: document.body.appendChild(document.createElement('div')), wrapper: IntlRoot })
+    }
+    const panel = () => document.querySelector('section')!.getBoundingClientRect()
+
+    const screen = await open(60)
+    expect(panel().bottom).toBeLessThanOrEqual(window.innerHeight)
+    // back up to the list, for another torrent
+    window.scrollTo(0, 0)
+    await screen.rerender(shown('8'))
+    expect(panel().bottom).toBeLessThanOrEqual(window.innerHeight)
+    await screen.unmount()
+
+    window.scrollTo(0, 0)
+    await open(200)
+    expect(panel().bottom).toBeGreaterThan(window.innerHeight)
+    expect(window.scrollY).toBe(0)
+  })
+
   /** A library ghost has no engine handle, and asking about one would be asking about nothing. */
   it('never claims a torrent that is not in the session', async () => {
     const screen = await mount(torrent(), null)
