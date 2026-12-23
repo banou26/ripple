@@ -161,7 +161,11 @@ jobs:
       - run: npx playwright install webkit
       # tests/subtitles.spec.ts and tests/embed-episode-subtitles.spec.ts build fixtures with ffmpeg
       - run: command -v ffmpeg || brew install ffmpeg
-      - run: TMPDIR=/tmp npm run test:e2e:local:webkit
+      # Without the tests that play a film or open a link in a new tab: WebKit does neither on GitHub's virtual Mac, in every
+      # run since 2026-11-28, and a job that always fails goes unread. They pass on a real Mac: run them there.
+      - run: >-
+          TMPDIR=/tmp npm run test:e2e:local:webkit -- --grep-invert
+          "external SRT and ASS subtitles|the Ripple link opens the library|shared ambient mode|Cadence switch starts off|anime=0 starts|an ASS line is drawn"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
