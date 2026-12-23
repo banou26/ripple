@@ -76,6 +76,16 @@ describe('the modal shell', () => {
     expect(overlay()).toBeNull()
   })
 
+  // a phone on its side has 300 px, and "New group" needs more
+  it('scrolls a card taller than the window, from its first line to its last', async () => {
+    render(<Modal labelledBy="h" onClose={() => {}}><div style={{ height: window.innerHeight + 200 }}><h2 id="h">A question</h2></div></Modal>)
+    await expect.poll(overlay).not.toBeNull()
+    const card = () => overlay().firstElementChild!.getBoundingClientRect()
+    expect(card().top).toBeGreaterThanOrEqual(0)
+    overlay().scrollTop = overlay().scrollHeight
+    expect(card().bottom).toBeLessThanOrEqual(window.innerHeight)
+  })
+
   it('closes on Escape, which is what showModal used to raise as cancel', async () => {
     const onClose = vi.fn()
     render(<Harness onClose={onClose}/>)

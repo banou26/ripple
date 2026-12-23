@@ -28,7 +28,7 @@ export type ConfirmRequest = {
 export const confirmStyle = css`
   color: ${TEXT};
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  max-width: min(460px, calc(100vw - 32px));
+  max-width: 460px;
   width: 100%;
 
   .card {

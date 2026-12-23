@@ -2,6 +2,7 @@ import type { PersistState } from '../../src/torrent/storage-permission'
 import type { TorrentFile } from '../../src/torrent/types'
 
 import { useState } from 'react'
+import { userEvent } from '@vitest/browser/context'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
@@ -215,6 +216,16 @@ describe('the add dialog before its file list is there', () => {
     mount({ files: [], external })
     await expect.poll(() => document.activeElement?.textContent).toBe(answer)
   })
+})
+
+it('is turned down by a click beside it, as by one above it', async () => {
+  const onCancel = vi.fn()
+  mount({ onCancel })
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+  await expect.poll(dialog).not.toBeNull()
+  const { left, top } = dialog().querySelector('.card')!.getBoundingClientRect()
+  await userEvent.click(dialog(), { position: { x: left - 20, y: top + 20 } })
+  expect(onCancel).toHaveBeenCalledTimes(1)
 })
 
 afterEach(showEnglish)

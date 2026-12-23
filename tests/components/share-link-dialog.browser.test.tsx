@@ -134,6 +134,13 @@ describe('the share link dialog, before it has a torrent', () => {
     await mount(null, false)
     expect((dialog().querySelector('.drop') as HTMLElement).hasAttribute('data-drop')).toBe(false)
   })
+
+  it('closes on a click beside it, as on one above it', async () => {
+    const { onClose } = await mount(null)
+    const { left, top } = dialog().querySelector('.card')!.getBoundingClientRect()
+    await userEvent.click(dialog(), { position: { x: left - 20, y: top + 20 } })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('the share link dialog, once it has a torrent', () => {

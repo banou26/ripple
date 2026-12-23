@@ -36,13 +36,10 @@ import { Modal } from './modal'
 // `.primary` sets its hover colours again because `button:hover:not(:disabled)` out-specifies it.
 const style = css`
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  max-width: 760px;
 
   .card {
-    width: min(760px, calc(100vw - 32px));
-    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 32px);
     display: flex;
     flex-direction: column;
     background: ${SURFACE_BG};

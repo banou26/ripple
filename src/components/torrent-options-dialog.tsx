@@ -16,13 +16,12 @@ const style = css`
   color: ${TEXT};
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   width: 100%;
-  max-width: min(560px, calc(100vw - 32px));
-  max-height: calc(100vh - 64px);
+  max-width: 560px;
 
   .card {
     display: flex;
     flex-direction: column;
-    max-height: calc(100vh - 64px);
+    max-height: calc(100dvh - 32px);
     border-radius: 8px;
     border: 1px solid ${BORDER_STRONG};
     background: ${SURFACE_BG};

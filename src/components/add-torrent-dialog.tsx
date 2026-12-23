@@ -27,13 +27,10 @@ import { getHumanReadableByteString } from '../utils/bytes'
 // `.files` has one height for every list and for none yet, or Add would move from under the pointer as the list comes in
 const style = css`
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  max-width: 760px;
 
   .card {
-    width: min(760px, calc(100vw - 32px));
-    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 32px);
     display: flex;
     flex-direction: column;
     background: ${SURFACE_BG};

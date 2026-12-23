@@ -56,7 +56,7 @@ export const menuStyle = css`
   z-index: 2000;
   min-width: 240px;
   max-width: 320px;
-  max-height: min(70vh, 560px);
+  max-height: min(70dvh, 560px);
   overflow-y: auto;
   padding: 6px;
   border-radius: 8px;

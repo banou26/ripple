@@ -9,7 +9,7 @@ import { HOVER_WASH, PAGE_BG, TEXT, TEXT_FAINT, TEXT_MUTED } from '../theme'
 // `min-height` gives back the strip the broker reserved, by which the root is already shorter
 const style = css`
   position: relative;
-  min-height: calc(100vh - var(--fkn-inset-top, 0px));
+  min-height: calc(100dvh - var(--fkn-inset-top, 0px));
   background: ${PAGE_BG};
   color: ${TEXT_MUTED};
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;

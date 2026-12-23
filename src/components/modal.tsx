@@ -14,17 +14,21 @@ import { useBack } from './use-back'
 /** One below @fkn/lib's frame, at 2147483647, and above everything ripple draws. */
 export const MODAL_Z_INDEX = 2147483646
 
+// `margin: auto` rather than `align-items: center`, which cuts a card taller than the window at both ends
 const style = css`
   position: fixed;
   inset: 0;
   z-index: ${MODAL_Z_INDEX};
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+  padding: 16px;
   box-sizing: border-box;
+  overflow-y: auto;
   outline: none;
   background: ${OVERLAY_BG};
+
+  > * {
+    margin: auto;
+  }
 `
 
 // In the player it is rendered in: a player in fullscreen shows nothing outside itself. `z-index: 3` is one above the
@@ -33,12 +37,7 @@ const inlineStyle = css`
   position: absolute;
   z-index: 3;
   padding: 8px;
-  overflow-y: auto;
   cursor: default;
-
-  > * {
-    margin: auto;
-  }
 `
 
 const FOCUSABLE = [

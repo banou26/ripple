@@ -86,6 +86,13 @@ const cssLiterals = (source: string): { body: string, after: string }[] => {
  */
 const CLOSES = /^[ \t]*([),;}`]|\r?\n|$)/
 
+// a phone's 100vh counts the strip behind its address bar: a dialog of that height was cut at its top and bottom
+it('measures the window in dvh, never in vh', () => {
+  const measured = (unit: RegExp) => Object.entries(SOURCES).filter(([path, source]) => path.startsWith('../src/') && unit.test(source)).map(([path]) => path)
+  expect(measured(/\ddvh\b/).length).toBeGreaterThan(3)
+  expect(measured(/\dvh\b/)).toEqual([])
+})
+
 describe('no backtick may appear inside a css template literal', () => {
   const files = Object.entries(SOURCES).filter(([, source]) => source.includes('css`'))
 
