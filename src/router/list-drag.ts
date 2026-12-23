@@ -7,7 +7,7 @@ import type { ListOrder, OrderKey } from '../torrent/list-order'
 import { groupMemberKeys, visibleTopKeys } from '../torrent/group-rows'
 import { reorderKeys } from '../torrent/list-order'
 
-/** Dedicated MIME type so internal row drags never trip the page-wide .torrent/magnet drop overlay. */
+/** Its own MIME type, so a row dragged inside the page never trips the page-wide .torrent and magnet drop overlay. */
 export const ROW_DRAG_MIME = 'application/x-ripple-row'
 
 export type DragPayload =
@@ -50,7 +50,7 @@ export const rowDragAttrs = ({
       onDragStart: payload ? (e: ReactDragEvent) => dragActions.onStart(payload, dragKey, e) : undefined,
       onDragEnd: dragActions.onEnd,
       onTouchCancel: dragActions.onEnd,
-      // WebKit cancels the drop if the target only listens to dragover without calling preventDefault() on dragenter.
+      // WebKit cancels the drop unless dragenter is prevented too, not only dragover
       onDragEnter: (e: ReactDragEvent) => dragActions.onOver(dragKey, allowInto, e),
       onDragOver: (e: ReactDragEvent) => dragActions.onOver(dragKey, allowInto, e),
       onDragLeave: () => dragActions.onLeave(dragKey),
@@ -112,10 +112,7 @@ export type DropAction =
   | { kind: 'reorder-members', groupId: string, members: string[] }
   | { kind: 'reorder-top', top: OrderKey[], removeFromGroup?: { groupId: string, infoHash: string } }
 
-/**
- * Resolves a drop into a validated action, verifying both source and target hashes/groups belong
- * to the active library entries and groups before trusting anything read from `dataTransfer`.
- */
+/** Null unless source and target are both in the library now: `dataTransfer` is not trusted. */
 export const resolveDrop = ({
   payload,
   targetKey,
@@ -142,7 +139,6 @@ export const resolveDrop = ({
     entries.flatMap((e) => (e.kind === 'torrent' && e.torrent.infoHash ? [e.torrent.infoHash] : [])),
   )
 
-  // Validate source identity against active library entries/groups
   if (payload.kind === 'top') {
     if (!entryByKey.has(payload.key)) return null
     if (payload.key.startsWith('g:') && !activeGroups.has(payload.key.slice(2))) return null
@@ -153,7 +149,6 @@ export const resolveDrop = ({
     if (!srcGroup || !groupMemberKeys(srcGroup.summary).includes(payload.infoHash)) return null
   }
 
-  // Validate target key identity against active library entries/groups
   let targetChild: { groupId: string, infoHash: string, parent: GroupEntry } | undefined
   if (targetKey.startsWith('t:')) {
     if (!entryByKey.has(targetKey as OrderKey) || !looseHashes.has(targetKey.slice(2))) return null
@@ -198,7 +193,6 @@ export const resolveDrop = ({
     return null
   }
 
-  // payload.kind === 'member'
   if (targetKey.startsWith(`child:${payload.groupId}:`)) {
     if (!targetChild || targetChild.infoHash === payload.infoHash) return null
     const visibleMembers = groupMemberKeys(targetChild.parent.summary)
@@ -247,7 +241,7 @@ export const resolveDrop = ({
   return null
 }
 
-/** The lists that `order` has nothing for, nobody having arranged them by hand yet, as `entries` has them. */
+/** Only the lists nobody has arranged by hand yet, as `entries` has them. */
 export const unarrangedLists = (entries: readonly LibraryEntry[], order: ListOrder): Partial<ListOrder> => ({
   ...(order.top.length ? {} : { top: visibleTopKeys(entries) }),
   groups: Object.fromEntries(entries.flatMap((entry) => (
@@ -257,7 +251,7 @@ export const unarrangedLists = (entries: readonly LibraryEntry[], order: ListOrd
   ))),
 })
 
-/** Replaces `t:targetHash` with `g:groupId` and removes `t:draggedHash` when custom top order is active. */
+/** Null while no custom top order is active. */
 export const buildNewGroupTopOrder = (
   entries: readonly LibraryEntry[],
   currentTop: readonly OrderKey[],
@@ -270,10 +264,7 @@ export const buildNewGroupTopOrder = (
   return base.flatMap((key) => (key === `t:${targetHash}` ? [`g:${groupId}` as const] : key === `t:${draggedHash}` ? [] : [key]))
 }
 
-/**
- * Computes the updated top or member order when stepping `target` one slot `up` or `down`,
- * or `null` when already at the boundary or not found.
- */
+/** Null at the boundary, or when `target` is not in the list. */
 export const moveEntryByStep = ({
   target,
   direction,

@@ -2,10 +2,10 @@ import type { Torrent } from '../torrent/types'
 
 import { useRef } from 'react'
 
-/** Samples the page's speed graph keeps, one for each engine update. */
+/** Samples of the page's graph, one for each engine update. */
 export const HISTORY = 120
 
-/** Samples a row keeps: half the page's, as at 120 across its 80 pixels the line stops being a shape and becomes a texture. */
+/** Half the page's: at 120 across a row's 80 pixels the line becomes a texture. */
 export const ROW_HISTORY = 60
 
 type Rates = {
@@ -27,12 +27,7 @@ const sampled = (was: Rates, torrents: readonly Torrent[], down: number): Rates 
   }])),
 })
 
-/**
- * The download speeds of the last engine updates (`history`) and the highest since the page opened (`peak`), with each
- * torrent's own by its id. Those are built from the current list, so a removed torrent takes its samples with it.
- *
- * Sampled while rendering a new list, since state set in an effect would draw the page twice for each update.
- */
+// Sampled while rendering a new list, since state set in an effect would draw the page twice for each update
 export const useRates = (torrents: readonly Torrent[], down: number): Rates => {
   const held = useRef<Rates>({ of: null, history: [], peak: 0, rows: {} })
   if (held.current.of !== torrents) held.current = sampled(held.current, torrents, down)

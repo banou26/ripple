@@ -31,8 +31,6 @@ const routes: RouteObject[] = [
     path: getRouterRoutePath(Route.WATCH),
     element: <Embed/>
   },
-  // The same component, told which page to be by the route rather than by a `mode` parameter. /watch
-  // still reads that parameter, so every link published before this keeps landing where it did.
   {
     path: getRouterRoutePath(Route.DOWNLOAD),
     element: <Embed mode="download"/>
@@ -56,7 +54,6 @@ const routes: RouteObject[] = [
   }
 ]
 
-/** Around every page, for what holds in the tab whichever one shows. */
 const Pages = () => {
   useLeavePrompt()
   return (
@@ -81,7 +78,7 @@ export const RouterMount = () => {
   return (
     <>
       <RouterProvider router={router}/>
-      {/* One instance for every route, outside every scrolling and clipping container; see hint.tsx */}
+      {/* one instance for every route, outside every scrolling and clipping container */}
       <Hints/>
     </>
   )

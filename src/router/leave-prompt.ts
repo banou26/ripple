@@ -13,17 +13,15 @@ import { isFramed } from '../utils/framed'
 const TO_DOWNLOAD = new Set<TorrentState>(['downloading', 'retrying', 'queued'])
 
 /**
- * Has the browser ask before the tab closes while a torrent the person added still has to download; a temporary torrent
- * does not count, and neither does a tab whose closing leaves the engine running in another. Mounted around every page,
- * since the engine goes on downloading whichever one shows. The listener is there only while that holds, since a page
- * holding one at all is kept out of some browsers' back-forward cache. Never inside a frame, whose closing is the
- * page's around it, and never for the page's own reload, after which the engine picks its downloads up again.
+ * Has the browser ask before the tab closes while a torrent the person added still has to download, unless the engine runs
+ * on in another tab. The listener is there only while that holds: one alone keeps a page out of some browsers'
+ * back-forward cache. Never in a frame, whose closing is the page's around it.
  */
 export const useLeavePrompt = () => {
   const { key } = useLocation()
   const [ask, setAsk] = useState(false)
   useEffect(() => {
-    // a page makes the client as it renders, so it is looked for once each page has
+    // a page makes the client as it renders, so it is looked for again after each navigation
     const client = runningTorrentClient()
     if (!client || isFramed()) return
     let rows: TorrentSnapshot[] = []

@@ -35,19 +35,6 @@ import { hint, typedHint } from '../components/hint'
 import { unavailableLine } from '../torrent/unavailable'
 import { DetailButtons, FileButtons } from '../plugins/plugin-buttons'
 
-/**
- * Everything about the selected torrent, docked along the bottom of the page.
- *
- * Docked rather than folded into each row, which is what this used to be. A per-row disclosure puts
- * the detail in a different place every time, pushes the rest of the library down the page when it
- * opens, and gives thirty rows thirty copies of a panel that is almost always shut. One dock at a
- * fixed place, showing whatever is selected, is what every desktop client settled on and it is the
- * right shape for the same reasons.
- *
- * It costs nothing while nothing is selected: the engine computes peers and trackers for ONE
- * torrent and only while something is asking, so an empty selection means an idle engine.
- */
-
 const TABS = ['general', 'files', 'peers', 'trackers'] as const
 type Tab = (typeof TABS)[number]
 
@@ -61,7 +48,7 @@ const TAB_LABEL = defineMessages<Tab>({
 const UNKNOWN = '-'
 
 const bytes = (n: number) => getHumanReadableByteString(n, true)
-// both round by toFixed first, as the English always has: Intl reads 0.285 as written and rounds it up, toFixed down
+// both round by toFixed first: Intl reads 0.285 as written and rounds it up, toFixed down
 const pct = (fraction: number) => {
   const digits = fraction > 0 && fraction < 0.01 ? 2 : 0
   return writePercent(Number((fraction * 100).toFixed(digits)) / 100, digits)
@@ -69,7 +56,6 @@ const pct = (fraction: number) => {
 const twoPlaces = (n: number) => numberFormat(unitLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })
   .format(Number(n.toFixed(2)))
 
-/** `Pack/Season 1/E01.mkv` reads as `E01.mkv` with the rest kept, quieter, in front of it. */
 const splitPath = (path: string): [string, string] => {
   const cut = path.lastIndexOf('/')
   return cut < 0 ? ['', path] : [path.slice(0, cut + 1), path.slice(cut + 1)]
@@ -83,18 +69,11 @@ const seconds = (s: number): string => {
   return writeDuration({ days: Math.floor(s / 86_400), hours: Math.round((s % 86_400) / 3600) })
 }
 
-/** Unix SECONDS, which is what libtorrent deals in; 0 means it has not happened. Written as toLocaleString() writes it. */
+/** Unix SECONDS, where 0 means it has not happened. */
 const when = (unixSeconds: number, intl: IntlShape): string => unixSeconds > 0
   ? intl.formatDate(unixSeconds * 1000, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
   : intl.formatMessage({ id: 'Not yet', defaultMessage: 'Not yet' })
 
-/**
- * Uploaded over downloaded, across every session.
- *
- * Infinity rather than a number when nothing was ever downloaded but something was uploaded, which
- * is a real state for a torrent seeded from files already on disk, and 0 when nothing has moved
- * either way. Dividing without the guard prints NaN on a brand new torrent.
- */
 const ratio = (s: TorrentStats): string => {
   if (s.allTimeDownload === 0) return s.allTimeUpload > 0 ? '∞' : twoPlaces(0)
   return twoPlaces(s.allTimeUpload / s.allTimeDownload)
@@ -108,7 +87,7 @@ const Fact = ({ label, value, mono, children }: { label: string, value: React.Re
   </div>
 )
 
-/** A bar over `pieces` pieces, one column per device pixel, each as bright as `shade` of the pieces it covers, 0 to 1. */
+/** One column per device pixel, each as bright as `shade` (0 to 1) of the pieces it covers. */
 const PieceColumns = ({ pieces, shade, label }: { pieces: number, shade: (from: number, to: number) => number, label?: string }) => {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -127,7 +106,6 @@ const PieceColumns = ({ pieces, shade, label }: { pieces: number, shade: (from: 
   return <canvas ref={ref} aria-hidden="true" {...hint(label)}/>
 }
 
-/** The pieces on disk, each column as bright as the share of its pieces held. */
 const PiecesBar = ({ bitfield }: { bitfield: PieceBitfield }) => (
   <PieceColumns
     pieces={bitfield.numPieces}
@@ -139,7 +117,7 @@ const PiecesBar = ({ bitfield }: { bitfield: PieceBitfield }) => (
   />
 )
 
-/** How many connected peers have each piece, each column as bright as its scarcest piece: none, one, or two and more. */
+/** Each column shows its scarcest piece: held by none, one, or two and more of the connected peers. */
 const AvailabilityBar = ({ counts }: { counts: Uint16Array }) => {
   const intl = useIntl()
   return (
@@ -170,8 +148,7 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
       <section>
         <h3>{intl.formatMessage({ id: 'Transfer', defaultMessage: 'Transfer' })}</h3>
         <div className="facts">
-          {/* the same shape as Downloaded and Uploaded below: the all-time figure, then what this
-              session put into it. A total on its own cannot say whether anything is happening now. */}
+          {/* the all-time figure, then this session's: a total alone cannot say whether anything happens now */}
           <Fact label={intl.formatMessage({ id: 'Time active', defaultMessage: 'Time active' })} value={s ? withSession(seconds(s.activeSeconds), seconds(s.sessionActiveSeconds)) : UNKNOWN}/>
           <Fact label={intl.formatMessage({ id: 'Time left', defaultMessage: 'Time left' })} value={t.state === 'downloading' && t.eta !== '-' ? t.eta : UNKNOWN}/>
           <Fact
@@ -193,9 +170,7 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
             value={!s ? UNKNOWN : s.remaining === 0 ? intl.formatMessage({ id: 'Nothing', defaultMessage: 'Nothing' }) : bytes(s.remaining)}
           />
           <Fact label={intl.formatMessage({ id: 'Seeding for', defaultMessage: 'Seeding for' })} value={s ? withSession(seconds(s.seedingSeconds), seconds(s.sessionSeedingSeconds)) : UNKNOWN}/>
-          {/* Below 1 means no combination of the peers we can see holds a whole copy. Negative is
-              libtorrent's "not known yet", which happens before metadata or before any peer has
-              sent a bitfield, and printing it as -1.00 reads as a real measurement of nothing. */}
+          {/* below 1, no combination of the connected peers holds a whole copy; negative is libtorrent's "not known yet" */}
           <Fact label={intl.formatMessage({ id: 'Availability', defaultMessage: 'Availability' })} value={s && s.availability >= 0 ? twoPlaces(s.availability) : UNKNOWN}>
             {t.unavailable && <div className="unavailable-note" role="status">{unavailableLine()}</div>}
           </Fact>
@@ -243,16 +218,8 @@ const General = ({ t, storageBytes, availability }: { t: Torrent, storageBytes?:
   )
 }
 
-/**
- * `f.index`, never the position in this array, for both the save and the percentage.
- *
- * This list is `contentFiles`, which drops the pads a v2 or hybrid torrent carries, so its positions
- * renumber everything after the first pad. Both things done with an index here address the ENGINE:
- * `onSave` reaches it directly, and `saving` is built in `home.tsx` by walking the UNFILTERED
- * `t.files`. Using the position saved a different file under the name that was clicked, and drew the
- * percentage on the wrong row. `TorrentFile.index` exists to make filtering a copy safe; this is the
- * one list that had forgotten to use it.
- */
+// Always `f.index`, never the position here: `contentFiles` drops pads, while `onSave` and `saving` count the unfiltered list,
+// so a position would save another file under the name that was clicked.
 const Files = ({
   t, saving, onSave, onWanted, onDelete,
 }: {
@@ -260,15 +227,9 @@ const Files = ({
   saving: Record<number, number>
   /** Null for a torrent that is not in the session: the list is synced, the bytes are not here. */
   onSave: ((index: number) => void) | null
-  /**
-   * Takes the files to download, undefined for every one. Null where they are not chosen here: a torrent not in the
-   * session, and a temporary one, whose files follow its player.
-   */
+  /** Undefined for every file. Null for a torrent not in the session, and for a temporary one, whose files follow its player. */
   onWanted: ((wanted: number[] | undefined) => void) | null
-  /**
-   * Deletes a file's bytes that no other chosen file shares, `bytes` of them held, once the person agrees, and says
-   * whether they did. Null where Ripple may not delete this torrent's files.
-   */
+  /** Says whether the person agreed. `bytes` are the held ones no other chosen file shares. Null where Ripple may not delete. */
   onDelete: ((file: TorrentFile, bytes: number) => Promise<boolean>) | null
 }) => {
   const intl = useIntl()
@@ -348,21 +309,11 @@ const Files = ({
   )
 }
 
-/**
- * The short badges after a peer's address.
- *
- * Chosen for what a person can act on or be curious about, not for completeness: libtorrent tracks
- * about twenty flags and most of them describe choking state machinery. Transport and direction are
- * the two that explain the numbers next to them.
- */
 const TRANSPORT_TAG = { tcp: 'TCP', utp: 'uTP', webrtc: 'WebRTC' }
 
 const peerTags = (p: PeerInfo, intl: IntlShape): string[] => {
   const tags: string[] = []
-  // Both of these go through `inbound.ts`, which the strip's live inbound count also uses. Two copies
-  // of this rule would put two numbers about one thing on screen, disagreeing, with nothing to say
-  // which was right: the strip counting `localConnection` alone and this tagging the pair would
-  // differ for every peer we dialled after it first reached us.
+  // both through inbound.ts, which the strip's inbound count uses too, so the two never disagree
   tags.push(p.plugin ? intl.formatMessage({ id: 'Plugin', defaultMessage: 'Plugin' }) : TRANSPORT_TAG[peerTransport(p)])
   if (isInbound(p)) tags.push(intl.formatMessage({ id: 'incoming', defaultMessage: 'incoming' }))
   if (p.flags & (PEER_FLAG.rc4Encrypted | PEER_FLAG.plaintextEncrypted)) tags.push(intl.formatMessage({ id: 'encrypted', defaultMessage: 'encrypted' }))
@@ -378,7 +329,6 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
   const intl = useIntl()
   if (!loaded) return <p className="none">{intl.formatMessage({ id: 'Asking the engine…', defaultMessage: 'Asking the engine…' })}</p>
   if (!peers.length) return <p className="none">{intl.formatMessage({ id: 'Nobody is connected right now.', defaultMessage: 'Nobody is connected right now.' })}</p>
-  // busiest first, because that is the one a person is looking for
   const sorted = [...peers].sort((a, b) => (b.downloadRate + b.uploadRate) - (a.downloadRate + a.uploadRate))
   return (
     <div className="rows peers">
@@ -398,7 +348,7 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
             <span className="mono" dir="auto">{p.transport === 'webrtc' ? '' : p.endpoint}</span>
             <span className="tags">{peerTags(p, intl).map((tag) => <span className="tag" key={tag}>{tag}</span>)}</span>
           </span>
-          {/* arbitrary text a stranger chose, so it is rendered as text and never as markup */}
+          {/* arbitrary text a stranger chose, so never as markup */}
           <span className="client" dir="auto" {...typedHint(p.client)}>{p.client || intl.formatMessage({ id: 'unknown', defaultMessage: 'unknown' })}</span>
           <span className="num">{pct(p.progress)}</span>
           <span className="num">{p.downloadRate ? speed(p.downloadRate) : UNKNOWN}</span>
@@ -411,12 +361,7 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
   )
 }
 
-/**
- * A tracker's state in one word.
- *
- * `fails` is -1 when the tracker has never been contacted, which is a genuinely different thing
- * from zero failures and would read as "Working" if the two were collapsed.
- */
+/** `fails` is -1 for a tracker never contacted. */
 const trackerState = (tr: TrackerInfo, intl: IntlShape): { label: string, tone: 'ok' | 'warn' | 'idle' } => {
   if (tr.updating) return { label: intl.formatMessage({ id: 'Announcing…', defaultMessage: 'Announcing…' }), tone: 'idle' }
   if (tr.fails < 0) return { label: intl.formatMessage({ id: 'Not contacted', defaultMessage: 'Not contacted' }), tone: 'idle' }
@@ -457,7 +402,7 @@ const Trackers = ({ trackers, loaded }: { trackers: TrackerInfo[], loaded: boole
   )
 }
 
-/** Takes tracker urls, one per line, for a torrent in the session; those the engine refuses stay in the field. */
+/** The urls the engine refuses stay in the field. */
 const AddTrackers = ({ onAdd }: { onAdd: (urls: string[]) => Promise<string[]> }) => {
   const intl = useIntl()
   const [text, setText] = useState('')
@@ -492,18 +437,20 @@ const readHeight = (): number => {
   return DEFAULT_DOCK_HEIGHT
 }
 
+// .count opacity: 0.85 keeps the badge at 4.99:1 on an unselected tab, where 0.7 falls to 3.76:1.
+// .fact.has-bar: a grid, since a wrapping row would drop a long value under its label.
+// .peers and .trackers: a column as wide as its widest cell, header included (Turkish's GÖNDERENLER is 91px in Noto Sans).
+// .row.head background: opaque, or the rows scroll through the column names. Its .name inherits, or .row .name outweighs it.
+// .row .name .dim: TEXT_FAINT is only 4.435:1 on ELEVATED_BG, TEXT_MUTED 5.762:1.
+// .row .name .path: a basis of 0, or a path longer than the line wraps under the checkbox.
+// .tag background: one step brighter would take its 0.62rem label under AA.
+// .row button.idle: hidden but kept in the row, so the columns stay where they are.
+// max-width 700px: a peer's five numbers take 420px of a 358px pane, so .client, .wide and .bar go.
 export const dockStyle = css`
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /* Opaque, and the top edge is what separates it from the list.
-
-     This used to be 96% alpha over an 8px backdrop blur, which was frosting a 4% signal: the list
-     behind it was already all but gone, so the blur cost a compositing layer to soften something
-     nobody could see. ELEVATED_BG is only 1.05:1 against the surfaces above it, so BORDER_STRONG is
-     now the whole depth cue, which is the trade that makes the panel readable at any contrast
-     setting rather than only on a good screen. */
   border-top: 1px solid ${BORDER_STRONG};
   background: ${ELEVATED_BG};
 
@@ -525,12 +472,6 @@ export const dockStyle = css`
       transition: background 120ms ease;
     }
 
-    /* The whole affordance, so the jump has to be big.
-
-       A 46x3px bar in a 7px strip has no label, no border and no size change to fall back on: this
-       swap is the only thing saying the panel can be dragged, and it doubles as the active state
-       while dragging. It used to be a hue swap to the brand orange; with hue gone it has to be
-       brightness, and a small step would read as nothing, so it goes all the way to EMPHASIS. */
     &:hover::after,
     &[data-dragging]::after {
       background: ${EMPHASIS};
@@ -629,23 +570,11 @@ export const dockStyle = css`
         color: ${TEXT};
       }
 
-      /* selection is a step ABOVE the hover fill, not equal to it: hover brightens the label only,
-         so the open tab still reads as open while the pointer is anywhere in the strip */
       &[data-on] {
         background: ${CONTROL_ACTIVE_BG};
         color: ${TEXT};
       }
 
-      /*
-       * The badge dims rather than picking a colour, so that it tracks whatever state the tab is in
-       * instead of pinning one value and going wrong in two of the three.
-       *
-       * 0.7 was survivable when the label above it was #a39db3 on a translucent strip. It is not any
-       * more: the strip went to SUNKEN_BG and the label to TEXT_MUTED, and 0.7 of that over #0f0f0f
-       * composites to #6e6e6e, which is 3.76:1 on a 0.75rem badge, under the 4.5 this palette holds
-       * normal text to. 0.85 composites to #828282 and 4.99:1. The other two states were never the
-       * problem and keep their margin: hovered is 12.4:1, selected 8.1:1.
-       */
       .count {
         font-variant-numeric: tabular-nums;
         font-weight: 600;
@@ -697,8 +626,6 @@ export const dockStyle = css`
     border-bottom: 1px solid ${BORDER};
     font-size: 0.78rem;
 
-    /* the label has to stay dimmer than its value: in a two-column grid of facts that gap is the
-       only thing telling the eye which half is the question and which half is the answer */
     label {
       flex: none;
       color: ${TEXT_MUTED};
@@ -713,7 +640,6 @@ export const dockStyle = css`
     }
   }
 
-  /* a grid rather than a wrapping row, which would drop a long value under its label instead of the bar */
   .fact.has-bar {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -746,9 +672,6 @@ export const dockStyle = css`
     flex-direction: column;
   }
 
-  /* each column as wide as its widest cell, its name included, so a long name widens its column rather than running
-     past it: Turkish's GÖNDERENLER is 91 px in Noto Sans, German's DOWNLOAD 74 px in DejaVu Sans, which GitHub's runner
-     draws */
   .peers,
   .trackers {
     display: grid;
@@ -781,15 +704,10 @@ export const dockStyle = css`
       border-top: none;
     }
 
-    /* sticky so a long swarm keeps its column names while it scrolls */
     &.head {
       position: sticky;
       top: 0;
       z-index: 1;
-      /* the same OPAQUE token as the dock itself, and it has to stay that way: this used to be a
-         hand-computed twin of the panel's translucent fill, so the two could drift apart and leave
-         a mismatched band pinned over the rows. Any alpha here and the swarm scrolls through the
-         column names. */
       background: ${ELEVATED_BG};
       border-top: none;
       font-size: 0.65rem;
@@ -798,10 +716,6 @@ export const dockStyle = css`
       letter-spacing: 0.08em;
       color: ${TEXT_MUTED};
 
-      /* The .row .name rule below matches this row's first cell DIRECTLY, so it beats the colour
-         set here and inherited by every other header cell. Without this, ADDRESS and TRACKER
-         render at TEXT while CLIENT, HAS, DOWN and UP render at TEXT_MUTED: a 2.64:1 gap that
-         makes the first column name read as a value rather than as a label. */
       .name {
         color: inherit;
       }
@@ -815,26 +729,18 @@ export const dockStyle = css`
       gap: 8px;
       flex-wrap: wrap;
       overflow-wrap: anywhere;
-      /* full text weight: the endpoint, the tracker URL and the file name are what these tables are
-         for, and everything beside them is a number about them */
       color: ${TEXT};
 
-      /* The directory prefix, quieter than the file name it sits in front of but not TEXT_FAINT:
-         this dock is the app's one ELEVATED_BG panel, and TEXT_FAINT lands at 4.435:1 there, under
-         the 4.5 this palette holds normal text to. TEXT_MUTED is 5.762:1 and still 2.64:1 below the
-         TEXT above it, so the prefix stays subordinate to the name without going under AA. */
       .dim {
         color: ${TEXT_MUTED};
       }
 
-      /* or a native box takes the platform's accent, usually blue */
       input {
         flex: none;
         margin: 0;
         accent-color: ${EMPHASIS};
       }
 
-      /* a basis of 0, or a path longer than the line wraps under the file's box instead of beside it */
       .path {
         flex: 1;
         min-width: 0;
@@ -854,9 +760,6 @@ export const dockStyle = css`
       text-overflow: ellipsis;
       white-space: nowrap;
 
-      /* the only two hues left in this panel, and both are outcomes rather than progress. The third
-         tone trackerState can return, 'idle', deliberately has no rule: "Announcing…" and "Not
-         contacted" are neutral facts, so they inherit the muted colour above. */
       &.ok {
         color: ${OK};
       }
@@ -895,10 +798,6 @@ export const dockStyle = css`
       flex-wrap: wrap;
     }
 
-    /* No border, so the fill is the entire reason five chips read as five chips rather than as a run
-       of loose words. It takes CONTROL_HOVER_BG rather than the resting control fill because even
-       that is only about 1.25:1 off the panel; going one step brighter would push the 0.62rem label
-       under AA, so this is as loud as the chip gets while its text stays readable. */
     .tag {
       border-radius: 2px;
       padding: 1px 7px;
@@ -930,7 +829,6 @@ export const dockStyle = css`
     }
   }
 
-  /* kept in the row, so the columns stay where they are */
   .row button.idle {
     visibility: hidden;
   }
@@ -1000,8 +898,6 @@ export const dockStyle = css`
       grid-template-columns: 1fr;
     }
 
-    /* a peer's totals, a tracker's tier and a file's bar too, or a phone has no room for an address, a URL or a name: a
-       peer's five numbers take 420 px of a 358 px pane */
     .row .client,
     .row .wide,
     .row .bar {
@@ -1019,11 +915,11 @@ export const TorrentDetailDock = ({
   t, handle, saving, onSave, onDelete, onClose,
 }: {
   t: Torrent
-  /** The engine handle, or null for a torrent that is not in the session (a library ghost). */
+  /** Null for a torrent that is not in the session (a library ghost). */
   handle: number | null
   saving: Record<number, number>
   onSave: (index: number) => void
-  /** Deletes the `bytes` of `file` only it holds, once the person agrees, and says whether it did. */
+  /** `bytes` are those only `file` holds. Says whether the person agreed. */
   onDelete?: (file: TorrentFile, bytes: number) => Promise<boolean>
   onClose: () => void
 }) => {
@@ -1036,13 +932,7 @@ export const TorrentDetailDock = ({
   const client = getTorrentClient()
   const onWanted = handle == null || t.ephemeral ? null : (wanted: number[] | undefined) => client.setPlan(handle, { wanted, firstLast: t.firstLast })
 
-  /**
-   * Resizing by pointer, on the window rather than on the grip.
-   *
-   * Pointer capture would keep the events coming, but the grip is 7px tall and a fast drag leaves
-   * it behind before capture is established. Listening on the window for the duration is what makes
-   * the drag survive the pointer outrunning the handle.
-   */
+  // On the window rather than with pointer capture on the grip: a fast drag leaves its 7px before capture is established
   const startResize = useCallback((e: React.PointerEvent) => {
     e.preventDefault()
     dragging.current = true
@@ -1050,7 +940,6 @@ export const TorrentDetailDock = ({
     const startHeight = height
     let latestHeight = startHeight
     const move = (ev: PointerEvent) => {
-      // dragging UP grows the dock, since it is anchored to the bottom of the page
       latestHeight = clampDockHeight(startHeight + (startY - ev.clientY))
       setHeight(latestHeight)
     }
@@ -1065,15 +954,12 @@ export const TorrentDetailDock = ({
     window.addEventListener('pointerup', up)
   }, [height])
 
-  // Escape closes it, which is the shortcut anyone tries first on a panel like this
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // claimed already by the list's bulk selection, which an Escape clears first
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      // `target` is the window itself for a window-dispatched event, and Window has no closest(),
-      // so this has to be checked for an Element rather than cast to one
+      // `target` is the window itself for a window-dispatched event, and Window has no closest()
       const target = e.target
-      // never steal Escape from a field or a dialog that is using it
       if (target instanceof Element && target.closest('input, textarea, dialog, [role="menu"]')) return
       onClose()
     }
@@ -1113,8 +999,7 @@ export const TorrentDetailDock = ({
       </div>
       <div className="pane">
         {tab === 'general' && <General t={t} storageBytes={detail.storageBytes} availability={detail.availability}/>}
-        {/* no handle means no bytes on this device, so Save would name a torrent the engine has
-            never heard of and open a browser download that can only sit at zero and abort */}
+        {/* without a handle the engine does not know this torrent, and a Save would open a download that sits at zero */}
         {tab === 'files' && (
           <Files
             key={t.id}

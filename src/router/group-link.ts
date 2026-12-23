@@ -36,22 +36,16 @@ const VERSION = 1
 const MAX_BODY = 4 * 1024 * 1024
 const V1 = 1, V2 = 2
 
-/** A torrent handed to the builder: its shareable magnet, and whether its `.torrent` says private. */
 export type LinkTorrent = { magnet: string, private?: boolean }
 
 export type BuiltGroupLink = {
-  /**
-   * Null whenever the link would not read back: no torrent carried, more than MAX_LINK_TORRENTS, an empty name, or a
-   * body past 4 MiB.
-   */
+  /** Null whenever the link would not read back: none carried, more than MAX_LINK_TORRENTS, an empty name, a body past 4 MiB. */
   link: string | null
-  /** The torrents the link carries, each once, or would carry past the cap. */
+  /** Each once, also when past the cap. */
   count: number
-  /** Private torrents, which never go in a link. */
   privateLeftOut: number
 }
 
-/** A link read back: the group's name, and per torrent its info hash as the library keys it and the magnet to add. */
 export type LinkedGroup = { name: string, torrents: { infoHash: string, magnet: string }[] }
 
 const encoder = new TextEncoder()
@@ -124,9 +118,8 @@ const readVarint = (bytes: Uint8Array, at: { i: number }): number => {
 }
 
 /**
- * The link for a group, built from each torrent's shareable magnet. Private torrents are left out and counted, a
- * torrent named twice goes in once, and one whose magnet cannot be carried (no hash this format holds, or two of one
- * kind) is left out. Torrents are written sorted by their parameters, so the same group gives the same link.
+ * Private torrents are left out and counted, and one whose magnet this format cannot hold is left out. Torrents are
+ * written sorted, so the same group gives the same link.
  */
 export const buildGroupLink = (name: string, torrents: LinkTorrent[]): BuiltGroupLink => {
   let privateLeftOut = 0
@@ -152,14 +145,11 @@ export const buildGroupLink = (name: string, torrents: LinkTorrent[]): BuiltGrou
   const body = encoder.encode(kinds + name.replace(/[\r\n]+/g, ' ') + '\n' + kept.map((t) => t.line + '\n').join(''))
   const record = new Uint8Array([...head, ...hashes.flatMap((h) => [...h]), ...deflateSync(body, { level: 9, dictionary: DICTIONARY })])
   const payload = toBase64Url(record)
-  // a link is offered only when it reads back, so no reader ever meets one this builder wrote and it refuses
+  // a link is offered only when it reads back, so no reader ever refuses one this builder wrote
   return { link: readGroupLink(payload) ? GROUP_LINK_PREFIX + payload : null, count, privateLeftOut }
 }
 
-/**
- * The group a link's fragment (the text after `#`) names, or null for anything the format refuses, a link cut short
- * included: never a part of a group.
- */
+/** The group in a link's fragment (the text after `#`), or null for anything the format refuses: never a part of a group. */
 export const readGroupLink = (fragment: string): LinkedGroup | null => {
   try {
     if (!/^[\w-]+$/.test(fragment)) return null

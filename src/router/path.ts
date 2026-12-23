@@ -11,48 +11,16 @@ export enum Route {
   SETTINGS = 'SETTINGS'
 }
 
-/**
- * What /watch and /download accept.
- *
- * THE PATH PICKS THE PAGE: /watch is the player, /download is the download page. A `mode` parameter
- * used to do that job and is gone from both halves, written and read.
- *
- * `files` is the download page's selection (`all`, `3`, `0-4`, `0,2,5`); `fileIndex` names the
- * single file the player opens, and the download page falls back to it so that swapping /watch for
- * /download on an existing watch URL downloads what that URL was playing.
- *
- * The torrent arrives as either `m` (the packed form, see magnet-codec) or `magnet` (base64 of the
- * magnet URI, which is what README publishes and what every link written before the packed form
- * exists still carries). Both are read; only the shorter one is ever written.
- *
- * Nothing else. A link ASKS for a torrent and for files within it; it never describes them. It used
- * to carry `f`, a compressed copy of the file list for the download page to draw before metadata
- * arrived, which meant a second list that could be shown and never acted on, and on a single-file
- * release cost 38 per cent of the URL to add a file extension.
- */
-/**
- * What /add accepts, which is deliberately almost nothing.
- *
- * A magnet, and optionally a name for the case where the magnet carries no `dn`. Nothing that
- * changes what happens: the page's whole job is to show a person what a stranger is proposing and
- * wait for them, so a parameter that could pre-agree to anything would defeat it.
- */
+// Nothing here may change what happens: /add shows a person what a stranger proposes and waits for them
 type AddOptions = { magnet: string, name?: string }
-
+// `m` is the packed magnet and `magnet` its base64 (magnet-codec.ts). `files` is the download page's selection, and without
+// it that page takes `fileIndex`, so swapping /watch for /download downloads the file the link was playing.
 type EmbedSource = { magnet: string } | { m: string } | { torrentFile: string }
-/** No `mode`: the path is what chooses the page, and neither page reads a parameter for it. */
 type EmbedOptions = EmbedSource & LinkLanguages & { fileIndex?: string, files?: string, anime?: '0' | '1' }
 
 /**
- * What the library page accepts, which is one torrent to open when it loads.
- *
- * `torrent` is an INFO HASH rather than a row id. A row id is a libtorrent handle, which is a counter
- * inside one session and names a different torrent in the next one, so a link carrying one would open
- * whatever the engine happened to assign that number to by the time somebody clicked it.
- *
- * Written by the embedded player, so a viewer watching a release inside somebody else's page has a
- * way back to the whole torrent in Ripple itself. Its magnet rides along for a tab that cannot take
- * the torrent from the player: that one offers the add dialog.
+ * `torrent` is an info hash, never a row id: that is a libtorrent handle, which names another torrent in the next session.
+ * `magnet` is for a tab that cannot take the torrent from the player, which offers the add dialog instead.
  */
 type HomeOptions = { torrent?: string, magnet?: EncodedMagnet | null }
 
@@ -81,13 +49,12 @@ const RouterRoutes = {
 } as const
 
 /**
- * A watch or download link, its parameters after the `#`. A browser never sends that part, so the host (Cloudflare)
- * is not told which torrent and files a visit is about; in the query it got them in the request line, with the
- * visitor's address. Links written before carry them in the query, which `linkParams` still reads.
+ * The parameters go after the `#`, which a browser never sends, so the host is not told which torrent and files a visit is
+ * about.
  */
 export const linkPath = (route: Route.WATCH | Route.DOWNLOAD, params: URLSearchParams) => `${RouterRoutes[route]}#${params}`
 
-/** A watch or download link's parameters, from after the `#` and from the query, where a name in both is the `#`'s. */
+/** Reads the query too, which older links use. A name in both is the `#`'s. */
 export const linkParams = ({ search, hash }: { search: string, hash: string }) =>
   new URLSearchParams([...new URLSearchParams(hash.slice(1)), ...new URLSearchParams(search)])
 

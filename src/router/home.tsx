@@ -128,31 +128,21 @@ const GITHUB = 'GitHub'
 const REPOSITORY = 'https://github.com/banou26/ripple'
 const LOGO = new URL('../assets/logo.svg', import.meta.url).href
 
-/** Up to this width the header is a phone's: one row, Create an icon. */
 const PHONE_MAX = 700
-/** From this width the header shows the Ripple wordmark beside the logo; narrower screens show the logo alone. */
 const WORDMARK_MIN = 800
-/** The add field's floor wherever it is open: a phone's row that leaves it less folds it to its glyph until it is used. */
+// the add field's floor wherever it is open: a phone's row that leaves it less folds it to its glyph until it is used
 const FIELD_FLOOR = 240
-/** From this width Create a torrent shows its words; under it, its icon, with the words as its hint. */
 const CREATE_WORDS_MIN = 960
 const BUILD = `v${__APP_VERSION__} · ${__COMMIT_HASH__.slice(0, 7)}`
 /**
- * A group's name inside a sentence, between a first strong isolate and its end (U+2068, U+2069), so a right-to-left
- * name keeps the sentence in order and a U+202E in a name someone sent turns only the name.
+ * U+2068 and U+2069 around a group's name, so a right-to-left name keeps the sentence in order and a U+202E in a name
+ * someone sent turns only the name.
  */
 const isolated = (name: string) => `\u2068${name}\u2069`
 
 /**
- * Whether a drag carries something this page could actually add.
- *
- * Files are a .torrent, and `text/uri-list` is what a link dragged out of another page or another
- * browser carries, which is how a magnet arrives. A selection dragged around inside a text field
- * carries `text/plain` and `text/html` and NOT `text/uri-list`, so gating on these two keeps the
- * page from lighting up for a gesture aimed at nothing.
- *
- * A magnet dragged as bare text out of an editor is therefore not announced, but it still drops:
- * this only decides the highlight, never what `acceptDrop` will take.
+ * Files are a .torrent, and `text/uri-list` is a link dragged from another page, as a magnet is. A text selection carries
+ * neither. This decides only the highlight: a magnet dragged as bare text still drops.
  */
 const droppable = (data: DataTransfer | null): boolean => {
   const types = data?.types
@@ -162,9 +152,8 @@ const droppable = (data: DataTransfer | null): boolean => {
 
 type AddOutcome = 'added' | 'declined' | 'already' | 'failed'
 
-/** What the add dialog asks about: a .torrent, or a magnet, whose .torrent the engine is asked for. */
 type PendingAdd = {
-  /** The magnet it came by. A .torrent has none: one made from it can carry a private key, and the library is synced. */
+  /** A .torrent has none: one made from it can carry a private key, and the library is synced. */
   magnet?: string
   infoHash: string
   name: string
@@ -175,7 +164,6 @@ type PendingAdd = {
   settle?: (outcome: AddOutcome) => void
 }
 
-/** A magnet waiting for the add dialog, which reads its name and info hash when its turn comes. */
 type QueuedMagnet = Pick<PendingAdd, 'external' | 'from' | 'settle'> & { magnet: string }
 
 
@@ -234,9 +222,7 @@ const SYNC_DETAIL = defineMessages({
 const SyncStat = ({ state }: { state: SyncState }) => {
   const intl = useIntl()
   const { status, reason } = state
-  // A signed-out user is not having a problem, so nothing is shown. Every other state is, including
-  // the ones that used to be silent: a library that is quietly not being backed up looks exactly
-  // like one that is, which is the worst way for this to fail.
+  // every state but signed out is shown: a library that is quietly not backed up looks exactly like one that is
   if (status === 'off') return null
   const label = status === 'syncing' ? intl.formatMessage({ id: 'Syncing…', defaultMessage: 'Syncing…' })
     : status === 'error' ? intl.formatMessage({ id: 'Sync failed', defaultMessage: 'Sync failed' })
@@ -249,18 +235,10 @@ const SyncStat = ({ state }: { state: SyncState }) => {
   )
 }
 
-/**
- * Whether peers out there can open a connection TO us, which decides how many of them we ever meet.
- *
- * A port is reserved on the relay before the engine starts and libtorrent announces that exact
- * number, so `port` being set is what separates "peers can dial us" from "we can only dial out".
- * `inbound` counts the ones that have, split by transport because uTP and TCP fail independently:
- * uTP arrives through the DHT's implied port while TCP depends on the announced number being real.
- */
 /** Exported for its own test: a stat that throws takes the whole route with it. */
 export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: {
   reachable: Reachability | null
-  /** Peers dialled in RIGHT NOW. Defaults to none so an older engine renders the port and no count. */
+  /** Peers dialled in RIGHT NOW. None by default, so an older engine renders the port and no count. */
   inboundNow?: InboundNow
   /** `useAccount()`'s answer: the offer to sign in waits for it to say no account is connected. */
   account?: Pick<Account, 'ready' | 'info'>
@@ -268,52 +246,21 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: 
   const intl = useIntl()
   if (!reachable) return null
   const { port, inbound, listenFailed } = reachable
-  /**
-   * An engine older than 0.3.13 sends neither of these, and this component has to survive that.
-   *
-   * A deploy is never atomic. The page can be the new build while the engine chunk behind it is
-   * still the one the service worker cached, and `engine-share` lets a tab receive state from
-   * whichever OTHER tab owns the engine, which during a rollout is routinely the old one. This
-   * shipped without the guard and took the whole route down with
-   * `Cannot read properties of undefined (reading 'some')`, because a crash in a stat strip is a
-   * crash in the page that contains it.
-   *
-   * `portOpen` defaults to TRUE on an old engine, not false: it cannot tell us, and claiming the
-   * port is closed would be inventing a fault out of a missing field.
-   */
+  // An engine older than 0.3.13 sends neither, and during a rollout a new page can be served by an old engine, from the
+  // service worker's cache or another tab. `portOpen` is then true, since a missing field is no evidence of a closed port.
   const listeners = reachable.listeners ?? []
   const portOpen = reachable.portOpen ?? true
   const failed = listenFailed.length > 0
   const detail = inboundLabel(inboundNow)
   // the relays refuse a TCP listener without an account, while the UDP socket keeps the port and `portOpen` true
   const needsAccount = !!account?.ready && !account.info && listeners.some((l) => l.authRequired)
-  // The announced port is fixed for the session and the sockets holding it are not, so a reserved
-  // port is not by itself evidence anyone can still reach it. `portOpen` is the live half: after a
-  // dropped tunnel the acceptor heals itself, and until it does this readout would otherwise keep
-  // naming a dead number with exactly the confidence it had when the number worked.
+  // the port is fixed for the session and its sockets are not: after a dropped tunnel `portOpen` is false until they heal
   const healing = !!port && !portOpen && listeners.some((l) => l.healing)
   // its colon ahead of its digits in a right to left line too, as a message's `:{port}` gets from src/i18n
   const colonPort = `:${port}`
   const portText = <span dir="ltr">{colonPort}</span>
-  /**
-   * `:41337 · 2 tcp · 1 utp`: the port written the way it is everywhere else, then who is dialled in
-   * THROUGH it right now, split by transport.
-   *
-   * The count used to be `reachable.inbound`, which is a running total of every connection accepted
-   * since the session started. That is the right number for "does inbound work at all" and the wrong
-   * one for a strip cell read beside a torrent's peer count, and it was reported as a bug twice: once
-   * as `69 tcp · 19 utp` against a torrent connected to one peer, and again as `3 tcp` after a unit
-   * was appended to it. Two attempts to fix the WORDING both failed, because the number itself was
-   * answering a different question from the one being asked of it.
-   *
-   * So it is a live count now, from `inbound.ts`, counted off the peer lists because the engine has
-   * no session-level live figure. The running total moves to the tooltip, where it is still worth
-   * having: a port that has accepted connections is proven reachable even when nobody is on it this
-   * second, and that is what the highlight below is keyed to rather than the live count.
-   *
-   * The split stays either way: which of uTP and TCP is carrying is what somebody checking their
-   * connection came here to see.
-   */
+  // The live count, not `reachable.inbound`, which totals every connection accepted this session and goes in the tooltip.
+  // Split by transport, since uTP and TCP fail independently.
   const label =
     failed ? intl.formatMessage({ id: 'Failed', defaultMessage: 'Failed' })
     : !port ? intl.formatMessage({ id: 'Unreachable', defaultMessage: 'Unreachable' })
@@ -321,11 +268,6 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: 
     : !portOpen ? intl.formatMessage({ id: ':{port} · closed', defaultMessage: ':{port} · closed' }, { port })
     : !detail ? portText
     : <>{portText}{` · ${detail}`}</>
-  /*
-   * The tooltip carries what the label cannot: the session total. "Nobody is connected in right now"
-   * is not the same as "nothing has ever reached this port", and only the second is a reason to go
-   * looking at a router.
-   */
   const withTotal = (sentence: string) => inbound > 0
     ? intl.formatMessage({ id: '{sentence} {count} accepted this session.', defaultMessage: '{sentence} {count} accepted this session.' }, { sentence, count: inbound })
     : sentence
@@ -341,8 +283,7 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: 
   return (
     <div className={'stat inbound' + (failed || (!!port && !portOpen) ? ' error' : '')} {...hint(title)}>
       <label>{intl.formatMessage({ id: 'Inbound', defaultMessage: 'Inbound' })}</label>
-      {/* the port stays visible once peers arrive: it is what a user checks against a router or a
-          firewall, and hiding it exactly when the feature starts working is the wrong trade */}
+      {/* the port stays once peers arrive: it is what a person checks against a router or a firewall */}
       {/* in the value's line box, so the cell keeps the height of its neighbours and its label stays level with theirs */}
       {needsAccount
         ? <strong><button type="button" {...hint(title)} onClick={() => { connect().catch(() => {}) }}>{intl.formatMessage({ id: 'Sign in to FKN', defaultMessage: 'Sign in to FKN' })}</button></strong>
@@ -351,7 +292,6 @@ export const ConnectionStat = ({ reachable, inboundNow = NO_INBOUND, account }: 
   )
 }
 
-/** Exported for its own test. */
 export const DhtStat = ({ nodes }: { nodes: number }) => {
   const intl = useIntl()
   return (
@@ -362,7 +302,6 @@ export const DhtStat = ({ nodes }: { nodes: number }) => {
   )
 }
 
-/** A total speed in the strip, in its direction's hue only while bytes move. Exported for its own test. */
 export const SpeedStat = ({ dir, big, bps, room, label }: { dir: 'down' | 'up', big?: boolean, bps: number, room: string, label: string }) => (
   <div className={'stat' + (big ? ' big' : '') + ` rate ${dir}` + (bps > 0 ? ' live' : '')}>
     <label>{label}</label>
@@ -370,17 +309,30 @@ export const SpeedStat = ({ dir, big, bps, room, label }: { dir: 'down' | 'up', 
   </div>
 )
 
-/**
- * Exported so a row can be measured on its own.
- *
- * Every rule below is scoped to this one element, so a TorrentRow rendered anywhere else has no
- * styles at all: it still renders, and every box it reports is at the origin with no size. A test
- * that measures such a row is measuring nothing, so it has to mount this around it.
- */
-
+// Exported for tests that measure a row: every rule is scoped to this element, so a row outside it has no styles.
+//
+// [data-room]: the texts a live figure can show, one per line, so it keeps the room of the widest in any font. A fixed width
+// does not: 5.4em holds 999.9 MB/s in Noto Sans Bold (5.35em), not in DejaVu Sans Bold (6.23em). Its ::after needs
+// min-width, since overflow makes it a scroll container, whose automatic minimum in a grid is 0.
+// .logo img filter: the file's own blues are 1.8:1 on the bar.
+// .file-button input: sized to nothing, since display: none would take the file picker out of the tab order.
+// .fades: drawn over the line, since a mask also cut away the quota offer the VPN switch raises under it.
+// .line padding: or the scroll cuts the VPN switch's overhanging target and the focus rings.
+// .vpn strong::after: no room kept for its widest word, which would be a gap before the next readout, 73px in English.
+// .inbound button line-height: normal makes room for a fallback font, 0.7px taller (Devanagari, WebKit on macOS 15).
+// svg.graph: a class, never a bare svg, which has the specificity of the VPN readout's own glyph rule: the later one inserted
+// wins, and Emotion inserts in the order pages are visited.
+// main margin-top: a scroller's padding scrolls away with its content.
+// main min-height: a card, or the column names and two rows, when the details take the rest of a short window.
+// .bar .fill: no width transition. The width moves on every engine tick, so one never ends (23 against 9 ms/s of main thread).
+// footer .on:hover: the outline, since CONTROL_HOVER_BG is darker than CONTROL_ACTIVE_BG and would dim an active toggle.
+// .bulk-bar: sticky for a phone, where the page scrolls and the list ends below the window.
+// Phone, iframe: fkn.app's pill cannot narrow, since its words wrap, so it is scaled down under 360px.
+// Phone, data-folded: the controls the open field covers stay in the row, hidden, so its measured room holds, and in the tab
+// order. A field typed in the other direction than the page's has the glyph at its end.
+// Phone, main: room for a row, unless the details are open (a later sibling, maybe after the bulk bar): they would open
+// below the fold.
 export const style = css`
-  /* dvh minus whatever the broker reserved at the top, so docking its header does not push the
-     footer under the fold. See the root rule in index.tsx for what writes the variable. */
   height: calc(100dvh - var(--fkn-inset-top, 0px));
   display: flex;
   flex-direction: column;
@@ -394,16 +346,6 @@ export const style = css`
     text-decoration: none;
   }
 
-  /*
-   * A live figure keeps the room of the widest text it can show, so its changing never shoves what
-   * sits beside it. data-room carries those texts one per line, laid under the figure with no height,
-   * so the box is as wide as the widest of them in whatever font draws the page.
-   *
-   * Measured in the page rather than written as a width, because a width fits one font and one
-   * language: 5.4em held 999.9 MB/s in Noto Sans Bold (5.35em), not in DejaVu Sans Bold (6.23em),
-   * which is system-ui on a Linux machine without Noto, GitHub's runner among them, and not in
-   * Japanese, whose 999.9 MB/秒 is 5.85em in Noto Sans itself.
-   */
   [data-room] {
     display: inline-grid;
 
@@ -413,8 +355,6 @@ export const style = css`
       overflow: hidden;
       visibility: hidden;
       white-space: pre;
-      /* overflow makes this a scroll container, whose automatic minimum width in a grid is 0, so a
-         phone's narrow row would shrink the box below its room and wrap the figure onto a second line */
       min-width: max-content;
     }
   }
@@ -437,8 +377,6 @@ export const style = css`
     gap: 12px;
     padding: 12px 18px;
     padding-top: max(12px, var(--fkn-cover-height, 0px));
-    /* opaque rather than frosted: the bar has to hide the list scrolling under it, and a flat fill
-       does that at any contrast setting where a blur only softened it */
     background: ${SURFACE_BG};
     border-bottom: 1px solid ${BORDER};
 
@@ -459,8 +397,6 @@ export const style = css`
         white-space: nowrap;
       }
 
-      /* The file's own slate blues measure 1.8:1 on this bar, so they are drawn inverted with the hue kept, which is
-         the light blue they become in a dark reader. */
       img {
         height: 30px;
         width: auto;
@@ -489,20 +425,6 @@ export const style = css`
       }
     }
 
-    /**
-     * One field, the way a search bar is one field.
-     *
-     * It used to be three controls in a row: the input, an Add button and an Open file button. They
-     * could not shrink, so they took every pixel out of the only flexible item, and the field
-     * measured 52px at a 900px viewport and 34px at 800px, where the form overflowed and the
-     * document grew a horizontal scrollbar. Widening the field was treating the symptom; the actual
-     * problem was three things competing for one row to say one thing.
-     *
-     * So the actions moved INSIDE the field as icons, which is the shape everybody already knows
-     * from a browser's address bar, and the two buttons that used to carry words carry a tooltip
-     * instead. Create, the gear and the account beside it squeeze it down to the floor below.
-     */
-    /* the field's floor wherever it is open: its icons and the start of its hint, which ends in an ellipsis below this */
     form {
       flex: 1;
       display: flex;
@@ -518,19 +440,15 @@ export const style = css`
       padding-block: 3px;
       padding-inline: 18px 5px;
       border-radius: 999px;
-      /* a hole punched in the header, and an outline bright enough to be the only thing saying a
-         control is here, which is all a bare pill has left once there is no accent to lean on */
       background: ${SUNKEN_BG};
       border: 1px solid ${BORDER_INTERACTIVE};
       transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 
-      /* the ring belongs to the pill, not to the bare input inside it */
       &:focus-within {
         border-color: ${FOCUS_RING};
         box-shadow: 0 0 0 3px ${FOCUS_RING};
       }
 
-      /* the same bright edge the page-wide overlay uses, so a drag reads as landing in one place */
       &[data-drop] {
         border-color: ${EMPHASIS};
         border-style: dashed;
@@ -542,7 +460,6 @@ export const style = css`
         display: none;
       }
 
-      /* the text itself: no chrome of its own, since the pill around it is the control */
       input:not([type='file']) {
         flex: 1;
         min-width: 0;
@@ -558,9 +475,6 @@ export const style = css`
         &::placeholder { color: ${TEXT_MUTED}; }
       }
 
-      /* A hairline between the text and the actions, the way an address bar separates them. The
-         stronger of the two line tokens, because this one sits on the sunken fill rather than on a
-         surface, and BORDER against that is 1.3:1, which is nothing. */
       .sep {
         flex: none;
         width: 1px;
@@ -570,14 +484,6 @@ export const style = css`
       }
     }
 
-    /**
-     * The actions, as round icon buttons.
-     *
-     * Each one keeps a title AND an aria-label: dropping the words is a real cost to anyone who has
-     * not seen this shape before, and a tooltip is the cheapest way to pay it back. The file one is
-     * a label wrapping an input rather than a button, so it needs the cursor and the focus ring a
-     * button would have given it.
-     */
     .icon {
       flex: none;
       display: inline-flex;
@@ -600,32 +506,19 @@ export const style = css`
         color: ${TEXT};
       }
 
-      /* outline: none above means this ring IS the focus indicator, so it is drawn at full strength
-         rather than at the alpha the old accent ring used */
       &:focus-visible {
         outline: none;
         box-shadow: 0 0 0 2px ${FOCUS_RING};
       }
 
-      /**
-       * A control that cannot act has to LOOK like one.
-       *
-       * Add is disabled whenever the field holds nothing to add. It used to keep its full contrast
-       * and its hover while disabled, so pressing it was indistinguishable from pressing a live
-       * button that silently did nothing. That is the whole of "Add does nothing".
-       */
       &:disabled,
       &[aria-disabled='true'] {
         opacity: 0.35;
         cursor: default;
       }
 
-      /* the submit, at full brightness against its muted neighbour so the one action that commits is
-         the one that reads as an action */
       &.go:not(:disabled) { color: ${TEXT}; }
 
-      /* the file picker's own input, sized to nothing rather than display:none, which would take it
-         out of the tab order and leave the only .torrent picker unreachable without a mouse */
       &.file-button {
         position: relative;
         overflow: hidden;
@@ -642,7 +535,6 @@ export const style = css`
       }
     }
 
-    /* header-level actions, outside the add form, as square icon buttons as tall as the account's button */
     .tool {
       flex: none;
       display: inline-flex;
@@ -673,8 +565,6 @@ export const style = css`
       display: none;
     }
 
-    /* plugins' buttons that do not fit beside the rest take a row of their own below it, out of its flow, so nothing of
-       that row moves: the bar grows by one of their rows and a gap */
     &[data-plugins-wrapped] {
       padding-bottom: calc(12px + 38px + 12px);
 
@@ -699,14 +589,6 @@ export const style = css`
     }
   }
 
-  /**
-   * A plane on the page: the stats panel, the storage warnings, every torrent row.
-   *
-   * Flat and opaque. This used to be a translucent fill, a frosting blur and a three-layer shadow
-   * stack (a light ring, a drop shadow and an inset highlight) doing the work of saying "this is a
-   * card". The border does that on its own, it costs one hairline instead of four paint layers, and
-   * nothing scrolling underneath ghosts through it any more.
-   */
   .surface {
     background: ${SURFACE_BG};
     border: 1px solid ${BORDER};
@@ -717,13 +599,10 @@ export const style = css`
     margin: 14px 16px 0;
     padding: 14px 18px;
     border-radius: 8px;
-    /* the frame and the heading are the whole "this is a caution" signal, and they are the one place
-       on the page a hue is still spent */
     border: 1px solid ${WARN};
     display: flex;
     flex-direction: column;
     gap: 4px;
-    /* a file's name has no space to break at */
     overflow-wrap: anywhere;
 
     strong { color: ${WARN}; font-size: 0.95rem; }
@@ -747,7 +626,6 @@ export const style = css`
       }
     }
 
-    /* a line for each torrent made here, its name wrapping inside its own button */
     .source {
       display: flex;
       gap: 8px;
@@ -755,8 +633,6 @@ export const style = css`
       button:last-child { flex: none; }
     }
 
-    /* Recoverable on its own, so it reads as a notice rather than an alarm: the caution hue comes
-       off both the frame and the heading and it goes back to being a neutral card. */
     &.offline {
       border-color: ${BORDER_STRONG};
 
@@ -773,10 +649,6 @@ export const style = css`
     padding: 14px 18px;
     border-radius: 8px;
 
-    /* The speeds and the rest are two lines, side by side where they fit and one above the other where they do not, so
-       the strip is never more than two rows. A line too long for its row scrolls sideways, faded at an end with more past
-       it. The fades are drawn over the line rather than masking it: a mask also cut away the quota offer the VPN switch
-       raises under it. */
     .readouts {
       flex: 0 1 auto;
       min-width: 0;
@@ -806,7 +678,6 @@ export const style = css`
       &[data-more-start]::before, &[data-more-end]::after { visibility: visible; }
     }
 
-    /* padded so the VPN switch's target, which overhangs its box, and a focus ring are not cut by the scroll */
     .line {
       display: flex;
       align-items: center;
@@ -820,8 +691,6 @@ export const style = css`
       > * { flex: none; }
     }
 
-    /* The VPN's word at its own width, not the room of its widest: it starts a line, so the room was a gap before the
-       next readout, 73 px in English on a phone. Only the readouts after it move, when its state changes. */
     .vpn strong::after {
       content: none;
     }
@@ -845,8 +714,6 @@ export const style = css`
         white-space: nowrap;
       }
 
-      /* the number is identical in both states, so without a colour the low state would be the same
-         pixels as the healthy one; this is a caution and it keeps the caution hue */
       &.storage.low strong {
         color: ${WARN};
       }
@@ -857,7 +724,6 @@ export const style = css`
         color: ${TEXT};
       }
 
-      /* a speed takes its direction's hue only while bytes move, so an idle library stays quiet */
       &.down.live strong { color: ${STATE_DOWN}; }
       &.up.live strong { color: ${STATE_UP}; }
 
@@ -869,10 +735,6 @@ export const style = css`
         color: ${WARN};
       }
 
-      /* Underlined always, not only on hover. It repeats the label's size, weight and casing, so with
-         the accent gone the underline is the only thing left saying it is a link. That frees colour
-         to do the hover instead: it rests a tier down and climbs to the top one under the cursor,
-         which is the whole feedback this link gets. */
       &.quota a, &.inbound button {
         font-size: 0.62rem;
         font-weight: 700;
@@ -891,8 +753,6 @@ export const style = css`
         border: none;
         background: none;
         font-family: inherit;
-        /* set, since normal makes room for the fallback font that draws the words (Devanagari in WebKit on macOS 15),
-           which made the cell 0.7 px taller than with the port */
         line-height: 1.2;
         cursor: pointer;
 
@@ -908,24 +768,6 @@ export const style = css`
       }
     }
 
-    /*
-     * A CLASS, not a bare element selector, and the class exists for this rule alone.
-     *
-     * This panel holds several readouts that carry their own glyphs, so a bare element selector here reached
-     * all of them and laid a 13px icon out in the graph's 120px box. That is not a hypothetical
-     * either: it was reported as the VPN readout's info icon "becoming massive", and it only showed
-     * up when arriving from the download page.
-     *
-     * WHY THE ROUTE MATTERED, because that is the part worth remembering. Emotion inserts a
-     * component's rules the first time it renders, so the stylesheet order follows the order pages
-     * were visited. This rule and the VPN readout's own override have EQUAL specificity, so whichever was
-     * inserted last wins. On a direct load home renders first and the override wins; the download
-     * page mounts the same VPN readout with none of these rules present, so arriving from there
-     * inserts them the other way round and this rule wins instead.
-     *
-     * Overriding harder would have worked and would have left the trap set for the next glyph added
-     * to this panel. Naming what the rule is actually for removes it.
-     */
     svg.graph {
       flex: 1;
       min-width: 120px;
@@ -948,12 +790,8 @@ export const style = css`
     display: flex;
     flex-direction: column;
     gap: 10px;
-    /* the top room is a margin because a scroller's padding scrolls away with its content: a
-       scrolled card then leaves view 14px below whatever sits above, not flush against it */
     margin-top: 14px;
     padding: 0 16px 14px;
-    /* a card's name and numbers, or the column names and two rows, when the details take the rest
-       of a short window; with less the list is a sliver of half drawn column names */
     min-height: 8rem;
 
     &:has(> .torrent-table) {
@@ -961,7 +799,6 @@ export const style = css`
     }
   }
 
-  /* a group's heading and count, a sibling of the cards under it */
   .group-head {
     flex: none;
     margin: 4px 0 0;
@@ -1030,7 +867,6 @@ export const style = css`
       border-radius: 0;
     }
 
-    /* Stacked under-card lip signals a closed container holding rows even when count is 1. */
     &:not([data-expanded='true']):not([data-drop='after']):not([data-drop='into'])::after {
       content: '';
       position: absolute;
@@ -1115,8 +951,6 @@ export const style = css`
   }
 
   .torrent, .sample {
-    /* the row whose details are in the dock, marked clearly enough to find at a glance in a long
-       library without shouting over the rest of it */
     &.selected {
       border-color: ${BORDER_INTERACTIVE};
       background: ${CONTROL_BG};
@@ -1130,14 +964,11 @@ export const style = css`
     position: relative;
     border-radius: 8px;
     padding: 10px 12px;
-    /* a ROW at the top level, so the picture is a column of its own spanning the whole card rather
-       than a thing beside one line of it */
     display: flex;
     align-items: stretch;
     gap: 12px;
     transition: border-color 120ms ease, background 120ms ease;
 
-    /* the state's edge, drawn over the border so it costs the row no width */
     &::before {
       content: '';
       position: absolute;
@@ -1150,22 +981,12 @@ export const style = css`
       background: var(--edge, transparent);
     }
 
-    /* a ticked row's own edge says so, full height, and the state's would cover it */
     &.picked::before { content: none; }
 
-    /* Hover brightens the edge, and that is the whole of it. It used to lift a pixel as well, which
-       made sense while the row also grew a drop shadow underneath: the two together read as the card
-       rising off the page. Flat, the shadow is gone and the lift has nothing left to explain it, so
-       a row that jumps a pixel under the cursor reads as the layout twitching rather than as
-       feedback. Selection above holds a brighter edge AND a lighter fill: two different properties
-       for two different states, rather than two alphas of one colour, which is what told them apart
-       before and would not survive without a hue to vary. */
     &:hover {
       border-color: ${BORDER_STRONG};
     }
 
-    /* Everything that is not the picture. A column, because the file list sits under the main line
-       and both of them have to clear the picture on the left. */
     .content {
       flex: 1;
       min-width: 0;
@@ -1175,22 +996,13 @@ export const style = css`
       gap: 8px;
     }
 
-    /* what the torrent is on the left, what can be done to it on the right, on ONE line */
     .main {
       display: flex;
       align-items: center;
       gap: 12px;
-      /* a floor, so a row whose bar is hidden is not visibly shorter than the one above it */
       min-height: 62px;
     }
 
-    /**
-     * Stretched rather than a fixed height, so the picture is as tall as the card it belongs to.
-     *
-     * Capped, because the card grows by the whole file list when that is opened, and a season pack
-     * would otherwise turn a 16:9 frame into a 150 by 500 pixel column of one cropped stripe. The cap
-     * is above any collapsed row, so it only ever takes effect for an opened list.
-     */
     .poster {
       flex: none;
       align-self: stretch;
@@ -1204,7 +1016,6 @@ export const style = css`
       border: 1px solid ${BORDER};
     }
 
-    /* the bulk selection's box, over the picture's corner, so it takes no width from the name */
     > .row-check {
       position: absolute;
       top: 7px;
@@ -1212,15 +1023,11 @@ export const style = css`
       z-index: 1;
     }
 
-    /* Held even when there is no picture, so every row's text starts at the same place. An absent
-       left column would make a list of mixed torrents look ragged rather than compact. */
     .poster.placeholder {
       display: grid;
       place-items: center;
       align-content: center;
       gap: 4px;
-      /* lighter than the plain poster fill, so an empty frame reads as a deliberate placeholder
-         rather than as a picture that has not arrived yet */
       border-color: ${BORDER};
       background: ${CONTROL_BG};
       color: ${TEXT_MUTED};
@@ -1263,11 +1070,8 @@ export const style = css`
       font-weight: 600;
     }
 
-    /* the state chip, shared with the table view so there is one source for it */
     ${badgeRules}
 
-    /* why a torrent stalled and when it tries again, brighter than the meta numbers it sits among so
-       it does not read as one more of them */
     .retry {
       color: ${TEXT};
       overflow-wrap: anywhere;
@@ -1278,15 +1082,12 @@ export const style = css`
       overflow-wrap: anywhere;
     }
 
-    /* thin, and inside the body rather than owning a row of its own */
     .bar {
       height: 4px;
       border-radius: 2px;
       background: var(--tint, ${SUNKEN_BG});
       overflow: hidden;
 
-      /* No width transition: the width moves on every engine tick, so one never ends and lays the
-         page out 48 times a second while anything downloads (23 against 9 ms/s of main thread). */
       .fill {
         height: 100%;
         border-radius: 2px;
@@ -1303,13 +1104,9 @@ export const style = css`
       font-size: 0.8rem;
       font-variant-numeric: tabular-nums;
 
-      /* a figure takes its direction's hue only while bytes move, so an idle library stays quiet */
       .rate.down.live { color: ${STATE_DOWN}; }
       .rate.up.live { color: ${STATE_UP}; }
 
-      /* The temporary marker, in the same box the limit chip uses: both are properties of the
-         torrent rather than live numbers, so they read as one kind of thing. No hue: hue means a
-         torrent's state, and this is not one. */
       .temp {
         display: inline-flex;
         align-items: center;
@@ -1328,9 +1125,6 @@ export const style = css`
         &:hover { color: ${TEXT}; border-color: ${BORDER_STRONG}; }
       }
 
-      /* A ceiling is a setting rather than a measurement, so it is marked off from the live numbers
-         beside it instead of reading as another one of them. The chrome does that now, not the
-         colour: same text as its neighbours, sitting in a box they do not have. */
       .limit {
         padding: 0 6px;
         border-radius: 4px;
@@ -1340,12 +1134,6 @@ export const style = css`
       }
     }
 
-    /**
-     * The per-row transfer graph.
-     *
-     * Fixed width and flex: none, so it cannot compete with the title for space: the name is what
-     * people scan for, and a graph that grew would push it around as rows come and go.
-     */
     .spark {
       flex: none;
       width: 84px;
@@ -1361,9 +1149,6 @@ export const style = css`
         vector-effect: non-scaling-stroke;
       }
 
-      /* Thinner and dimmer than the download line, so the two are told apart at 26px without a key.
-         Hue used to be the first of those cues and is gone; what is left is three redundant ones,
-         brightness, stroke width, and the fact that only download carries a filled area. */
       .up-line {
         fill: none;
         stroke: ${CHART_SECONDARY};
@@ -1372,10 +1157,6 @@ export const style = css`
       }
     }
 
-    /* One right-hand group on one line.
-       The state, the percentage and the buttons used to sit at three different heights: the first two
-       at the end of the title, the third centred against the whole body, which reads as three things
-       that were each aligned to something different. They are one thing, so they are one row. */
     .side {
       flex: none;
       display: flex;
@@ -1390,10 +1171,6 @@ export const style = css`
       justify-content: flex-end;
       gap: 6px;
 
-      /* Every control here is an icon now, so they are all the same square. The label lives in the
-         title and aria-label attributes, never only in the shape. Note for anyone editing this
-         block: it sits inside a css template literal, so a backtick in a comment ends the string
-         and the whole file stops parsing. */
       a, button {
         display: inline-flex;
         align-items: center;
@@ -1407,7 +1184,6 @@ export const style = css`
         display: block;
       }
 
-      /* the one exception: a save in progress shows its percentage, which needs the room */
       .saving {
         font-size: 0.68rem;
         font-weight: 700;
@@ -1420,9 +1196,6 @@ export const style = css`
         font-weight: 700;
       }
 
-      /* Watch is one of the four, not a highlight sitting among them. It was solid white, which made
-         every row carry a bright dot pulling the eye away from the torrent's own name and progress,
-         for an action already reachable by clicking the row. Same shape, same fill, same border. */
       .primary,
       button {
         border: 1px solid ${BORDER};
@@ -1442,13 +1215,11 @@ export const style = css`
     }
   }
 
-  /* the one row whose actions are words: the strip above sizes every control as a 32px icon */
   .sample .actions button {
     width: auto;
     padding: 0 12px;
   }
 
-  /* a plain word that behaves like a link, for the two places an action sits inside a sentence */
   .link {
     border: none;
     background: none;
@@ -1461,8 +1232,6 @@ export const style = css`
     cursor: pointer;
   }
 
-  /* Under the list rather than in it, so appearing moves no row and covers none. Sticky for a phone, where the list
-     runs below the window and the page scrolls: the bar is held to the window's bottom, not to the list's. */
   .bulk-bar {
     position: sticky;
     bottom: 8px;
@@ -1487,16 +1256,6 @@ export const style = css`
     line-height: 1.7;
     padding: 24px;
 
-    /**
-     * The headline, at the top text tier across both halves.
-     *
-     * The emphasised half used to be gradient text against plain white, so the gradient was what
-     * marked "this is the point" of the sentence. Nothing sits above TEXT to hand the em instead, and
-     * dimming the lead-in to manufacture a step would put the largest headline in the app on the same
-     * tier as the paragraph under it, which is the one thing this block must not do: the .empty
-     * wrapper is already TEXT_MUTED, so the h1 would then contribute no brightness step at all. Both
-     * halves are TEXT and the em is left only cancelling the browser italic.
-     */
     h1 {
       margin: 0 0 12px;
       font-size: clamp(1.7rem, 4.5vw, 2.6rem);
@@ -1528,15 +1287,6 @@ export const style = css`
     }
   }
 
-  /**
-   * A frame with the message sitting in it, rather than a page-sized flood of colour.
-   *
-   * Nothing tints the page: the frame is what says WHERE the drop lands, and it can say that at the
-   * edge of the window without covering everything the person is looking at. The dashed edge is the
-   * half of the cue that never depended on a hue, which is why it survives intact here; what changed
-   * is that it is now drawn at full brightness rather than at an alpha of the accent, since a dim
-   * neutral hairline at the very edge of a viewport is not something anyone would notice.
-   */
   .drop {
     position: fixed;
     inset: 12px;
@@ -1549,8 +1299,6 @@ export const style = css`
     opacity: 0;
     transition: opacity 150ms ease;
 
-    /* opaque and edged rather than lifted on a shadow: it floats over the library, so it takes the
-       floating pair of tokens */
     span {
       padding: 10px 22px;
       border-radius: 8px;
@@ -1574,7 +1322,6 @@ export const style = css`
     flex-wrap: wrap;
     gap: 6px 18px;
     padding: 8px 16px;
-    /* opaque for the same reason the header is: the list scrolls under it */
     background: ${SURFACE_BG};
     border-top: 1px solid ${BORDER};
     font-size: 0.78rem;
@@ -1641,22 +1388,12 @@ export const style = css`
           border-color: ${BORDER_STRONG};
         }
 
-        /* The only thing saying a limit is set or a folder is live. It used to be an accent border,
-           which was one cue; a toggle with nothing else to identify it gets all three the palette
-           has, the active fill, the top text tier and the interactive outline, because "on" and
-           "hovered" are one step apart otherwise. */
         &.on {
           background: ${CONTROL_ACTIVE_BG};
           color: ${TEXT};
           border-color: ${BORDER_INTERACTIVE};
         }
 
-        /* The hover rule above and the .on rule weigh the same, and .on is written last, so it wins
-           every property it declares and an on-toggle would otherwise answer the cursor with
-           nothing. It cannot simply fall back to that rule either: CONTROL_HOVER_BG is darker than
-           CONTROL_ACTIVE_BG, so an active toggle would appear to dim under the pointer. The outline
-           is the cue with somewhere left to go, and every one of these buttons opens a dialog or
-           flips a setting, so it owes the pointer an answer. */
         &.on:hover {
           border-color: ${TEXT};
         }
@@ -1664,7 +1401,6 @@ export const style = css`
     }
   }
 
-  /* a phone: one row, of which fkn.app's 140 px Sign in to FKN frame takes nearly half at 320 px */
   @media (max-width: ${PHONE_MAX}px) {
     header {
       --gap: 8px;
@@ -1676,12 +1412,10 @@ export const style = css`
         height: 24px;
       }
 
-      /* a phone's form takes the room the row leaves, and never less than the folded field's 100 px */
       form {
         min-width: 100px;
       }
 
-      /* 38 px tall, as Sign in to FKN and the account are, so the row keeps its height while they give way to it */
       .field {
         padding-block: 3px;
 
@@ -1697,7 +1431,6 @@ export const style = css`
         height: 30px;
       }
 
-      /* under 375 px a signed-out row has room for only 4 px between its items */
       @media (width < 375px) {
         --gap: 4px;
       }
@@ -1711,8 +1444,6 @@ export const style = css`
         }
       }
 
-      /* fkn.app's pill cannot narrow, since its words wrap rather than overflow, so under 360 px it is drawn smaller,
-         and so is the room held for it until the broker answers */
       @media (width < 360px) {
         iframe, .account-pending {
           transform: scale(0.78);
@@ -1720,12 +1451,6 @@ export const style = css`
         }
       }
 
-      /*
-       * The row leaves the field under its floor: it folds to its search glyph, its file and its + until it is pressed,
-       * and unfolds over the controls after it while it has the focus. They keep their places, hidden, so the room it
-       * was folded for holds, and stay in the tab order: reaching one hands the row back to them. A search it holds
-       * while folded is marked on the glyph.
-       */
       &[data-folded] {
         .field {
           flex: none;
@@ -1743,7 +1468,6 @@ export const style = css`
             pointer-events: none;
           }
 
-          /* folded to the glyph, as wide a target as the buttons beside it, with no room for its hint */
           input:not([type='file']) {
             flex: 0 0 30px;
             width: 30px;
@@ -1752,7 +1476,6 @@ export const style = css`
             &::placeholder { color: transparent; }
           }
 
-          /* typed in the other direction than the page's, the glyph is at the input's end */
           &:dir(rtl) input:not([type='file']):dir(ltr), &:dir(ltr) input:not([type='file']):dir(rtl) {
             padding-inline: 0 30px;
           }
@@ -1762,7 +1485,6 @@ export const style = css`
           }
         }
 
-        /* folded, the glyph is a button beside the others, with no text to set them apart from */
         &:not([data-searching]) .field {
           .clear, .sep, .plugin, .plugin-more { display: none; }
 
@@ -1785,7 +1507,6 @@ export const style = css`
         }
 
         &[data-searching] {
-          /* from after the 24 px logo to the row's end */
           .field {
             position: absolute;
             top: max(8px, var(--fkn-cover-height, 0px));
@@ -1804,7 +1525,6 @@ export const style = css`
             pointer-events: none;
           }
 
-          /* plugins on a row of their own stay there, below the field */
           &[data-plugins-wrapped] > .plugins {
             top: auto;
             inset-inline-start: auto;
@@ -1815,9 +1535,6 @@ export const style = css`
       }
     }
 
-    /* the panels around it can take a whole phone, so the list keeps room for a row and the page scrolls; with the
-       details open it gives way down to the floor above, or they would open below the fold (the bulk bar can stand
-       between the two) */
     main:not(:has(~ section)) {
       min-height: 24rem;
     }
@@ -1851,8 +1568,6 @@ export const style = css`
       }
     }
 
-    /* each limit as its arrow, whole, beside Speed, which gives way to an ellipsis down to a letter and the ellipsis
-       before a limit takes a second line */
     footer {
       column-gap: 10px;
 
@@ -1871,12 +1586,10 @@ export const style = css`
       }
     }
 
-    /* the right-hand group takes its own line rather than squeezing the name out of existence */
     .torrent .main, .sample .main {
       flex-wrap: wrap;
     }
 
-    /* no speed graph on a phone, the row's own included: its 84px column beside the name broke names mid-word */
     .torrent .spark {
       display: none;
     }
@@ -1926,34 +1639,18 @@ const SpeedGraph = ({ history }: { history: number[] }) => {
   if (!points) return null
   return (
     <svg className="graph" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
-      {/* A flat fill, the same token RowGraph uses. This area used to fade out with a gradient;
-          gradients are gone, and one shared token keeps the two graphs reading as one thing. */}
       <polygon fill={CHART_PRIMARY_FILL} points={`${((offset / (HISTORY - 1)) * w).toFixed(2)},${h} ${points} ${w},${h}`}/>
       <polyline points={points}/>
     </svg>
   )
 }
 
-/**
- * One torrent's recent transfer, drawn the way the page graph draws the whole session's.
- *
- * BOTH directions, which is where it departs from the page graph on purpose. That one totals
- * downloads because that is what the page is doing; a single torrent is often seeding, and a
- * download-only sparkline on a finished torrent is a flat line saying nothing while the thing is
- * working hard. Download is the filled area, upload the plain line over it, and both are scaled to
- * the same peak so the two can be read against each other.
- *
- * A flat fill, which the page graph now uses too. It used to be the odd one out here: the page graph
- * faded its area with a gradient, and this one could not, because a gradient needs a `<defs>` with an
- * id, and an id repeated once per row is invalid in the document and resolves to whichever copy came
- * first. The gradient is gone from both, so the constraint no longer forces anything, but it still
- * holds for any per-row SVG filter, mask or clipPath somebody adds later: those want an id too.
- */
+// Both directions, unlike the page's graph: a finished torrent's downloads are a flat line while it seeds. No gradient, mask
+// or filter in here: each needs an id, and one repeated in every row resolves to the first.
 const RowGraph = ({ down, up }: { down: number[], up: number[] }) => {
   const w = 100
   const h = 26
-  // one peak for both series: scaling each to its own would draw a seeding torrent's 20 kB/s at the
-  // same height as another's 20 MB/s, which is the one thing a graph must never do
+  // one peak for both series: each on its own would draw 20 kB/s as high as 20 MB/s
   const max = Math.max(...down, ...up, 1)
   const at = (values: number[]) => {
     const offset = ROW_HISTORY - values.length
@@ -1976,32 +1673,29 @@ const RowGraph = ({ down, up }: { down: number[], up: number[] }) => {
   )
 }
 
-// fileIndex -1 tracks a whole-torrent zip save (never collides with a real file).
+// a fileIndex of -1 is the save of the whole torrent as a zip
 const savingKey = (id: string, fileIndex: number) => `${id}:${fileIndex}`
 const rowSavingKey = (t: Torrent) => savingKey(t.id, onlyChosenFile(t)?.index ?? -1)
 
 type RowProps = {
   t: Torrent
-  /** How far this row's own Save has come, while one runs. */
   saving?: number
   onToggle: (t: Torrent) => void
   onSave: (t: Torrent, fileIndex: number) => void
   onSaveZip: (t: Torrent) => void
   onStart: (t: Torrent) => void
-  /** `at` opens the menu at a point; null opens the options dialog instead. */
+  /** Without a point, the options dialog opens rather than the menu. */
   onOptions: (t: Torrent, at: MenuPosition | null, parentGroupId?: string) => void
   selected: boolean
-  /** Selects, and only selects. Deselecting is the dock's own gesture, not a second click here. */
   onSelect: (t: Torrent) => void
-  /** Ticked for a bulk action, which is not the selection above. */
+  /** Ticked for a bulk action, apart from `selected`. */
   checked: boolean
-  /** Ticks or unticks `t`, or with `shift` the run from the box clicked before, and ignores a row that cannot be ticked. */
+  /** With `shift`, the run from the box clicked before. Ignores a row that cannot be ticked. */
   onPick: (t: Torrent, shift: boolean) => void
-  /** Whether this torrent's files are already in a folder the user chose. Hides the save button. */
+  /** Hides the save button. */
   savedToUserStorage: boolean
-  /** This row's recent transfer, newest last. */
+  /** Newest last. */
   rates?: { down: number[], up: number[] }
-  /** What carries the engine's peers, which the line of a download that found nobody names. */
   transport?: EngineTransport | null
   dragKey?: string
   parentGroupId?: string
@@ -2010,28 +1704,18 @@ type RowProps = {
   dragActions?: RowDragActions
 }
 
-/** A torrent's name with a break chance after each dot, underscore and dash, so a release name wraps between its parts. */
+/** A break chance after each dot, underscore and dash, so a release name wraps between its parts. */
 const Name = ({ name }: { name: string }) => (
   <strong dir="auto">{name.split(/(?<=[._-])/u).flatMap((part, i) => (i ? [<wbr key={i}/>, part] : [part]))}</strong>
 )
 
-/** The picture, or the box it would have been in, so every row's text starts at the same place. */
 const Poster = ({ url, t }: { url: string | null, t: Torrent }) =>
   url
-    // decorative: the name is right beside it, so a screen reader announcing this twice is worse
-    // than it announcing nothing
+    // decorative: the name is right beside it
     ? <img className="poster" src={url} alt="" />
     : <div className="poster placeholder"><FileGlyph name={t.name} files={t.files}/></div>
 
-/**
- * A library row drawn before its engine handle exists.
- *
- * Presentational on purpose: no click handler, no context menu, no controls. Every action on a live
- * row resolves a handle with `Number(t.id)`, and this row's id cannot produce one, so anything
- * offered here would send a command naming no torrent. It exists to say "this is in your library and
- * it is coming back", which is the honest answer for the second the relay takes to grant a port, and
- * it is replaced by the real row the moment the engine reports.
- */
+/** No handlers and no controls: this row's id gives no engine handle, so any command from it would name no torrent. */
 const StartingRow = ({ t, poster }: { t: Torrent, poster: string | null }) => {
   const intl = useIntl()
   return (
@@ -2076,21 +1760,18 @@ const MissingRow = ({
         if (dragActions?.isDraggingActive?.()) { e.preventDefault(); return }
         if (e.shiftKey || e.ctrlKey) return
         e.preventDefault()
-        // no onSelect: see the live row's handler for why the right button leaves the dock alone
         openOptions({ x: e.clientX, y: e.clientY })
       }}
     >
       {pickable(t) && <RowCheck name={t.name} checked={checked} onChange={(shift) => onPick(t, shift)} overPicture/>}
-      {/* the files are gone from this device but the picture was cached here, so it still shows */}
+      {/* the files are gone from this device, but the picture was cached here */}
       <Poster url={poster} t={t}/>
       <div className="content">
         <div className="main">
           <div className="body">
             <div className="title"><Name name={t.name}/></div>
             <div className="meta">
-              {/* A created source is the one ghost whose files were never in a swarm: this device was
-                  the only seed, so there is nobody to fetch them from and the line has to say what
-                  actually happened instead of offering a download that cannot work. */}
+              {/* a created source was never in a swarm: this device was the only seed, so there is nobody to fetch it from */}
               {/* otherwise the size: the chip, and the heading where there is one, already say the files are not here */}
               {t.saveTo === 'source'
                 ? <span>{intl.formatMessage({ id: 'Source files unavailable. Create it again from the same files.', defaultMessage: 'Source files unavailable. Create it again from the same files.' })}</span>
@@ -2099,14 +1780,8 @@ const MissingRow = ({
           </div>
           <div className="side">
             <span className={`badge ${t.state}`}>{intl.formatMessage(STATE_LABEL[t.state])}</span>
-            {/* Two, matching the live rows: fetch it, or open the menu. Removing a library entry is
-                in the menu with everything else destructive.
-                ONE EXCEPTION, and it is not cosmetic. A created source has no swarm behind it, and
-                `start` on one adds the torrent at its `/source/<hash>` path with no handles
-                registered, which throws inside the storage on the first read: a fatal disk error, a
-                red retrying row backing off to five minutes, and an entry written back to
-                `started: true`, which hides it from this list again with its Remove option gone. So
-                the row offers the menu alone, where Remove is. */}
+            {/* A created source has no Download: `start` would add it at its /source path with no handles registered, which is a
+                fatal disk error on the first read, and write its entry back as started, which hides it here and its Remove. */}
             <div className="actions">
               {t.saveTo !== 'source' && (
                 <button
@@ -2136,21 +1811,17 @@ const MissingRow = ({
 }
 
 /**
- * The widest a speed is written in each unit, to the single digit of gigabytes a second no browser transfer passes.
- * 999.95e6 is written 1,000 MB/s, since the unit is picked before the rounding, and a comma can be wider than a point.
+ * The widest a speed is written in each unit. 999.95e6 is written 1,000 MB/s, since the unit is picked before the rounding,
+ * and a comma can be wider than a point.
  */
 const WIDEST_SPEEDS = [999.9, 999.9e3, 999.9e6, 999.95e6, 9.99e9]
 
-/** The widest a count of bytes is written in each unit, from bytes to terabytes. */
 const WIDEST_SIZES = [999.9, 999.9e3, 999.9e6, 999.99e9, 999.99e12]
 
-/** What `write` makes of each figure, one per line, which is what data-room takes. */
+/** One per line, as data-room takes them. */
 const room = (write: (figure: number) => string, figures: number[]) => figures.map(write).join('\n')
 
-/**
- * A row's live figures, written by one function each so that the text and the room it keeps agree. `chosen` is the
- * size of the chosen files where some are left out, whose total then carries the whole `size` in brackets.
- */
+/** `chosen` is the size of the chosen files where some are left out, whose total then carries the whole `size` in brackets. */
 const rowFigures = (intl: IntlShape, size: number, chosen?: number) => {
   const whole = getHumanReadableByteString(size, true)
   const total = chosen === undefined ? whole : withWhole(intl, getHumanReadableByteString(chosen, true), whole)
@@ -2170,11 +1841,9 @@ const rowFigures = (intl: IntlShape, size: number, chosen?: number) => {
 }
 
 /**
- * Props compared by value. Every engine tick rebuilds every row's data, and a row whose values did not
- * move skips its render: at 500 idle torrents that is 297 against 32 ms/s of main thread.
- *
- * A function compares by identity, so a row prop that is a new function on each render (an inline
- * arrow, a handler without useCallback) silently turns the skip off for every row.
+ * Every engine tick rebuilds every row's data, and a row whose values did not move skips its render: at 500 idle torrents, 297
+ * against 32 ms/s of main thread. A function compares by identity, so one row prop made on each render turns the skip off for
+ * every row.
  */
 const same = (a: unknown, b: unknown): boolean => {
   if (a === b) return true
@@ -2192,13 +1861,7 @@ export const TorrentRow = memo(({
 }: RowProps) => {
   const intl = useIntl()
   const openOptions = (at: MenuPosition | null) => (parentGroupId ? onOptions(t, at, parentGroupId) : onOptions(t, at))
-  /**
-   * Before the missing branch, not after it.
-   *
-   * A torrent moves between missing and present at runtime (a recheck, a restored library), and a
-   * hook that only runs on one side of that branch changes the hook COUNT between two renders of the
-   * same component, which React treats as a corrupted render rather than a state change.
-   */
+  // before the branches below, or a torrent that goes missing at runtime changes the count of hooks
   const poster = useThumbnail(t.infoHash)
   const chosen = chosenBytes(t)
   const figures = useMemo(() => rowFigures(intl, t.size, chosen?.size), [intl, t.size, chosen?.size])
@@ -2217,7 +1880,7 @@ export const TorrentRow = memo(({
   const href = watchHref(t)
   const only = onlyChosenFile(t)
   const complete = t.progress >= 1
-  // 'retrying' is not stopped, it is waiting out a backoff, so the control still offers to pause it
+  // 'retrying' waits out a backoff and is not stopped, so the control still offers to pause it
   const running = !stopped(t)
   const isFinished = finished(t)
   const payload: DragPayload | null = t.infoHash
@@ -2230,9 +1893,6 @@ export const TorrentRow = memo(({
       data-state={t.state}
       aria-current={selected || undefined}
       {...dragProps}
-      // Selecting is what fills the dock, so it has to be the ordinary click on the card. Anything
-      // that already does something of its own keeps doing it: the buttons, the Watch link, the
-      // file list, and any text the user is trying to select rather than click.
       {...rowClicks((shift) => onPick(t, shift), (e) => {
         const el = e.target as HTMLElement
         if (el.closest('button, a, input, summary')) return
@@ -2241,21 +1901,10 @@ export const TorrentRow = memo(({
       })}
       onContextMenu={(e) => {
         if (dragActions?.isDraggingActive?.()) { e.preventDefault(); return }
-        // Held modifier means the user wants the browser's menu, not this one. Taking over the
-        // right button removes Inspect, Copy and Save as, and there has to be a way back; the menu
-        // says which keys in its own footer, so the escape hatch is not left to be discovered.
+        // a held modifier asks for the browser's own menu (Inspect, Copy)
         if (e.shiftKey || e.ctrlKey) return
         e.preventDefault()
-        /*
-         * The right button opens the menu and NOTHING else. It used to select the row first, so the
-         * menu and the dock would agree on subject, but that made one gesture do two things: asking
-         * for a menu also opened the detail panel, or swapped what an already open one was showing,
-         * neither of which was asked for.
-         *
-         * Nothing needs the selection anyway. The menu carries its own subject (`menu.key`, not
-         * `selectedKey`), it opens at the pointer on the row it belongs to, and it names that torrent
-         * in its own label, so there is no ambiguity left for a selection to resolve.
-         */
+        // Opens the menu and nothing else: selecting too would open the dock, or swap what it shows. The menu has its own subject.
         openOptions({ x: e.clientX, y: e.clientY })
       }}
     >
@@ -2268,9 +1917,7 @@ export const TorrentRow = memo(({
               <Name name={t.name}/>
             </div>
             <div className="meta">
-              {/* First, before the numbers, because it changes what all of them mean. A button rather
-                  than a chip, so a touch device can reach the options at all; `title` alone is
-                  invisible without a pointer. */}
+              {/* first, since it changes what the numbers mean, and a button, so a touch device reaches the options */}
               {t.ephemeral === true && (
                 <button
                   type="button" className="temp"
@@ -2296,16 +1943,12 @@ export const TorrentRow = memo(({
               <span className={'rate up' + (t.up > 0 ? ' live' : '')} data-room={figures.rooms.up}>{figures.up(t.up)}</span>
               <span className="peers" data-room={figures.rooms.peers}>{figures.peers(t.peers)}</span>
               {t.state === 'downloading' && t.eta !== '-' && <span>{t.etaSeconds === undefined ? intl.formatMessage({ id: 'queued', defaultMessage: 'queued' }) : intl.formatMessage({ id: '{eta} left', defaultMessage: '{eta} left' }, { eta: t.eta })}</span>}
-              {/* Only once there is something to have seeded, and only where it means something: a
-                  torrent still downloading has an ETA in this slot, which is the more useful number,
-                  and a row carrying both reads as two competing answers to "how long". */}
               {isFinished && (t.stats?.seedingSeconds ?? 0) > 0 && (
                 <span className="seeded">
                   {intl.formatMessage({ id: 'seeded for {duration}', defaultMessage: 'seeded for {duration}' }, { duration: formatDuration(t.stats?.seedingSeconds ?? 0) })}
                 </span>
               )}
-              {/* Only when this torrent has been given one of its own. The session ceiling lives in
-                  the footer and would be the same on every row, which is noise rather than news. */}
+              {/* its own limit only: the session's is in the footer */}
               {isLimit(t.downloadLimit) && t.downloadLimit > 0 && (
                 <span className="limit">
                   {intl.formatMessage({ id: '↓ max {limit}', defaultMessage: '↓ max {limit}' }, { limit: formatLimit(t.downloadLimit, intl) })}
@@ -2316,41 +1959,27 @@ export const TorrentRow = memo(({
                   {intl.formatMessage({ id: '↑ max {limit}', defaultMessage: '↑ max {limit}' }, { limit: formatLimit(t.uploadLimit, intl) })}
                 </span>
               )}
-              {/* with the VPN off alone: behind the relay, a download with nobody is retried from 2 minutes in, and
-                  that line says so, where two lines in turn would say one thing twice */}
+              {/* with the VPN off alone: behind the relay, a download with nobody is retried from 2 minutes in, and that line says
+                  so */}
               {t.retry
                 ? <span className="retry">{retryLine(t, t.retry)}</span>
                 : t.unavailable
                   ? <span className="unavailable" role="status">{unavailableLine()}</span>
                   : t.noPeers && transport === 'direct' && <span className="retry">{noPeersLine(transport)}</span>}
             </div>
-            {/* only while there is something to watch: at 100% it is a solid bar saying what the
-                percentage beside the name already says, across the whole width of the card */}
+            {/* at 100% the bar would only repeat the percentage */}
             {(t.progress < 1 || t.state === 'checking') && (
               <div className="bar">
                 <div className="fill" style={{ width: `${Math.min(100, t.progress * 100)}%` }}/>
               </div>
             )}
           </div>
-          {/* between the text and the controls, so it reads as part of what the row is REPORTING
-              rather than as something to click */}
+          {/* beside the text and not the controls, so it reads as a report and not as something to click */}
           {rates && <RowGraph down={rates.down} up={rates.up}/>}
           <div className="side">
             <span className={`badge ${t.state}`}>{intl.formatMessage(STATE_LABEL[t.state])}</span>
             <span className="pct">{writePercent(t.progress, t.progress < 1 ? 1 : 0)}</span>
-            {/**
-              * Four controls, and every one of them is something people reach for constantly.
-              *
-              * This strip carried seven text buttons and had run out of room: Watch, Save, Pause,
-              * Embed, Recheck, Remove and then the options button wedged on the end. Recheck and
-              * Embed are occasional, Remove is destructive and does not belong one stray click from
-              * Pause, and none of the three needs to be on screen for every torrent at all times.
-              * They live in the menu now, which has room to name and explain them.
-              *
-              * Icons rather than labels for the same reason: at four, the shapes are quicker to
-              * find than the words were, and every one carries a title and an aria-label so it is
-              * never only a shape.
-              */}
+            {/* the constant actions only: the occasional and the destructive ones are in the menu */}
             <div className="actions">
               {href && (
                 <Link
@@ -2361,9 +1990,7 @@ export const TorrentRow = memo(({
                   <CirclePlay size={16} aria-hidden="true"/>
                 </Link>
               )}
-              {/* Only when there is something to write out AND it is not already sitting in the
-                  user's own folder: offering to save a second copy of a file they already have is
-                  an action with no outcome. */}
+              {/* not when the files are already in the person's own folder */}
               {!!t.files?.length && complete && !savedToUserStorage && (
                 <button
                   onClick={() => only ? onSave(t, only.index) : onSaveZip(t)}
@@ -2554,8 +2181,8 @@ const GroupRow = ({
 }
 
 /**
- * The cards, each run under its group's heading and count where it has one. Headings and cards are siblings in one
- * list, so a card that changes group is moved rather than mounted again. Exported for its own test, like the row.
+ * Headings and cards are siblings in one list, so a card that changes group is moved rather than mounted again. Exported for
+ * its own test.
  */
 export const CardList = <T,>({
   groups,
@@ -2594,7 +2221,6 @@ export const CardList = <T,>({
   )
 }
 
-/** A line of the stats strip, which marks the ends it scrolls past for their fades. */
 const ReadoutLine = ({ children }: { children: ReactNode }) => {
   const ref = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState({ start: false, end: false })
@@ -2646,11 +2272,8 @@ const Home = () => {
 
   const fieldRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
-  /*
-   * Whether the add field or one of its buttons has the focus, which is when a phone's field unfolds over the header's
-   * other controls. Read from the document rather than from the form's blur: the window losing the focus, as the file
-   * picker opening does, leaves it on the field, where a blur event would fold it.
-   */
+  // A phone's field unfolds while it or one of its buttons has the focus. Read from the document rather than from the form's
+  // blur, which also fires when the window loses the focus, as the file picker opening does.
   const [searching, setSearching] = useState(false)
   const [fieldMenuOpen, setFieldMenuOpen] = useState(false)
   useEffect(() => {
@@ -2662,11 +2285,8 @@ const Home = () => {
       document.removeEventListener('focusout', read)
     }
   }, [])
-  /*
-   * Whether a phone's row leaves the add field under its floor, measured on the form, which takes what the logo,
-   * Create, the gear and the account leave it: the account's width decides that room as much as the window's.
-   * Folding and unfolding move nothing in the row, so the measure holds in every state.
-   */
+  // Measured on the form, since the account's width decides its room as much as the window's. Folding moves nothing in the
+  // row, so the measure holds in every state.
   const [folded, setFolded] = useState(false)
   useLayoutEffect(() => {
     const form = formRef.current
@@ -2678,42 +2298,18 @@ const Home = () => {
     return () => observer.disconnect()
   }, [])
   const [embedOpen, setEmbedOpen] = useState(false)
-  /**
-   * What the share dialog is building a link FOR.
-   *
-   * Held as a subject rather than as a library id, because the dialog no longer adds anything. A
-   * `.torrent` carries its own infohash, name, file list and trackers, and a magnet carries its own
-   * infohash, so a link is built from the input in the page and the engine is never involved.
-   * Opened from a torrent's own row it is simply that torrent, mapped into the same shape.
-   */
   const [shareSubject, setShareSubject] = useState<ShareSubject | null>(null)
 
-  /**
-   * How fast anything is allowed to go, read from the ENGINE rather than kept here.
-   *
-   * Deliberately not localStorage, which is how the default save location works and is the wrong
-   * shape for this one. The engine lives in whichever tab won the election, and a setting pushed
-   * down from a page is lost the moment that election moves, with nothing to re-push it. So the
-   * worker owns these, reads them back at startup and reports them on its ordinary broadcast: every
-   * tab then renders the value actually in force, including a `/watch` tab that has no settings
-   * screen to push from at all.
-   */
+  // Owned by the engine, which reads the limits back at startup and broadcasts them: one kept in a page would be lost once the
+  // engine moves to another tab
   const [sessionLimits, setSessionLimits] = useState<RateLimits>(NO_LIMITS)
   useEffect(() => client.onRateLimits(setSessionLimits), [client])
 
-  /**
-   * Which ceiling is being edited, if any. `scope` names the session or one torrent.
-   *
-   * Up here beside the other surfaces rather than next to the handlers that use it, because the
-   * window-level paste listener has to stand down while it is open and that effect is declared
-   * further up the body.
-   */
+  // up here with `naming` and `received`, since the paste listener below stands down while one of them is open
   const [rateEdit, setRateEdit] = useState<
     { scope: 'session' | { torrent: string }, direction: 'down' | 'up' } | null
   >(null)
-  /** A group being created or edited, for the same reason as `rateEdit`. */
   const [naming, setNaming] = useState<{ title: string, groupId?: string, name?: string, icon?: GroupIcon, save: (result: GroupSaveResult) => void } | null>(null)
-  /** A group sent by a link, being asked about; up here for the same reason. */
   const [received, setReceived] = useState<LinkedGroup | null>(null)
   const torrentsRef = useRef(torrents)
   torrentsRef.current = torrents
@@ -2724,7 +2320,7 @@ const Home = () => {
   useEffect(() => client.onList(() => setListed(true)), [client])
   /** The library's entry of a torrent, not its row, which does not say it is temporary while it starts. */
   const entryOf = useCallback((infoHash: string | null) => listRef.current.find((e) => sameInfoHash(e.infoHash, infoHash)), [])
-  /** Whether a torrent is in the library to stay, on this device or not. */
+  /** In the library to stay, on this device or not. */
   const isKept = useCallback((infoHash: string | null) => {
     const entry = entryOf(infoHash)
     return !!entry && !entry.ephemeral
@@ -2737,7 +2333,7 @@ const Home = () => {
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
-  /** Asks about the group a link's fragment names. Refused inside a frame, as an /add link is (see that effect). */
+  /** Refused inside a frame, as an /add link is (see that effect). */
   const receive = useCallback((fragment: string) => {
     if (isFramed()) return
     const group = receivable(readGroupLink(fragment))
@@ -2754,12 +2350,10 @@ const Home = () => {
 
   useEffect(() => client.onAddFailed(showToast), [client, showToast])
 
-  // Mounted once, here, because it drives the WHOLE library rather than a row: every job opens a
-  // libav worker, so one owner with a queue is the difference between one at a time and one per row.
+  // once here, not per row: every job opens a libav worker, and one owner runs them one at a time
   useThumbnailGeneration(client)
   useFinishNotice(torrents)
 
-  /** Whether an add the person made themselves stops to ask. Off by default: it is friction. */
   const [addDialog, setAddDialog] = useState(() => dialogEnabled((k) => localStorage.getItem(k)))
   const chooseAddDialog = (on: boolean) => {
     setAddDialog(on)
@@ -2772,7 +2366,6 @@ const Home = () => {
   /** What the person changed in the dialog, null while that is nothing. */
   const [choices, setChoices] = useState<AddChoices | null>(null)
 
-  /** Whether the dialog now asks about this magnet. */
   const beginAdd = useCallback((magnet: string, external: boolean, from: string | null = null, settle?: (outcome: AddOutcome) => void): boolean => {
     const request = describeAddRequest({ magnet })
     if (!request.ok) { showToast(request.problem); return false }
@@ -2789,7 +2382,7 @@ const Home = () => {
     return true
   }, [entryOf, showToast, intl])
 
-  // the magnets of a paste or a link and the .torrent files still to ask about, after the one the dialog shows
+  // the magnets and .torrent files still to ask about, after the one the dialog shows
   const addQueue = useRef<(QueuedMagnet | PendingAdd)[]>([])
   const askNext = useCallback(() => {
     for (let next = addQueue.current.shift(); next; next = addQueue.current.shift()) {
@@ -2810,7 +2403,7 @@ const Home = () => {
   const commitMagnet = useCallback((raw: string): boolean => {
     const magnets = readMagnets(raw)
     if (!magnets.length) return false
-    // Re-adding would join the swarm and start downloading; a synced "Files missing" torrent must only start from its explicit Download button
+    // Re-adding would start the download, and a synced "Files missing" torrent starts only from its own Download button
     const fresh = magnets.filter((m) => !isKept(magnetInfoHash(m)))
     if (!fresh.length) {
       showToast(intl.formatMessage({ id: 'Already in your list', defaultMessage: 'Already in your list' }))
@@ -2831,8 +2424,7 @@ const Home = () => {
   const addTorrentFiles = useCallback(async (files: Iterable<File>) => {
     const all = [...files]
     const torrents = all.filter((file) => /\.torrent$/i.test(file.name))
-    // Something was handed over and none of it was usable, which used to end in silence. A drop that
-    // reports nothing is indistinguishable from one the page never received.
+    // said, since a drop that reports nothing looks like one the page never received
     if (!torrents.length) {
       if (all.length) {
         showToast(all.length === 1
@@ -2862,14 +2454,7 @@ const Home = () => {
     if (!pendingRef.current) askNext()
   }, [addTorrentFile, showToast, addDialog, askNext, entryOf, isKept, intl])
 
-  /**
-   * The share dialog's two inputs. Neither adds anything to the library.
-   *
-   * Handing them to the add path and waiting for the torrent to come back was the old shape. It
-   * produced a link and it also started a download nobody asked for: somebody wanting a url to send
-   * a friend ended up with the torrent in their own list. Reading the input in the page gives the
-   * same link and leaves the library alone.
-   */
+  // The share dialog's two inputs are read in the page and never added: a person after a link did not ask for a download
   const shareMagnet = useCallback((raw: string) => {
     const subject = readMagnet(raw)
     if (!subject) { showToast(intl.formatMessage({ id: 'Not a magnet link', defaultMessage: 'Not a magnet link' })); return }
@@ -2886,18 +2471,8 @@ const Home = () => {
     })()
   }, [showToast, intl])
 
-  /**
-   * The one place a drop is turned into an action, shared by the window and by the magnet field.
-   *
-   * Both targets have to agree, and the field cannot simply let the drop bubble: it stops
-   * propagation so the page-wide overlay does not also claim the drop, which means the window
-   * listener never runs and this is the only handler that fires.
-   *
-   * WHILE THE SHARE DIALOG IS ASKING FOR A TORRENT, the drop belongs to it and to nothing else.
-   * Dropping a .torrent onto the open dialog used to do both: build the link AND add the torrent to
-   * the library, so asking for a url started a download. The dialog is a link builder, so the drop
-   * is read in the page and the library is left alone.
-   */
+  // Shared by the window and the magnet field, which stops the drop, so only one of the two handlers runs. While the share
+  // dialog waits for a torrent the drop is its alone, and adds nothing to the library.
   const acceptDrop = useCallback((data: DataTransfer | null) => {
     const forShareDialog = embedOpen && !shareSubject
     if (data?.files?.length) {
@@ -2921,7 +2496,6 @@ const Home = () => {
     setEmbedOpen(false)
   }, [])
 
-  /** a torrent already in the library, in the same shape a parsed file produces */
   const subjectOf = useCallback(async (t: Torrent): Promise<ShareSubject> => {
     // a row no engine runs has the list its library entry kept, cut at this many: a choice made in it would leave out the rest
     const cut = (t.state === 'missing' || t.state === 'starting') && t.files?.length === SYNCED_FILE_CAP
@@ -2930,9 +2504,7 @@ const Home = () => {
       magnet: (await shareableMagnet(t)) ?? '',
       name: t.name,
       size: t.size,
-      // pads are not the person's files, and a share link listing one would offer a `.pad` to watch.
-      // `index` comes along because the link names files by ENGINE index: dropping it left the dialog
-      // numbering a filtered list 0..n-1 and emitting positions, which pointed at the wrong files.
+      // no pads, which a share link would offer to watch. The dialog names files by their ENGINE index, never their position.
       files: files ? contentFiles(files).map((f) => ({ name: f.name, size: f.size, index: f.index })) : null,
       // not the length: the list a library entry kept has no pads
       fileCount: (files?.at(-1)?.index ?? -1) + 1,
@@ -2942,11 +2514,7 @@ const Home = () => {
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      // A modal makes the page inert to pointers but not to window-level listeners, so without this
-      // a paste behind an open confirmation would add a torrent the user cannot see. The rate limit
-      // editor counts for the same reason, and doubly so: it holds a text field, so a stray paste
-      // there is a gesture aimed at THIS dialog rather than at the page behind it. And the add dialog,
-      // whose torrent a paste behind it would replace.
+      // a modal makes the page inert to pointers and not to window listeners, so a paste would add a torrent behind it
       if (confirmOpen || rateEdit || pendingAdd || naming || received) return
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
@@ -2959,19 +2527,12 @@ const Home = () => {
 
   // dragenter/dragleave fire per element, so a depth counter keeps the overlay from flickering while the drag crosses children
   const [dragging, setDragging] = useState(false)
-  /**
-   * A ref rather than a closure variable, because the magnet field also has to clear it.
-   *
-   * That field stops the drop propagating, so the window listener that would normally zero this
-   * never runs. Left as a local, the count would stay at whatever the last dragenter made it and
-   * every later drag would start already "inside", leaving the overlay stuck on.
-   */
+  // a ref, since the magnet field has to clear it too: it stops the drop, so the window's listener never runs
   const dragDepth = useRef(0)
   // no depth counter for the field: an <input> is void, so its dragenter/dragleave cannot nest
   const [fieldDrag, setFieldDrag] = useState(false)
   const endDrag = useCallback(() => { dragDepth.current = 0; setDragging(false); setFieldDrag(false) }, [])
   useEffect(() => {
-    // a drop adds nothing while the add dialog or a group link's asks, as a paste does
     const asking = pendingAdd || received
     const onDragEnter = (e: DragEvent) => {
       if (asking || !droppable(e.dataTransfer)) return
@@ -2991,14 +2552,7 @@ const Home = () => {
     window.addEventListener('dragleave', onDragLeave)
     window.addEventListener('dragover', onDragOver)
     window.addEventListener('drop', onDrop)
-    /**
-     * A drag that ends anywhere else still has to put the page back.
-     *
-     * `dragleave` does not fire when a drag is cancelled with Escape, dropped on another window, or
-     * ends outside the viewport, and the depth counter then never reaches zero, so the highlight is
-     * stuck on with nothing being dragged. `dragend` covers a drag that started here; the window
-     * losing focus covers one that did not.
-     */
+    // `dragleave` does not fire for a drag cancelled with Escape, dropped on another window or ended outside the viewport
     window.addEventListener('dragend', endDrag)
     window.addEventListener('blur', endDrag)
     return () => {
@@ -3023,13 +2577,11 @@ const Home = () => {
         if (magnet) commitMagnet(magnet)
       } catch {}
     }
-    // an /add link, or the address it leads to, asks first as it does in a tab; the launch does not say which site
-    // sent it
+    // asks first, as a tab does for the same address; the launch does not say which site sent it
     const askAboutLaunchedLink = (rawUrl: string | undefined): boolean => {
       if (!rawUrl) return false
       try {
         const url = new URL(rawUrl, window.location.origin)
-        // a group link, or the address it leads to
         if (url.hash && (at(Route.ADD, url) ? !url.searchParams.has('magnet') : at(Route.HOME, url) && url.searchParams.has('group'))) {
           receive(url.hash.slice(1))
           return true
@@ -3044,9 +2596,9 @@ const Home = () => {
       } catch { return false }
     }
 
-    // Protocol-handler launches arrive as /?magnet=... in the address bar, and never in a frame, whose page wrote the address.
+    // protocol-handler launches arrive as /?magnet=..., and never in a frame, whose page wrote the address
     if (!isFramed()) addFromLaunchUrl(window.location.href)
-    // Left in place, a torrent the user removed comes back on the next reload and the list sync pushes that resurrection to every other device
+    // left in place, a removed torrent would come back on the next reload, and the list sync would send it to every device
     if (window.location.search.includes('magnet=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.hash)
     }
@@ -3068,14 +2620,12 @@ const Home = () => {
 
   const onStart = useCallback((t: Torrent) => { if (t.infoHash) start(t.infoHash) }, [start])
 
-  /**
-   * The row somebody was asked about, as the page shows it once they answered: an engine replaced meanwhile gave every
-   * row a new handle, and in it the old one may name another torrent. Undefined once it is gone.
-   */
+  // Found again by info hash after a confirmation: an engine replaced meanwhile gave every row a new handle, and the old one
+  // may name another torrent
   const rowNow = (t: Torrent) => torrentsRef.current.find((row) => pickable(row) && row.infoHash === t.infoHash)
 
   const onRemove = async (t: Torrent) => {
-    // one torrent, named by its own options and with no files here to delete, goes without a question
+    // nothing here to delete, so it goes without a question
     if (t.state === 'missing') { removeRow(t); return }
     const ok = await confirm({
       title: intl.formatMessage({ id: 'Remove {name}?', defaultMessage: 'Remove {name}?' }, { name: t.name }),
@@ -3110,7 +2660,6 @@ const Home = () => {
     if (stopped(t)) resume(handle)
   }
 
-  // asked every time, never remembered: deleting all local bytes is destructive
   const onDeleteLocalFiles = async (t: Torrent) => {
     if (!Number.isFinite(Number(t.id))) return
     const ok = await confirm({
@@ -3126,8 +2675,7 @@ const Home = () => {
   }
 
   const removeRow = (t: Torrent, deleteFiles = true, pruneOrder = true) => {
-    // Nothing else would ever collect it: the worker deletes its own three key shapes on removal and
-    // never clears the store, so a picture left behind here outlives the torrent it belongs to.
+    // nothing else would collect the picture: the worker deletes only its own keys on removal
     if (t.infoHash) {
       void forgetThumbnail(t.infoHash)
       if (pruneOrder) void removeFromListOrder({ hashes: [t.infoHash] })
@@ -3141,13 +2689,7 @@ const Home = () => {
     showToast(intl.formatMessage({ id: 'Checking {name}', defaultMessage: 'Checking {name}' }, { name: t.name }))
   }
 
-  /**
-   * Remove the torrent and LEAVE the files. Separate from onRemove, which deletes those held in browser storage.
-   *
-   * Still confirmed, because it is still not undoable: the library entry, the resume data and the
-   * thumbnail all go. It just does not cost the bytes back, so it says so and does not offer to be
-   * remembered, unlike the destructive one.
-   */
+  // still asked, since the library entry, the resume data and the thumbnail go for good
   const onRemoveKeepingFiles = async (t: Torrent) => {
     if (t.state === 'missing') { removeRow(t); return }
     const ok = await confirm({
@@ -3160,27 +2702,17 @@ const Home = () => {
   }
 
 
-  /**
-   * Which torrent's options are open, and in which surface. Held here rather than per row because
-   * only one may be open at a time, and because both surfaces have to sit above every row.
-   */
   const [menu, setMenu] = useState<{ key: string, at: MenuPosition, groupId?: string } | null>(null)
   const [optionsTarget, setOptionsTarget] = useState<{ key: string, groupId?: string } | null>(null)
   const [groupMenu, setGroupMenu] = useState<{ id: string, at: MenuPosition } | null>(null)
   const [groupOptionsId, setGroupOptionsId] = useState<string | null>(null)
-  /**
-   * Creating a torrent from something on this device.
-   *
-   * The hook owns the pickers, the hashing and the durable handle; this page owns when the dialog is
-   * on screen. The dialog does not close while a pass runs: only its own Cancel ends one.
-   */
+  // the dialog does not close while a pass runs: only its own Cancel ends one
   const create = useCreateTorrent(client)
   const [createOpen, setCreateOpen] = useState(false)
   const closeCreate = useCallback(() => setCreateOpen(false), [])
   const { waiting: waitingSources, allow: allowSource } = useCreatedSources(client, list, torrents)
 
-  // The torrent the dock shows. A click on its row leaves it selected, since a second click there is somebody reading, not
-  // closing: the dock's own button and Escape close it.
+  // a second click on its row keeps it selected: the dock's own button and Escape close it
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const onSelect = useCallback((t: Torrent) => setSelectedKey(rowKey(t)), [])
 
@@ -3216,7 +2748,6 @@ const Home = () => {
     setFlags: (flags, mask) => client.setFlags(Number(t.id), flags, mask),
     reannounce: () => {
       client.reannounce(Number(t.id))
-      // the only one of these with no visible consequence anywhere, so it says so itself
       showToast(intl.formatMessage({ id: 'Reannouncing {name}', defaultMessage: 'Reannouncing {name}' }, { name: t.name }))
     },
     moveInQueue: (where) => client.moveInQueue(Number(t.id), where),
@@ -3244,11 +2775,7 @@ const Home = () => {
     },
     saveTorrentFile: () => {
       if (!t.magnet || !t.infoHash) return
-      /*
-       * The kept .torrent, else the account's, else one rebuilt from the resume blob. `flushResume`
-       * is what makes a blob exist for a torrent the engine has not got round to persisting yet; it
-       * writes to IndexedDB, not to torrent storage.
-       */
+      // `flushResume` makes a resume blob, to rebuild the .torrent from, for a torrent the engine has not persisted yet
       void saveSyncedTorrentFile({ infoHash: t.infoHash, magnet: t.magnet, name: t.name, flush: () => client.flushResume() })
         .then((result) => showToast(
           result === 'saved' ? intl.formatMessage({ id: 'Saved {name}.torrent', defaultMessage: 'Saved {name}.torrent' }, { name: t.name })
@@ -3269,7 +2796,6 @@ const Home = () => {
     setFirstLast: (on) => client.setPlan(Number(t.id), { wanted: t.wantedFiles, firstLast: on }),
     pickFolder,
     limitRate: (direction) => setRateEdit({ scope: { torrent: rowKey(t) }, direction }),
-    // the row's Watch is a <Link>; from a menu it has to navigate itself
     watch: () => { const href = watchHref(t); if (href) void navigate(href) },
     save: () => { const only = onlyChosenFile(t); if (only) onSave(t, only.index); else onSaveZip(t) },
     embed: () => { void subjectOf(t).then(openEmbed) },
@@ -3283,14 +2809,9 @@ const Home = () => {
     }
   }
 
-  /**
-   * Looked up by key on every render rather than captured when the surface opened, so a switch
-   * shows what the ENGINE now reports. A captured torrent would leave every toggle frozen at the
-   * value it had when the menu opened, including after the change it just made.
-   */
+  // looked up on every render rather than captured when a surface opens, which would freeze its toggles at that moment
   const rowOf = (key: string | null | undefined) => torrents.find((t) => rowKey(t) === key)
   const selectedTorrent = rowOf(selectedKey)
-  // the dock keys by file index; the page keys by torrent-and-index, since one map covers every row
   const dockSaving: Record<number, number> = {}
   selectedTorrent?.files?.forEach((_, i) => {
     const at = saving[savingKey(selectedTorrent.id, i)]
@@ -3302,7 +2823,7 @@ const Home = () => {
   // one of the two is open at a time, and both offer Copy magnet, so neither opens before this is read
   const shared = useShareableMagnet(menuTorrent ?? optionsTorrent)
 
-  // Called synchronously from the click so showSaveFilePicker keeps the user gesture
+  // called synchronously from the click, so showSaveFilePicker keeps the user gesture
   const onSave = useCallback((t: Torrent, fileIndex: number) => {
     const file = t.files?.[fileIndex]
     if (!file) return
@@ -3325,31 +2846,17 @@ const Home = () => {
 
   const { supported: folderSupported, folder, permitted, asks, pick: pickFolder, allow: allowFolder } = useFolder()
 
-  // Called synchronously from the click so the picker keeps the user gesture
+  // called synchronously from the click, so the picker keeps the user gesture
   const onFindFiles = async (t: Torrent) => {
     if (!t.infoHash) return
     const found = await findFiles({ client, infoHash: t.infoHash, files: t.lost ?? [], startIn: folder })
     if (found === false) showToast(intl.formatMessage({ id: 'No matching files', defaultMessage: 'No matching files' }))
   }
 
-  /**
-   * Where torrents go by default, and where each one goes when it says otherwise.
-   *
-   * Two places exist and only one of them can take a download, so this is qBittorrent's split
-   * between a save path and an incomplete path rather than a free choice of directory. A torrent
-   * headed for the folder still lands in browser storage first and moves when it finishes.
-   */
+  // a torrent headed for the folder still lands in browser storage first, and moves when it finishes
   const [defaultLocation, setDefaultLocation] = useState<SaveLocation>(() => {
     try { return readGlobalDefault((k) => localStorage.getItem(k)) } catch { return 'browser' }
   })
-  /**
-   * How the list is shown: what is in it, in what order, and in which shape.
-   *
-   * Page preferences, so localStorage, read through validating readers that fall back rather than
-   * trusting a stored value. The temporary flag deliberately does NOT live here: that is engine
-   * state, owned by whichever tab won the election, and a second copy in this tab would be the
-   * same drift that has already caused two bugs in this file's neighbours.
-   */
   const [listFilter, setListFilter] = useState<ListFilter>(() => readFilter((k) => localStorage.getItem(k)))
   const [listView, setListView] = useState<ViewMode>(() => readView((k) => localStorage.getItem(k)))
   const [listSort, setListSort] = useState(() => readSort((k) => localStorage.getItem(k)))
@@ -3373,11 +2880,7 @@ const Home = () => {
 
   const [params, setParams] = useSearchParams()
 
-  /*
-   * `?torrent=<info hash>` opens that torrent when the page loads, which is how the embedded player
-   * links back here for the release somebody is watching inside another site. Once, as soon as it is
-   * listed: from then on the panel is the person's to close, or to fill with another.
-   */
+  // `?torrent=<info hash>` opens it once, as soon as it is listed: from then on the panel is the person's to close
   const applied = useRef<string | null>(null)
   const wanted = params.get('torrent')
   useEffect(() => {
@@ -3398,7 +2901,6 @@ const Home = () => {
     setDefaultLocation(location)
     if (location === 'browser' || location === 'folder') void setSetting('saveLocation', location)
   }
-  // a default chosen in another tab or cloud sync updates this one too
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       // a null key is the whole storage cleared
@@ -3432,7 +2934,6 @@ const Home = () => {
 
   const locationOf = (t: Torrent) => ({
     intended: intendedLocation(t, defaultLocation),
-    // the engine's own answer for where it is writing, rather than a remembered one
     current: currentLocation(t.stats?.savePath),
   })
 
@@ -3448,12 +2949,7 @@ const Home = () => {
     }
   }, [torrents, folder, showToast, intl])
 
-  /**
-   * Record where a torrent belongs, which the tab running the engine moves it to once it can.
-   *
-   * Recording always happens, so choosing a folder for something still downloading is remembered
-   * and acted on when it finishes rather than refused.
-   */
+  // recorded always: a folder chosen for a torrent still downloading is acted on when it finishes
   const onSetLocation = (t: Torrent, location: SaveLocation) => {
     if (!t.infoHash) return
     client.setLocation(t.infoHash, location)
@@ -3475,16 +2971,8 @@ const Home = () => {
     if (!client.owns()) askedRef.current.set(t.infoHash, location)
   }
 
-  /**
-   * Keep this download, or hand it back to the space Ripple may reclaim.
-   *
-   * Only ONE direction asks first. Keeping is safe and reversible. Un-keeping does not delete
-   * anything now, it makes the bytes deletable LATER, without warning and without another click,
-   * which is the kind of consequence a person cannot see coming from the switch itself.
-   *
-   * And only for a torrent the budget pass may then take ({@link reclaimable}): un-keeping any other changes its mark,
-   * the Show filter and the pause once a player stops watching, so it asks nothing and says nothing.
-   */
+  // Asks only before un-keeping a torrent the budget pass may then take: its files can go later, without another click or a
+  // warning. For any other it changes a mark, and says nothing.
   const onSetKept = async (t: Torrent, kept: boolean) => {
     if (!t.infoHash) return
     const deletable = reclaimable(t)
@@ -3505,17 +2993,8 @@ const Home = () => {
   const savedToFolder = useSavedToFolder()
   useEffect(() => onFolderNews(showToast), [showToast])
 
-  /**
-   * The add dialog: what is in this torrent, and which of it do you want.
-   *
-   * One flow for two arrivals. A magnet the person pasted or dropped only gets the dialog when they
-   * have turned it on, since it is friction in front of a question whose answer is usually "all of
-   * it". A magnet arriving from another site through `/add` always gets it, because that one is a
-   * stranger's proposal and this is where they agree to it.
-   *
-   * Either way it asks about a .torrent, which is what lists the files: the one handed over, or the one
-   * the engine reads for a magnet. Nothing is added before the answer, so turning it down undoes nothing.
-   */
+  // The person's own adds ask only where the setting says so, a link from another site always. Nothing is added before the
+  // answer, so turning it down undoes nothing.
   const pendingFiles = pendingAdd?.files ?? []
   const chosen = choices ?? defaultChoices({ files: pendingFiles, location: defaultLocation })
 
@@ -3579,7 +3058,6 @@ const Home = () => {
     closeAdd('added')
   }
 
-  // plugin `suggest` proposals go into the same add queue as external links, naming the plugin in the dialog
   const askNextRef = useRef(askNext)
   askNextRef.current = askNext
   useEffect(() => {
@@ -3601,14 +3079,8 @@ const Home = () => {
     }
   }, [isKept])
 
-  /**
-   * A torrent handed over by another site, through `/add`.
-   *
-   * Refused inside a frame, and not as a formality: a page that can size and position an invisible
-   * iframe can put the Add button under the visitor's cursor while they believe they are clicking
-   * something else. Nothing rendered inside the frame helps, because the page around it chooses what
-   * is visible.
-   */
+  // Refused inside a frame: a page can put an invisible one under the visitor's cursor, and nothing drawn inside it helps,
+  // since the page around it chooses what is visible
   useEffect(() => {
     const magnet = params.get('add')
     if (!magnet) return
@@ -3622,8 +3094,7 @@ const Home = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get('add'), listed])
 
-  // a group link, read before anything updates the address, which drops the fragment, and spent once read whatever it
-  // holds, so a reload asks nothing again
+  // read before anything updates the address, which drops the fragment, and spent once read, so a reload asks nothing again
   useEffect(() => {
     if (!params.has('group')) return
     const fragment = window.location.hash.slice(1)
@@ -3655,15 +3126,8 @@ const Home = () => {
   const { history, peak, rows: rowRates } = useRates(torrents, totalDown)
   const speedRoom = room(speed, WIDEST_SPEEDS)
 
-  /**
-   * What the list actually shows, filtered and arranged, with the ORDER held still for a moment at a
-   * time so rows do not swap under a cursor while somebody aims at a button.
-   *
-   * The stats strip above deliberately keeps counting `torrents`, not this. The strip describes what
-   * this device's engine is doing and the list describes the library; a filter is a question about
-   * the second one, and letting it silence the first would make the app report 0 B/s while it is
-   * plainly downloading.
-   */
+  // The order is held still for a moment at a time, so rows do not swap under a cursor. The stats strip keeps counting
+  // `torrents`: a filter must not make it read 0 B/s while something downloads.
   const { groups, expanded: storedExpanded, toggle: toggleExpandGroup, expand: expandGroup } = useExpandedGroups()
   const groupIconMap = useGroupAppearance()
   const listOrder = useListOrder()
@@ -3671,7 +3135,7 @@ const Home = () => {
   // the add field, when what it holds adds nothing, narrows the list instead
   const adds = readMagnets(input).length > 0
   const search = adds ? '' : input.trim()
-  /** The whole list again, whatever narrowed it. A magnet waiting in the field narrows nothing, and stays there. */
+  /** A magnet waiting in the field narrows nothing, and stays there. */
   const showAll = () => {
     chooseFilter('all')
     if (search) setInput('')
@@ -3684,8 +3148,7 @@ const Home = () => {
     [search, entries, searchCollapsed, storedExpanded],
   )
   const entryGroups = cardEntryGroups(entries, listFilter, groupOfEntry)
-  // Searching opens every category and group transiently without overwriting the saved folds; a new search query resets
-  // any manual folds made during the previous query.
+  // a search opens every category and group without touching the saved folds, and a new query drops the folds made in the last
   if (prevSearch.current !== search) {
     prevSearch.current = search
     if (searchCollapsed.size > 0) setSearchCollapsed(NO_COLLAPSED)
@@ -3704,10 +3167,7 @@ const Home = () => {
     [entries, effectiveExpanded],
   )
   const bulk = useBulkSelection(listView === 'table' ? tableBulkRows : visibleRows)
-  /**
-   * The ticked torrents as the engine knows them NOW, read again after a confirmation: a handover
-   * while it was open gives every row a new handle, and the ones picked are found by info hash.
-   */
+  /** Read again after a confirmation: a handover while it was open gives every row a new handle. */
   const pickedNow = () => torrentsRef.current.filter((t) => pickable(t) && bulk.picked.has(t.infoHash))
   const pausePicked = () => { for (const t of toPause(pickedNow())) pause(Number(t.id)) }
   const resumePicked = () => { for (const t of toResume(pickedNow())) resume(Number(t.id)) }
@@ -3726,8 +3186,7 @@ const Home = () => {
       tone: 'danger',
     })
     if (!ok) return
-    // Unticks each one sent. A row still reconnecting after a handover is sent nothing and stays ticked, so the bar
-    // comes back with it rather than the removal looking done.
+    // a row still reconnecting after a handover is sent nothing and stays ticked, so the removal does not look done
     const pickedHashesToPrune: string[] = []
     for (const t of pickedNow()) {
       if (t.infoHash) pickedHashesToPrune.push(t.infoHash)
@@ -3752,7 +3211,6 @@ const Home = () => {
       showToast(intl.formatMessage({ id: 'Added to {name}', defaultMessage: 'Added to {name}' }, { name: isolated(to.name) }))
     })()
   }, [expandGroup, intl, showToast])
-  /** Asks for a name and icon and creates a group holding `hashes`, expanding it immediately. */
   const newGroup = (hashes: () => string[], afterCreate?: (id: string) => Promise<void> | void) => setNaming({
     title: intl.formatMessage({ id: 'New group', defaultMessage: 'New group' }),
     save: ({ name, icon, imageFile }) => {
@@ -3837,7 +3295,7 @@ const Home = () => {
     )
   }
   const custom = listSort.key === 'custom'
-  /** What a move starts from: the lists arranged by hand, and the others as they are `drawn`, with the rows a search or a filter hides. */
+  /** The lists arranged by hand, and the others as they are `drawn`, with the rows a search or a filter hides. */
   const startOfMove = () => {
     const drawn = unarrangedLists(buildLibraryEntries({
       torrents, groups: groups ?? [], filter: 'all', searchText: '', sortKey: listSort.key, sortDir: listSort.dir, order: listOrder,
@@ -3850,7 +3308,6 @@ const Home = () => {
       : undefined
     return moveEntryByStep({ target: payload, direction, entries, listOrder: start.order, topKeys })
   }
-  /** Saves the list a move changed, and shows the lists as arranged by hand. */
   const arrange = (moved: { top: OrderKey[] } | { groupId: string, members: string[] }, { drawn } = startOfMove()) => {
     // Custom draws a list nobody arranged newest first, so one that another sort drew is saved along, or it would jump
     const others: Partial<ListOrder> = custom ? {} : drawn
@@ -4068,19 +3525,12 @@ const Home = () => {
   const syncState = useCloudBackup()
   const account = useAccount()
   const retrying = torrents.filter((t) => t.state === 'retrying').length
-  /**
-   * The persistent-storage ask, and the reason its key is folded into the reading below.
-   *
-   * A grant MOVES THE LIMIT on Firefox: from 12 GB to 3.97 TB on an 8.03 TB device, measured
-   * 2026-09-01 on torrent.fkn.app. The poll would pick that up on its own within 30 seconds, so
-   * without the fold the figure on screen is not wrong, only late. Folding `refreshKey` in is what
-   * makes it change while the person is still looking at the button they just pressed.
-   */
+  // A grant moves the limit: from 12 GB to 3.97 TB on an 8.03 TB device in Firefox (2026-09-01). `refreshKey` has the reading
+  // follow at once, where the poll takes up to 30 seconds.
   const persistence = usePersistentStorage()
   const storage = useStorageUsage(`${torrents.length}:${persistence.refreshKey}`)
   const lowStorage = !!storage && storage.limitBytes - storage.usedBytes < LOW_STORAGE_BYTES
 
-  /** What the storage warning can offer, and what its button does. See storage-relief.ts. */
   const relief = storageRelief({
     supported: folderSupported,
     folderName: folder?.name,
@@ -4090,37 +3540,23 @@ const Home = () => {
 
   const asksFolder = !!folder && !permitted
   const stored = useStoredKeys(asksFolder)
-  /**
-   * The folder or file Chrome asks about again, one at a time, while a torrent's files are in a folder. The folder new
-   * ones go to comes first, also for a torrent that finished and goes there or was never copied, but not while the
-   * storage warning is up, which has the same button.
-   */
+  // One at a time. The folder new ones go to comes first, also for a torrent that finished and goes there or was never copied,
+  // but not while the storage warning is up, which has the same button.
   const waitingFor = (!asksFolder || (stored && !lowStorage)) && torrents.some((t) => {
     const { current, intended } = locationOf(t)
     return current === 'folder'
       || (stored && finished(t) && (intended === 'folder' || (mirrorsToFolder(t, current) && !stored.has(copiedKey(t.infoHash ?? '')))))
   }) ? asks[0] : undefined
 
-  /**
-   * Choosing a folder and choosing to MOVE into it are one intent here, unlike in the footer.
-   *
-   * The footer keeps them apart deliberately: picking a folder there means "also keep a copy over
-   * there", which is a reasonable thing to want. Pressed from a warning that downloads are about to
-   * stop, it is not: a second copy of everything writes MORE bytes into the budget that just ran
-   * out, so the button would make the reported problem worse. Hence both halves, and a label that
-   * says both halves.
-   *
-   * The location is only set when a folder was actually picked, which is why `pick` reports it.
-   */
+  // Choosing a folder from the storage warning also makes it the default: a copy there beside the browser's would write more
+  // into the storage that just ran out. Only when a folder was really picked, which `pick` reports.
   const takeRelief = async () => {
     if (relief.kind === 'choose') {
       if (await pickFolder()) chooseDefaultLocation('folder')
       return
     }
     if (relief.kind === 'allow') { await allowFolder(); return }
-    // 'move': the folder is live and permitted, so flipping the default is the whole action. The
-    // move effect re-reads `intended` every state tick, so torrents that are ALREADY finished drain
-    // on the next tick rather than waiting for something new to complete.
+    // the default is the whole action: the moves run off every state tick, so finished torrents go on the next one
     if (relief.kind === 'move') chooseDefaultLocation('folder')
   }
 
@@ -4131,8 +3567,6 @@ const Home = () => {
   const downWords = intl.formatMessage({ id: '{limit} down', defaultMessage: '{limit} down' }, { limit: downLimit })
   const upWords = intl.formatMessage({ id: '{limit} up', defaultMessage: '{limit} up' }, { limit: upLimit })
 
-  // The one surface that announces a drop: each compares against it rather than keeping a flag of its own, which twice lit two
-  // at once. The share dialog only takes one while it waits for a torrent, and then covers the field, so it comes first.
   const target = dropTarget({
     dragging,
     overField: fieldDrag,
@@ -4141,12 +3575,9 @@ const Home = () => {
 
   return (
     <div css={style} data-drag={target === 'page' || undefined}>
-      {/* Rendered here rather than beside the row that asks: the Modal shell portals to the body, so
-          its position in the tree does not affect stacking, and one instance serves every caller. */}
+      {/* here rather than beside the row that asks: it portals to the body, and one instance serves every caller */}
       {confirmElement}
-      {/* Both are rendered from here rather than from the row: only one may be open at a time, and
-          each has to sit above every row rather than inside one. The menu is positioned against the
-          viewport; the dialog portals to the body, one step below the broker frame. */}
+      {/* neither opens inside a row: each sits above all of them, and only one is open at a time */}
       {menu && menuTorrent && shared && (
         <ContextMenu
           groups={[...buildTorrentOptions(menuTorrent, optionActions(menuTorrent, shared.magnet, menu.groupId), optionContext(menuTorrent)), ...rowMenuGroups(rowPlugins, menuTorrent.infoHash)]}
@@ -4179,8 +3610,6 @@ const Home = () => {
       )}
       <div className="drop"><span>{intl.formatMessage({ id: 'Drop a .torrent or a magnet link to add it', defaultMessage: 'Drop a .torrent or a magnet link to add it' })}</span></div>
       <header data-searching={searching || fieldMenuOpen || undefined} data-folded={folded || undefined}>
-        {/* the way home from every other page, so it is one here too rather than a word that is a
-            link on the download page and dead text on this one */}
         <Link className="logo" to="/" aria-label={WORDMARK}>
           <img src={LOGO} alt="" width={553} height={561}/>
           <span className="wordmark">{WORDMARK}</span>
@@ -4192,15 +3621,8 @@ const Home = () => {
             if (commitMagnet(input)) setInput('')
           }}
         >
-          {/**
-            * The pill takes a dropped .torrent as well as typed text, and says so.
-            *
-            * The handlers sit on the WRAPPER rather than on the input, so the whole control is the
-            * target and the highlight is the whole control. It stops the drop propagating so the
-            * page-wide overlay does not light up over a target that is already lit; `endDrag` is
-            * what keeps the window's depth count honest across that, since its own drop listener
-            * never runs.
-            */}
+          {/* the drop handlers are on the wrapper, so the whole control is the target. The drop stops here, so `endDrag` clears
+              the window's depth count, whose own listener never runs */}
           <div
             className="field"
             data-drop={target === 'field' || undefined}
@@ -4230,7 +3652,6 @@ const Home = () => {
               disabled={storageUnavailable}
             />
 
-            {/* only while there is something to clear, the way a search field does it */}
             {input && (
               <button
                 className="icon clear"
@@ -4247,14 +3668,6 @@ const Home = () => {
             <span className="sep" aria-hidden="true"/>
             <AddFieldButtons text={input} onMouseDown={keepFocus} onMenuOpenChange={setFieldMenuOpen}/>
 
-            {/**
-              * The only way to pick a .torrent that is not a drag.
-              *
-              * There was none: the file could be dropped or handed over by the OS through the
-              * installed app, and a browser that cannot drag (a touch screen, a file manager the
-              * page cannot reach) had no route at all. A label wrapping an input is what gives it
-              * the native picker without a click handler.
-              */}
             <label
               className="icon file-button"
               onMouseDown={keepFocus}
@@ -4334,9 +3747,8 @@ const Home = () => {
           <strong>
             {intl.formatMessage({ id: '{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}', defaultMessage: '{count, plural, one {A torrent you created needs access to its files again} other {{count} torrents you created need access to their files again}}' }, { count: waitingSources.length })}
           </strong>
-          {/* One button per source, and one press each. `requestPermission` consumes the transient
-              activation, so a loop over several folders shows one prompt and silently fails for the
-              rest, which reads as a button that does nothing. */}
+          {/* one press per source: `requestPermission` consumes the transient activation, so a loop over several folders prompts
+              once and silently fails for the rest */}
           {waitingSources.map(({ entry, name }) => (
             <div className="source" role="group" aria-label={name} key={entry.infoHash}>
               <button
@@ -4402,8 +3814,8 @@ const Home = () => {
         />
       )}
 
-      {/* The strip is drawn before the first torrent too, with the VPN's switch alone: a header item more would
-          put the header on two rows at the commonest laptop widths. */}
+      {/* before the first torrent too, for the VPN's switch: one more header item would put the header on two rows at the
+          commonest laptop widths */}
       {(torrents.length > 0 || vpnOffAvailable()) && (
         <section className="stats surface">
           <div className="readouts">
@@ -4411,15 +3823,14 @@ const Home = () => {
               <ReadoutLine>
                 <SpeedStat dir="down" big bps={totalDown} room={speedRoom} label={intl.formatMessage({ id: 'Download#a speed', defaultMessage: 'Download', description: 'a speed' })}/>
                 <SpeedStat dir="up" bps={totalUp} room={speedRoom} label={intl.formatMessage({ id: 'Upload#a speed', defaultMessage: 'Upload', description: 'a speed' })}/>
-                {/* Which direction this is has to be said: `history` samples download alone, so a library that is
-                    purely seeding shows a flat 0 here. */}
+                {/* its direction has to be said: `history` samples download alone, so a library that only seeds shows a flat 0 */}
                 <div className="stat rate">
                   <label>{intl.formatMessage({ id: 'Peak down', defaultMessage: 'Peak down' })}</label>
                   <strong data-room={speedRoom}>{speed(peak)}</strong>
                 </div>
               </ReadoutLine>
             )}
-            {/* the VPN's switch first, where Active was, so it is never past the end of a line that scrolls */}
+            {/* the VPN's switch first, so it is never past the end of a line that scrolls */}
             <ReadoutLine>
               <VpnSwitch reachable={reachable} transport={transport} quota={quota}/>
               {torrents.length > 0 && (
@@ -4454,18 +3865,8 @@ const Home = () => {
           )
           : entries.length === 0
             ? (
-              /**
-               * A filter matched nothing. Emphatically NOT the hero above, which says "Ripple is a
-               * torrent client that runs entirely in your browser" and would tell somebody with a
-               * full library that it is empty. It names the filter as the reason and offers the way
-               * back, because a control the person set two seconds ago is still the least obvious
-               * thing on the page once the list it emptied is gone.
-               *
-               * Not while a row is still starting before the engine's first report: its state is not
-               * known yet, so a filter remembered from the last visit would read empty for the second
-               * after every reload. The engine restores the library before that report, so a row still
-               * starting after it may never start, and must not blank the list for the session.
-               */
+              // Not while a row is starting before the engine's first report: a remembered filter would read empty for a second
+              // after every reload. A row still starting after that report may never start, and must not blank the list.
               (reachable || !torrents.some((t) => t.state === 'starting')) && <div className="empty">
                 {intl.formatMessage({ id: 'Nothing matches this filter.', defaultMessage: 'Nothing matches this filter.' })}
                 <div className="hints">
@@ -4549,13 +3950,8 @@ const Home = () => {
                 }}
               />
             )}
-        {/**
-          * Hiding is only honest if it says so. A persisted filter outlives the session that set it,
-          * so without this a person comes back to a library missing gigabytes they can see in the
-          * storage readout and cannot see in the list.
-          */}
-        {/* not while the list is empty: the empty state above already explains it and offers the
-            same way back, and two Show buttons is one too many */}
+        {/* said, since a remembered filter outlives its session and would leave a library missing torrents without a word */}
+        {/* not while the list is empty: the empty state above offers the same way back */}
         {hiddenByFilter > 0 && entries.length > 0 && (
           <div className="hidden-note" role="status">
             {intl.formatMessage({ id: '{count, plural, one {{count} torrent hidden} other {{count} torrents hidden}}', defaultMessage: '{count, plural, one {{count} torrent hidden} other {{count} torrents hidden}}' }, { count: hiddenByFilter })}
@@ -4584,9 +3980,6 @@ const Home = () => {
         />
       )}
 
-      {/* Docked below the list rather than inside a row: one place, one subject, and the engine
-          computes peers and trackers only while something is selected. A torrent that vanishes
-          from the library takes the dock with it rather than leaving a panel about nothing. */}
       {selectedTorrent && (
         <TorrentDetailDock
           t={selectedTorrent}
@@ -4609,15 +4002,12 @@ const Home = () => {
           onChoices={setChoices}
           folderName={folder?.name}
           folderReady={!!folder && permitted}
-          // the same figures the warning above gets, so "this will not fit" can be said where the
-          // decision is made rather than after the download has stopped
           storage={storage}
           persist={persistence}
           onAskPersist={() => void persistence.request()}
           onConfirm={confirmAdd}
           onCancel={cancelAdd}
-          // switching the step off is offered only for their OWN adds: a setting that could silence
-          // the consent step for links from anywhere is not one worth having
+          // offered for the person's OWN adds only: no setting may silence the consent step for links from anywhere
           onNeverAsk={pendingAdd.external ? undefined : () => {
             chooseAddDialog(false)
             // the setting is for their own adds, so a waiting link is still asked about
@@ -4661,8 +4051,7 @@ const Home = () => {
           value={rateEdit.scope === 'session'
             ? (rateEdit.direction === 'down' ? sessionLimits.down : sessionLimits.up)
             : (rateEdit.direction === 'down' ? rateEditTorrent?.downloadLimit : rateEditTorrent?.uploadLimit)}
-          // only for a torrent: the session limit cannot be overridden by one, and saying so is the
-          // difference between a control that looks broken and one that explains itself
+          // only for a torrent, whose own limit cannot lift the session's
           note={rateEdit.scope === 'session'
             ? null
             : limitNote(
@@ -4694,8 +4083,6 @@ const Home = () => {
           </a>
         </span>
         <div className="controls">
-          {/* qBittorrent keeps the global limits in its status bar, reachable in one click from
-              wherever you are, rather than buried in a preferences tree. Same here. */}
           <div className="folder">
             <span>{intl.formatMessage({ id: 'Speed', defaultMessage: 'Speed' })}</span>
             <button

@@ -40,10 +40,7 @@ const nextGroupHold = (
 const orderSignature = (order: ListOrder): string =>
   `${order.updatedAt}:${Object.entries(order.groups).map(([id, g]) => `${id}@${g.updatedAt}`).join(',')}`
 
-/**
- * Arranges top-level library entries (groups + loose torrents) and group members, holding order and category
- * headings still for a short window during volatile rate/progress sorts while updating numbers every tick.
- */
+/** While sorted by a rate or progress, holds the order and the category headings still for a short window. */
 export const useOrderedEntries = (
   torrents: readonly Torrent[],
   groups: readonly TorrentGroup[],

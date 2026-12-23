@@ -20,12 +20,7 @@ const persistExpanded = (next: ExpandedGroups) => {
   } catch {}
 }
 
-/**
- * The synced groups and the ids of inline group rows currently expanded in this browser.
- *
- * Unknown group ids are pruned once the stored group list has been read, matching how stale selections
- * are dropped without wiping preferences before IndexedDB resolves.
- */
+/** Unknown group ids go only once the stored groups have been read, so nothing is wiped before IndexedDB answers. */
 export const useExpandedGroups = (givenGroups?: readonly TorrentGroup[]) => {
   const syncedGroups = useGroups()
   const groups = givenGroups ?? syncedGroups
@@ -70,10 +65,7 @@ export const useExpandedGroups = (givenGroups?: readonly TorrentGroup[]) => {
   return { groups, expanded, toggle, expand }
 }
 
-/**
- * The link of a group of `rows`, with how many private torrents it leaves out; null while their magnets are read,
- * which is before the click that copies it, for the reason `useShareableMagnet` gives.
- */
+/** Null while the magnets are read, which is before the click that copies the link, for the reason `useShareableMagnet` gives. */
 export const useGroupLink = (name: string, rows: readonly Torrent[]) => {
   const read = useShareableMagnets(rows)
   return useMemo(() => read && { ...buildGroupLink(name, read.magnets.map((magnet) => ({ magnet }))), privateLeftOut: read.left }, [name, read])
@@ -83,9 +75,8 @@ export const useGroupLink = (name: string, rows: readonly Torrent[]) => {
 const MAX_RECEIVED_MAGNETS = 1024 * 1024
 
 /**
- * A group read from a link as Add keeps it, its name as a group keeps one (`groupName`); null for none, and for one
- * whose magnets add up past 1 MiB. Each magnet is stored in the list and synced with it, and deflate lets a link of a
- * few thousand characters carry megabytes.
+ * Null for a group whose magnets add up past 1 MiB: each is stored in the list and synced with it, and deflate lets a link
+ * of a few thousand characters carry megabytes.
  */
 export const receivable = (linked: LinkedGroup | null): LinkedGroup | null =>
   linked && linked.torrents.reduce((total, t) => total + t.magnet.length, 0) <= MAX_RECEIVED_MAGNETS
@@ -93,10 +84,9 @@ export const receivable = (linked: LinkedGroup | null): LinkedGroup | null =>
     : null
 
 /**
- * Copies a group read from a link into the list, as rows not on this device, and into a group, resolving to its id.
- * A group of the same name holding only torrents the link names takes the rest, so a link opened twice, or a newer one
- * of the same group, adds only what is new. Each row gets its own save path, since one in the shared root would have
- * its removal delete another's files, and the time of now, so a torrent removed before comes back.
+ * Gives the group's id. A group of the same name holding only torrents the link names takes the rest, so a link opened
+ * twice adds only what is new. Each row gets its own save path, since removing one in the shared root would delete another's
+ * files, and the time of now, so a torrent removed before comes back.
  */
 export const addLinkedGroup = async (
   linked: LinkedGroup, groups: readonly TorrentGroup[], importList: (list: Persisted[]) => void,

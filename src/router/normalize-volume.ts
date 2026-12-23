@@ -1,7 +1,4 @@
-/**
- * The player's "Normalize volume" switch, saved per origin. Ripple inside stub is a torrent.fkn.app frame, same site
- * as stub, so it reads the same storage as a ripple tab and one switch covers both. On unless it was turned off.
- */
+/** Ripple inside stub is a torrent.fkn.app frame, same site as stub, so it shares this storage with a ripple tab. */
 export const NORMALIZE_VOLUME_KEY = 'ripple:normalize-volume'
 
 export const normalizeVolumeSaved = (read: (key: string) => string | null): boolean => {

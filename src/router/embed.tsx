@@ -49,40 +49,30 @@ const playerStyle = css`
   height: 100%;
   width: 100%;
   overflow: hidden;
-  /* The player covers this box completely: its own root is opaque and sized 100% by 100%, as is the
-     chrome inside it, so the letterbox bars and the frame before the first decode are made of the
-     PLAYER's black and not of this rule. This is only the backstop underneath, which is why it can
-     be the page grey rather than the black it used to be: nothing here is normally on screen, and
-     no colour is allowed to live outside the palette. */
   background: ${PAGE_BG};
 `
 
-/**
- * The whole top row, drawn by this app rather than by the player.
- *
- * The player will render a `title` of its own across the full width, and on a phone that is the
- * problem: the filename ellipsizes against the WHOLE width and then runs underneath the readout
- * painted on top of it, because the two sit in separate layers and neither can see the other. One
- * flex row is the only arrangement where the filename can give way to the numbers, so this app owns
- * both and passes the player no title at all.
- *
- * An overlay item is handed a layer covering the whole picture, so this is ordinary positioning
- * against the video, sized against the player's own unit rather than `rem`, which is root relative
- * and belongs to whatever page is embedding this.
- *
- * On the row itself rather than on the box around the player: a Document Picture-in-Picture window takes
- * the player out of that box, where a rule written against the box no longer reaches it.
- */
+// Drawn here rather than through the player's `title`, which sits in a layer of its own and would run under the readouts: in
+// one flex row the filename gives way to the numbers. Sized in the player's unit, since `rem` belongs to the embedding page,
+// and styled on the row itself, since a Document Picture-in-Picture window takes the player out of the box around it.
+//
+// padding: longhands per breakpoint, as a shorthand in a media query is hoisted after the rule above it and drops the
+// safe-area inset. The bottom one is the room the background's gradient needs to reach transparent.
+// background: the only scrim here, since the player hangs its own on the `title` it is not given.
+// --ripple-gap: with 12px gaps a 360px row cut "10.4 MB/s", and a 480px one cut Turkish's "10,4 MB/sn" (DejaVu Sans, 2026-11-03).
+// .torrent-report: the status line wraps UNDER the readouts, as "Loading metadata…" alone is 121px in DejaVu Sans (2026-10-30).
+// .player-links gap: 16px at least, since each link overhangs its glyph by 8px a side.
+// .player-links .item.link: 40px is border-box under the player's reset, and the negative margin keeps the row from growing.
+// .media-information > [data-tooltip-id]: TooltipDisplay's wrappers are the flex children, so shrink rules on .item do
+// nothing. Every level needs its min-width, and 24px keeps a folded readout from shrinking under its own icon.
+// upload-speed: from 360 to 412px it cut the peer count and both speeds, so it shows from 480px.
+// .item.state and .item.count words: shown from 560px they cut both speeds in six languages (DejaVu Sans, 2026-11-15).
+// .item.vpn word: from 768px "VPN Reconnecting" cut both speeds by 13px in English and 90px in Portuguese (2026-11-03).
 const overlayStyle = css`
   position: absolute;
   top: 0;
   inset-inline: 0;
-  /* longhands per breakpoint: a shorthand inside a media query is hoisted after the rule above it
-     and would silently drop the safe-area inset, which clears a notch in fullscreen */
   padding-top: max(calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px)), var(--fkn-cover-height, 0px));
-  /* deeper than the top, and it is not spacing: it is the room the gradient below needs to reach
-     transparent. The row's content is centred between the two, so this also keeps the text up in
-     the dark end of the fade where it is protected. */
   padding-bottom: calc(3.6 * var(--mp-unit));
   padding-left: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
   padding-right: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
@@ -95,9 +85,6 @@ const overlayStyle = css`
 
   display: flex;
   align-items: center;
-  /* the one spacing of this row and of the readouts in it, tighter on a phone: with 12px gaps a
-     360px row holding both links and four readouts cut an ordinary "10.4 MB/s", and a 480px one,
-     where the upload speed joins them, cut Turkish's "10,4 MB/sn" in DejaVu Sans (2026-11-03) */
   --ripple-gap: calc(0.8 * var(--mp-unit));
   @media (min-width: 560px) {
     --ripple-gap: calc(1.2 * var(--mp-unit));
@@ -115,25 +102,8 @@ const overlayStyle = css`
   color: ${TEXT};
   white-space: nowrap;
 
-  /**
-   * The wash under this row, and the only one there is.
-   *
-   * The player draws a scrim of its own at the top, but it hangs off the \`title\` element, and
-   * this app deliberately passes no title (see the note on the MediaPlayer below), so it never
-   * mounts. That leaves this band plus the per-glyph shadow above as the entire reason the
-   * filename, the peer count and an engine failure stay readable over arbitrary footage.
-   *
-   * The token is a gradient, and it is the player's own, mirrored from the control bar at the
-   * other end of the picture. It was a flat fill until somebody had to watch something behind it:
-   * a flat band ends on a hard edge, and an edge across a picture reads as a border on the frame,
-   * so the eye goes to the line instead of to the video. The two ends of the picture now fade the
-   * same way.
-   */
   background: ${VIDEO_SCRIM};
 
-  /* The one thing here that may be cut: a release filename is long and its tail is the least of it,
-     where a peer count that loses a digit is simply wrong. So this yields the width and nothing else
-     does. */
   .file-name {
     flex: 1;
     min-width: 0;
@@ -149,10 +119,6 @@ const overlayStyle = css`
     }
   }
 
-  /* Bytes downloaded is the first thing to go when there is no room: it is the only figure here that
-     is also drawn on the seekbar, and the numbers beside it are not repeated anywhere. The status
-     text is NOT dropped with it, because "Loading metadata…" and an engine failure are the whole
-     explanation of a player that is showing nothing, and a phone is where that matters most. */
   .downloaded {
     display: none;
     @media (min-width: 560px) {
@@ -186,7 +152,6 @@ const overlayStyle = css`
     &.unavailable { color: ${WARN}; }
   }
 
-  /* the anchor is the Tab stop, as it holds no control, and a tap opens its chip on a phone */
   [data-tooltip-id='window-note'] {
     pointer-events: auto;
     display: flex;
@@ -203,12 +168,6 @@ const overlayStyle = css`
     }
   }
 
-  /*
-   * The status line (or the byte counter) and the readouts, on one line while both fit. When they do
-   * not, the status line goes UNDER the readouts and wraps there, so it is never cut and never pushes
-   * them off the row: in the runner's DejaVu Sans "Loading metadata…" alone is 121px, a third of a
-   * 360px phone's row (measured 2026-10-30).
-   */
   .torrent-report {
     min-width: 0;
     display: flex;
@@ -218,35 +177,18 @@ const overlayStyle = css`
     column-gap: var(--ripple-gap);
   }
 
-  /*
-   * The two links out, in front of everything the torrent is reporting.
-   *
-   * They belong with the readouts rather than with the filename, so they sit at the head of that
-   * side of the row: what you can DO, then what the download is doing. They stay their OWN group
-   * rather than joining the readouts, which is what keeps them out of the competition for width.
-   * Every figure to their right is as wide as whatever it currently reads, so the readouts shrink
-   * against each other, and a link that lost that competition used to be pushed off the right edge
-   * where it could not be reached or even seen.
-   *
-   * ICONS ONLY, with the sentence in the hover. A word beside each glyph bought nothing the tooltip
-   * does not say better, and it spent width on the one part of this row that is not information
-   * about the video.
-   */
   .player-links {
     flex: none;
-    /* level with the readouts when the status line under them makes the row two lines tall */
     align-self: flex-start;
     pointer-events: auto;
     display: flex;
     align-items: center;
-    /* wide enough that the pills below, which overhang their glyphs by 8px a side, never touch even on a narrow player */
     gap: max(16px, calc(2.4 * var(--mp-unit, 8px)));
 
     .item.link {
       display: flex;
       align-items: center;
       justify-content: center;
-      /* border-box under the player's reset, so 40px keeps a 40x40 hit target and hover pill around a 24px glyph */
       min-width: 40px;
       min-height: 40px;
       background: transparent;
@@ -256,18 +198,6 @@ const overlayStyle = css`
       text-decoration: none;
       cursor: pointer;
 
-      /*
-       * A translucent pill under the cursor, which is the player's own idiom for a pressable control
-       * and the only feedback a glyph with no fill can give now that there is no word to underline.
-       *
-       * The negative margin cancels the padding, so the pill exists without the row growing 8px
-       * taller than the readouts beside it.
-       */
-      /*
-       * A 40px target around a 24px glyph, which is the smallest thing in this row anybody has to
-       * hit. The negative margin cancels it, so the pill and the hit area both exist without the row
-       * growing taller than the readouts beside it.
-       */
       padding: 8px;
       margin: -8px;
       border-radius: 4px;
@@ -278,7 +208,6 @@ const overlayStyle = css`
         background-color: rgba(255, 255, 255, 0.16);
       }
 
-      /* keyboard users get a ring; the row sits on arbitrary footage, so it carries its own contrast */
       &:focus-visible {
         outline: 2px solid ${TEXT};
         outline-offset: 2px;
@@ -290,57 +219,18 @@ const overlayStyle = css`
     }
   }
 
-  /* the slot itself takes no pointer events, so the tooltip anchors ask for them back */
   .media-information {
     pointer-events: auto;
     display: flex;
     align-items: center;
     gap: var(--ripple-gap);
 
-    /*
-     * THE NUMBERS GIVE WAY FIRST.
-     *
-     * Every figure here is as wide as whatever it currently reads, and the range is large: a speed
-     * runs from 0 B/s to three digits and a unit, and a peer count from one digit to five. Folding
-     * the words was enough for the values this was measured at and not for the widest ones, and the
-     * way it failed is the part that matters: the row simply overflowed and whatever was last went
-     * off the right edge where it could not be reached or even seen. Nothing errored.
-     *
-     * So the shrinking is aimed rather than left to the default. Allowing an item to go below its
-     * content width lets a long speed ellipsize. A truncated speed is still a speed.
-     *
-     * The two links used to end this row and were the things that got pushed off it. They are at the
-     * head of the row now, outside this group and outside the competition entirely, which is a
-     * better answer than pinning them was. The pin below stays because it is written against what an
-     * item IS rather than against a list of ids, so anything pressable dropped in here later is
-     * already covered.
-     */
     min-width: 0;
 
-    /*
-     * The rules go on the ANCHOR, which is what is actually laid out here.
-     *
-     * Every item in this row is wrapped by TooltipDisplay in a div of its own carrying
-     * data-tooltip-id, so the flex children of this row are those wrappers and not the items inside
-     * them. Three passes of shrink rules written against .item changed the measured overflow by
-     * exactly zero pixels, which is the tell: a rule that has no effect at all is usually on the
-     * wrong element rather than the wrong property.
-     *
-     * The chain needs min-width at every level, because a flex item's automatic minimum is its own
-     * content: leave it out anywhere and everything below is pinned to the text it is refusing to
-     * shrink for.
-     *
-     * Never below the icons' 24px, though: the shrink is shared out by width, so a readout whose word
-     * is folded got squeezed under its own icon while a speed beside it still had text to give, and
-     * the icon was drawn over the next readout.
-     */
     > [data-tooltip-id] {
       min-width: 24px;
     }
 
-    /* whatever is pressable holds its size, matched on what it IS rather than on a list of ids that
-       the next one added here would have to be remembered into; and so does the peer count, which is
-       wrong once it loses a digit */
     > [data-tooltip-id]:has(.item.link),
     > [data-tooltip-id]:has(button.item),
     > [data-tooltip-id]:has(.item.state),
@@ -348,8 +238,6 @@ const overlayStyle = css`
       flex-shrink: 0;
     }
 
-    /* the figure needed least while watching, and the one a phone has no room for: measured at 360
-       to 412px, the peer count and both speeds were cut with it there */
     > [data-tooltip-id='upload-speed'] {
       display: none;
       @media (min-width: 480px) {
@@ -370,13 +258,10 @@ const overlayStyle = css`
       }
     }
 
-    /* an icon never shrinks: it is the whole label once the words fold */
     svg {
       flex-shrink: 0;
     }
 
-    /* The VPN's switch, pressable as the two links are: a 40px tall target and the same pill under the
-       pointer. Narrower at its sides than theirs, since the readouts beside it are a gap away. */
     button.item {
       margin: -8px -4px;
       padding: 8px 4px;
@@ -401,46 +286,11 @@ const overlayStyle = css`
       }
     }
 
-    /*
-     * Only the states worth acting on take a colour.
-     *
-     * A green tick on every healthy playback would be one more permanently lit thing over the
-     * picture, and this row sits on top of somebody's video. On reads in the same text as the peer
-     * count beside it, and so does Off, which somebody chose; unreachable and reconnecting are the ones
-     * that explain a player showing nothing, so they are the ones allowed to stand out. The WORD
-     * differs in all four cases either way.
-     */
     .item.vpn[data-state='unreachable'],
     .item.vpn[data-state='healing'] {
       color: ${WARN};
     }
 
-    /*
-     * The WORDS go when the row runs out of room, never the icons.
-     *
-     * This row is competing with the filename, and an icon still says which one is which where a
-     * truncated word does not. The tooltip carries the full sentence at every width.
-     *
-     * Up to 768px, not the byte counter's 560: shown from 560px, the state's and the peer count's words
-     * cut both speeds of an ordinary row in German, French, Italian, Polish, Portuguese and Turkish in
-     * the runner's DejaVu Sans, Polish in every state (measured 2026-11-15). A frame is often that wide.
-     *
-     * Three items fold, and the VPN one is here for a reason worth writing down. Its label is the
-     * WIDEST thing in the row and it is only wide TRANSIENTLY: VPN On measures 72px and
-     * VPN Reconnecting about 140, which is exactly the state a player is in while it starts. So the
-     * row fit every time it was measured settled and overflowed by 35px when measured during
-     * startup, with the two links pushed off the right edge where nobody can press them. Folding the
-     * word costs nothing that is not already said twice: the icon keeps its colour, which is what
-     * carries off and reconnecting, and the tooltip carries the sentence.
-     *
-     * The torrent state folds with them for the plainer reason that Downloading is the longest word
-     * in the row, with Retrying not far behind. The peer count folds to its number, which is the
-     * readout.
-     *
-     * The VPN's word comes back last, at 960px. Shown from 768px, VPN Reconnecting cut both speeds
-     * there by 13px in English and by 90px in Portuguese and Turkish beside Retrying, in DejaVu Sans
-     * (measured 2026-11-03).
-     */
     .item.state span,
     .item.count .word {
       display: none;
@@ -453,7 +303,6 @@ const overlayStyle = css`
         display: none;
       }
     }
-    /* shown, the word keeps the room of the widest state it can read, so a change of state moves no readout beside it */
     .item.vpn span {
       display: none;
       @media (min-width: 960px) {
@@ -464,9 +313,7 @@ const overlayStyle = css`
   }
 `
 
-// the owner's wording, 2026-10-19, and the one notice that says how something works: only a file playing
-// through a window in a frame shows it, since at the top level the page is already Ripple's. It is the chip
-// of a few words on the row, as the sentence itself took the whole row.
+// Shown only in a frame: at the top level the page is already Ripple's
 const WINDOW_NOTE = defineMessage({
   id: 'Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.',
   defaultMessage: 'Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.',
@@ -481,20 +328,10 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const intl = useIntl()
   const params = useLinkParams()
   const _fileIndex = params.get('fileIndex')
-  /**
-   * Both parameters, because this is the SECOND of two decode sites and they have to agree: the
-   * other is in `Embed` below. Reading `m` here and only `magnet` there would render an empty player
-   * for every packed watch link while download links kept working.
-   *
-   * decodeMagnetParam never throws. It is fed embedder-written text, and a bare atob lands its
-   * exception during render on the default route, taking the whole page down rather than showing an
-   * empty player.
-   */
   const magnet = useMemo(() => decodeMagnetParam(params), [params])
   const anime = useMemo(() => linkAnime(params), [params])
   const videoLayer = useRippleCadence(anime)
-  // parsed as /download parses it, so the two routes agree on what a link names. With no file
-  // named, the hook plays the torrent's video file.
+  // parsed as /download parses it, so the two routes agree on what a link names
   const named = useMemo(() => {
     const selection = parseFileSelection(null, _fileIndex)
     return selection.kind === 'single' ? selection.index : undefined
@@ -537,35 +374,21 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     if (picked.subtitles !== undefined) void setSetting('subtitleLanguage', picked.subtitles === null ? OFF : picked.subtitles)
     tellPicked(picked)
   }
-  // The player keeps no volume of its own: it writes it onto its <video> and reads it back from there, and in
-  // local mode that element is rendered on the first commit, so it is already here. Kept rather than looked up
-  // again: a Document Picture-in-Picture window takes the same node out of the box.
+  // The player writes its volume onto its <video>, which local mode renders on the first commit. Kept rather than looked up
+  // again: a Document Picture-in-Picture window takes the node out of the box.
   const box = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement | null>(null)
   useEffect(() => {
     video.current = box.current?.querySelector('video') ?? null
     return video.current ? keepPlayerVolume(video.current) : undefined
   }, [played])
-  /**
-   * Whether anything is carrying peer traffic, drawn beside the peer count it explains, and the switch for it.
-   *
-   * A player with the tunnel down shows "Loading metadata…" and zero peers forever, which is exactly
-   * what a torrent nobody is seeding looks like. One of those is worth waiting out and the other is
-   * not, and until this readout existed the picture was identical.
-   */
   const transport = useEngineTransport()
   const vpn = useVpnSwitch(useReachability(), transport, useQuota(vpnOffAvailable()))
   const vpnAnchor = useId()
 
-  // Track menus, thumbnails and the playback controller all live in the player now, so none of the
-  // state that used to mirror them is here any more.
-
   const selectedFile = snapshot?.files?.files[fileIndex]
   const fileSize = selectedFile?.size
   const { reachable, ask } = useReachable(snapshot, selectedFile ? [{ ...selectedFile, index: fileIndex }] : [])
-  // libtorrent reports a path relative to the torrent root, so a multi-file release carries its
-  // folder in front of every entry. The player has one line for a filename and the folder repeats
-  // the release name that is usually already in the app around it, so only the last segment shows.
   const fileName = selectedFile?.path.split('/').pop() || undefined
   usePlayingTitle(fileName)
 
@@ -577,10 +400,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     [origin]
   )
 
-  // jassub 2's worker is an ES module that the bundler has to build, so it comes out of its own build
-  // pass into build/jassub rather than being copied. See vite.jassub.config.ts. The blob that used to
-  // wrap it in importScripts is gone: a module worker cannot host one, and v2 asks for `type: module`
-  // on both of its branches whatever the caller passes.
+  // jassub 2's worker is an ES module, built into build/jassub by vite.jassub.config.ts
   const jassubBase = useMemo(
     () => new URL(`${import.meta.env.DEV ? '/build' : ''}/jassub/`, origin).toString(),
     [origin]
@@ -588,9 +408,8 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const jassubWorkerUrl = useMemo(() => new URL('worker.js', jassubBase).toString(), [jassubBase])
   const jassubWasmUrl = useMemo(() => new URL('jassub-worker-modern.wasm', jassubBase).toString(), [jassubBase])
   const jassubWasmWorkerUrl = useMemo(() => new URL('jassub-worker-modern.js', jassubBase).toString(), [jassubBase])
-  // Now worth passing, which it was not before: jassub 2 picks the modern build on RELAXED simd
-  // rather than plain simd, and from 2.5.35 only with more than 2 GB of memory, so the fallback
-  // covers current browsers and phones and not only ancient ones.
+  // jassub 2 picks the modern build only with relaxed SIMD, and from 2.5.35 only with more than 2 GB of memory, so current
+  // browsers and phones fall back to this one too
   const jassubLegacyWasmUrl = useMemo(() => new URL('jassub-worker.wasm', jassubBase).toString(), [jassubBase])
   const jassubLegacyWasmWorkerUrl = useMemo(() => new URL('jassub-worker.js', jassubBase).toString(), [jassubBase])
   const defaultFontUrl = useMemo(() => new URL('default.woff2', jassubBase).toString(), [jassubBase])
@@ -602,8 +421,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     downloadSpeed: snapshot?.displayDownloadRate ?? 0,
     uploadSpeed: st?.uploadRate ?? 0,
   }
-  // the whole swarm per the trackers, never fewer than are connected (a tracker that does not carry the
-  // hash answers 0 and 0), for the peer count's chip once one answers with both counts
+  // the whole swarm per the trackers, never fewer than are connected: a tracker that does not carry the hash answers 0 and 0
   const swarm = st && st.swarmSeeds >= 0 && st.swarmPeers >= 0
     ? { seeders: Math.max(st.swarmSeeds, st.numSeeds), leechers: Math.max(st.swarmPeers, st.numPeers - st.numSeeds) }
     : null
@@ -614,22 +432,17 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const fileHeld = Boolean(fileSize && fileSize > 0 && downloaded >= fileSize)
   const tooBig = storageFull && isFramed()
   const showUnavailable = !unreadable && !engineError && !tooBig && !storageFull && !noPeersFound(snapshot) && !fileHeld && unavailableFound(snapshot)
-  // This page's own URL, opened as a tab of its own: first party, so it gets Ripple's storage rather
-  // than the separate 10 GiB Firefox gives a frame inside another site's page.
+  // Opened as a tab of its own it is first party, with Ripple's storage rather than the separate 10 GiB Firefox gives a frame
+  // inside another site's page
   const watchHref = useMemo(() => {
     const link = new URLSearchParams(params)
     if (selectedFile) link.set('fileIndex', String(fileIndex))
     return new URL(linkPath(Route.WATCH, link), origin).toString()
   }, [params, origin, selectedFile, fileIndex])
 
-  // Why there is nothing to watch yet, or null once there is. Kept apart from the byte counter
-  // because only the counter is dropped when the row runs out of room.
-  //
-  // A full origin outranks the metadata line and survives past it: the file being watched cannot
-  // finish, so playback stops wherever it is, and without this the player just stops with no
-  // explanation anywhere. Ripple reclaims what it can on its own first, so seeing this at all means
-  // the space is held by torrents the user added themselves, or, in a frame, whose storage holds
-  // nothing else, that the file is too big for it.
+  // Why there is nothing to watch, or null. A full origin outranks the metadata line: the file cannot finish, so playback
+  // would stop with no explanation. Ripple reclaims what it can first, so the space is held by torrents the person added, or,
+  // in a frame, the file is too big for its storage.
   const status = (unreadable ? intl.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) : null)
     ?? engineError
     ?? (removed ? intl.formatMessage({ id: 'Torrent removed', defaultMessage: 'Torrent removed' }) : null)
@@ -653,7 +466,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     ?? (storageFull
       ? intl.formatMessage({ id: 'Out of storage space. Remove a download in Ripple to free room.', defaultMessage: 'Out of storage space. Remove a download in Ripple to free room.' })
       : null)
-    // in place of the loading line: a magnet nobody serves would otherwise read as loading for good
+    // before the loading line: a magnet nobody serves would otherwise read as loading for good
     ?? (noPeersFound(snapshot) ? noPeersLine(transport) : null)
     ?? (showUnavailable ? unavailableLine() : null)
     ?? (hasMetadata ? null : intl.formatMessage({ id: 'Loading metadata…', defaultMessage: 'Loading metadata…' }))
@@ -668,45 +481,21 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
         />
       )
       : null)
-  // Byte spans, not fractions: the player maps them onto the timeline through the keyframe index,
-  // because a file's download percentage is not its playback percentage.
+  // Byte spans, not fractions: the player maps them onto the timeline through the keyframe index
   const downloadedRanges = useMemo(
     () => downloadedByteRanges(snapshot, fileIndex)
       .map(([startByteOffset, endByteOffset]) => ({ startByteOffset, endByteOffset })),
     [snapshot, fileIndex],
   )
 
-  // Typed as the union rather than spread inline: a conditional spread widens to "maybe read, maybe
-  // size", which is neither arm, and both halves have to travel together.
-  // none while the line above says what it waits for, so the player does not spin under it, and starts over once it has it
+  // None while `status` says what it waits for, so the player does not spin under it. Typed as the union, since an inline
+  // conditional spread widens to neither arm.
   const source: MediaPlayerSource = fileSize && !tooBig && reachable ? { read, size: fileSize } : {}
 
-  /*
-   * What the engine is doing with the torrent, which is not the same question as what the player is
-   * doing with the file.
-   *
-   * The row already says why there is nothing to watch YET, and how many bytes have landed. Neither
-   * answers "is this still downloading", and the two look identical from the outside once playback
-   * starts: a torrent that finished and is now seeding, and one still fetching ahead of the
-   * playhead, both play. Read through the same `snapshotState` and `STATE_LABEL` the library rows
-   * use, so a player and a row never disagree about a word.
-   */
   const stateLabel = snapshot ? intl.formatMessage(STATE_LABEL[snapshotState(snapshot)]) : null
 
-  /*
-   * The two ways out of an embedded player, and the reason they exist.
-   *
-   * This component is usually running inside somebody else's page, where the person watching has no
-   * address bar for it and no other route to the torrent: not to the rest of its files, not to the
-   * download page, not to Ripple. Both open in a NEW TAB, because navigating the frame would replace
-   * the embedder's player with a page they did not ask for. Ripple's tab keeps this page as its
-   * opener, to take what this player downloaded (`use-handover.ts`); the download page gets no handle.
-   *
-   * Absolute, built from this document's own origin rather than left relative: the href is read by an
-   * embedder's page in some contexts, and a bare path there resolves against THEIR origin.
-   */
-  // an INFO HASH, never the row id: a row id is a libtorrent handle and names a different torrent
-  // in the next engine, so a link carrying one would open whatever got that number later
+  // The links out are absolute, since a bare path read by an embedder's page resolves against ITS origin. They name the
+  // torrent by info hash: a row id is a libtorrent handle, which names another torrent in the next engine.
   const infoHash = useMemo(() => (magnet ? magnetInfoHash(magnet) : null), [magnet])
   useGiveToRipple(infoHash)
   const [pluginOverlay, setPluginOverlay] = useState<HTMLDivElement | null>(null)
@@ -731,18 +520,8 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     [magnet, infoHash, unreadable, origin],
   )
 
-  /*
-   * This page's own URL under the other PATH, rather than a link built from scratch.
-   *
-   * That conversion is the one `EmbedOptions` describes: /watch and /download take the same parameters,
-   * so swapping the path downloads what this URL was playing. Doing it this way carries the file
-   * being watched across for free, keeps whichever magnet encoding the embedder used rather than
-   * re-packing it, and needs no metadata, so the link is right from the first paint instead of
-   * appearing once the file list lands. `embedPath` cannot do it: in download mode it writes a
-   * `files` selection and drops `fileIndex`, so it would need a file COUNT this page may not have
-   * yet. Once the file being played is known it is written in, so a link that named none downloads
-   * the file the button names rather than the whole release.
-   */
+  // This URL under the other path rather than `embedPath`, whose download mode drops `fileIndex` and needs a file count this
+  // page may not have yet. The playing file is written in, so a link that named none downloads what the button names.
   const downloadHref = useMemo(() => {
     if (!magnet || unreadable) return null
     const link = new URLSearchParams(params)
@@ -760,7 +539,6 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const vpnChip = vpn.status
     ? intl.formatMessage({ id: 'VPN: {state}', defaultMessage: 'VPN: {state}' }, { state: vpn.status.label })
     : vpnName
-  // drawn from the stored choice at once: the shield is crossed as soon as the VPN is switched off
   const vpnItem = (
     <>
       {vpn.on ? <Shield /> : <ShieldOff />}
@@ -772,27 +550,23 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const dir = isRightToLeft(intl.locale) ? 'rtl' : 'ltr'
   const overlay = (
     <div css={overlayStyle} className="ripple-overlay-content" dir={dir}>
-      {/* always rendered, empty or not: it is what takes the width the rest of the row leaves */}
+      {/* rendered empty too: it takes the width the rest of the row leaves */}
       <div className="file-name" dir="auto">{fileName}</div>
-      {/* The way back to the whole torrent, and to its files. At the head of the row, and drawn as
-          glyphs alone: the tooltip carries the sentence, which is more than a one word label said. */}
       <div className="player-links">
         <div ref={setPluginOverlay} style={{ display: 'contents' }}/>
         {libraryHref && (
           <TooltipDisplay
             id="open-in-ripple"
-            /* end aligned, like every readout to the right of them: these sit in the right half of
-               the row now, so a chip anchored to its start would grow towards the edge it is nearest. */
             tooltipPlace="bottom-end"
             text={
               <a
                 className="item link"
                 href={libraryHref}
                 target="_blank"
+                // the tab takes what this player downloaded through its opener (use-handover.ts)
                 rel="opener"
                 data-testid="open-in-ripple"
-                /* The glyph carries no text, and react-tooltip never wires aria-describedby, so the
-                   tooltip is invisible to a screen reader. The name has to be stated. */
+                /* react-tooltip never wires aria-describedby, so a glyph alone has no name for a screen reader */
                 aria-label={openInRipple}
               >
                 <ExternalLink />
@@ -822,7 +596,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
         )}
       </div>
       <div className="torrent-report">
-        {/* once the engine errors nothing will ever arrive, so say that instead of spinning forever */}
+        {/* an engine failure replaces the counter, since nothing will arrive after it */}
         {status
           ? <div className={showUnavailable ? 'loading-information unavailable' : 'loading-information'} role={showUnavailable ? 'status' : undefined}>{status}</div>
           : (
@@ -842,10 +616,8 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
           {(vpn.available || vpn.status) && (
             <TooltipDisplay
               id="vpn"
-              /* The row is at the TOP of the picture, so a chip placed above it has nowhere to go and
-                 floating-ui rescues it by flipping to the SIDE, which lands the two rightmost chips
-                 150 to 220px away from the item they belong to. Naming the placement it would flip to
-                 anyway keeps every chip under its own item. */
+              /* the row is at the TOP of the picture: a chip placed above it is flipped to the side by floating-ui, 150 to
+                 220px away from its item */
               tooltipPlace="bottom-end"
               // the offer hangs where this chip would
               disabled={!!vpn.offer}
@@ -918,7 +690,6 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
               </span>
             )}
           />
-          {/* audio and subtitle pickers live in the player's own settings menu now */}
         </div>
       </div>
     </div>
@@ -931,14 +702,11 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
         key={played}
         videoLayer={videoLayer}
         {...source}
-        // Served to whoever frames this page, and only them, through @banou/media-player/remote: a
-        // watch-together host's followers are made to match this player through it. A tab that opens
-        // the embed directly has nobody to serve.
+        // served to whoever frames this page, through @banou/media-player/remote: a watch-together host's followers match
+        // this player through it
         expose
 
-        // No `title`: the player would draw it full width in a layer of its own, where it cannot see
-        // the readout above it and runs underneath it on a narrow screen. The overlay row below
-        // carries the filename instead, in the same flex line as the numbers it has to give way to.
+        // no `title`: the overlay row carries the filename
         publicPath={publicPath}
         libavWorkerUrl={libavWorkerUrl}
         jassubWorkerUrl={jassubWorkerUrl}
@@ -961,8 +729,8 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
         autoplay={true}
         overlay={overlay}
         downloadedRanges={downloadedRanges}
-        // A non-prioritising, fail-fast reader: generating previews walks the whole file, and sharing
-        // playback's reader would let it steal download order from the bytes playback is blocked on.
+        // Fail-fast and never prioritising: previews walk the whole file, and through playback's reader they would take the
+        // download order from the bytes playback is blocked on
         thumbnailRead={readQuiet}
         onSeek={(fraction) => { if (fileSize) prioritizeFrom(fraction * fileSize) }}
       >
@@ -974,17 +742,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   )
 }
 
-/**
- * The two things this component can be, chosen by the ROUTE that mounted it.
- *
- * /watch is the player and /download is the download page, and both take the same parameters, so an
- * embedder holding one URL for a release gets the other by swapping the path. Nothing in them
- * can change that: a `mode` parameter used to, and is now neither written nor read.
- *
- * The two are separate COMPONENTS, not two branches inside one, so neither mounts the other's hooks:
- * the player would otherwise register a playback viewer with its own read-window cache behind a page
- * that never plays anything.
- */
+// Two components rather than two branches of one, so the download page never registers a playback viewer and its read window
 const Embed = ({ mode = 'watch' }: { mode?: EmbedMode } = {}) => {
   const params = useLinkParams()
   const magnet = useMemo(() => decodeMagnetParam(params), [params])

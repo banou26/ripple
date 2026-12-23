@@ -10,12 +10,7 @@ import { chosenFiles, leavesFilesOut } from '../torrent/types'
 import { writeDuration } from '../torrent/uptime'
 import { getHumanReadableSpeed } from '../utils/bytes'
 
-/**
- * The few strings both views of the library need.
- *
- * A file of its own because `home.tsx` imports the table and the table would otherwise import back
- * from `home.tsx` for these. Small, but a cycle through a 3000 line module is not a small problem.
- */
+// Apart from home.tsx, which imports the table: the table would otherwise import back from it
 
 export const STATE_LABEL = defineMessages<Torrent['state']>({
   downloading: { id: 'Downloading', defaultMessage: 'Downloading' },
@@ -32,10 +27,7 @@ export const STATE_LABEL = defineMessages<Torrent['state']>({
 
 export const speed = (bps: number): string => getHumanReadableSpeed(bps, true)
 
-/**
- * The chosen files' bytes and how many of them are held, counted in whole pieces as the Files tab counts each file, or
- * undefined when no file is left out.
- */
+/** Held bytes count whole pieces, as the Files tab does. Undefined when no file is left out. */
 export const chosenBytes = (t: Torrent): { done: number, size: number } | undefined => {
   if (!leavesFilesOut(t)) return undefined
   const files = chosenFiles(t)
@@ -46,16 +38,10 @@ export const chosenBytes = (t: Torrent): { done: number, size: number } | undefi
   }
 }
 
-/** A size of the chosen files, with the whole torrent's after it in brackets. */
 export const withWhole = (words: IntlShape, size: string, whole: string): string =>
   words.formatMessage({ id: '{size} ({whole})', defaultMessage: '{size} ({whole})' }, { size, whole })
 
-/**
- * How long ago, in the shortest form that is still true.
- *
- * Hours for today, days for this week, then a date. Unknown renders a plain hyphen, matching what
- * `eta` already produces for the same reason: a zero would be a claim, and this is an absence.
- */
+/** Unknown renders a hyphen, since a zero would be a claim. */
 export const relativeDay = (ms: number | undefined, now = Date.now()): string => {
   if (!ms) return '-'
   const days = (now - ms) / 86_400_000
@@ -71,16 +57,7 @@ export const relativeDay = (ms: number | undefined, now = Date.now()): string =>
 }
 
 export const retryLine = (t: Torrent, retry: NonNullable<Torrent['retry']>): string => {
-  /**
-   * `stopped` does NOT mean an error happened, and this used to say it did.
-   *
-   * recovery.ts sets that reason from `status.paused` alone: it means the engine has this torrent
-   * stopped and Ripple did not ask it to. An actual fault arrives separately, as `retry.message`
-   * carrying libtorrent's own error text, and is preferred below whenever there is one. So the
-   * fallback is reached precisely when there is NO error, and "Stopped by an error" was therefore a
-   * claim contradicted by the very field that would have carried it. Reported as a bug by somebody
-   * who went looking in the console and correctly found nothing.
-   */
+  // `stopped` means the engine has it stopped and Ripple did not ask for that. An actual error comes in `retry.message`.
   const stalled = retry.reason === 'stalled'
     ? (t.peers > 0
       ? intl.formatMessage({ id: 'Peers stopped sending data', defaultMessage: 'Peers stopped sending data' })

@@ -7,11 +7,8 @@ import { finished } from '../torrent/types'
 import { isFramed } from '../utils/framed'
 
 /**
- * How many of `rows` finished since the look that returned `seen`, which ones (`done`), and the `seen` to pass to the
- * next look.
- *
- * A torrent counts once it has been seen downloading and then reads finished, so a library that starts up already
- * finished counts nothing. A temporary torrent never counts: the person did not add it.
+ * A torrent counts once it has been seen downloading and then reads finished, so a library that starts up finished
+ * counts nothing. The returned `seen` goes into the next look.
  */
 export const finishes = (seen: ReadonlySet<string>, rows: readonly Torrent[]): { count: number, seen: Set<string>, done: string[] } => {
   const next = new Set<string>()
@@ -29,7 +26,6 @@ export const finishes = (seen: ReadonlySet<string>, rows: readonly Torrent[]): {
 
 const ICON_SIZE = 64
 
-/** `icon` drawn at the size a tab shows, with a dot in its top right corner, as a PNG data URL. */
 const withDot = (icon: HTMLImageElement): string | null => {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = ICON_SIZE
@@ -46,12 +42,6 @@ const withDot = (icon: HTMLImageElement): string | null => {
   return canvas.toDataURL('image/png')
 }
 
-/**
- * Tells a person who is elsewhere that downloads they added finished: while the tab is hidden, each one that finishes
- * adds one to a count shown as `(N) ` before the tab's title, as a dot on its icon and as the installed app's badge, and
- * all three go once the tab is seen again. Inside a frame it does nothing, since the title and the icon are the page's
- * around it.
- */
 export const useFinishNotice = (torrents: readonly Torrent[]) => {
   const seen = useRef<ReadonlySet<string>>(new Set())
   const [count, setCount] = useState(0)
@@ -59,6 +49,7 @@ export const useFinishNotice = (torrents: readonly Torrent[]) => {
   useEffect(() => {
     const look = finishes(seen.current, torrents)
     seen.current = look.seen
+    // in a frame, the tab's title and icon are those of the page around it
     if (look.count && document.visibilityState === 'hidden' && !isFramed()) setCount((n) => n + look.count)
   }, [torrents])
 

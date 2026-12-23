@@ -71,7 +71,6 @@ const style = css`
     flex-direction: column;
   }
 
-  /* One setting a row, its name then its controls, the way the footer drew them: PersistControl draws its own. */
   .folder {
     display: flex;
     align-items: center;
@@ -108,7 +107,6 @@ const style = css`
       cursor: default;
     }
 
-    /* a toggle that is on, or a folder that is live, as the footer drew it */
     &.on {
       background: ${CONTROL_ACTIVE_BG};
       border-color: ${BORDER_INTERACTIVE};
@@ -215,7 +213,6 @@ const style = css`
   }
 `
 
-/** The library's settings and Open torrents with Ripple. Each writes where the library reads it when it opens again. */
 const Settings = () => {
   const intl = useIntl()
   const seedingHeadingId = useId()

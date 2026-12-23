@@ -7,7 +7,6 @@ import {
   TEXT_MUTED, tint,
 } from '../theme'
 
-/** Which hue each state takes, in one place, because the cards and the table both draw it. */
 export const STATE_HUE: Record<TorrentState, string> = {
   downloading: STATE_DOWN,
   checking: STATE_DOWN,
@@ -22,9 +21,8 @@ export const STATE_HUE: Record<TorrentState, string> = {
 }
 
 /**
- * Sets `--hue`, `--tint` and `--edge` on anything carrying `data-state`, so everything inside a row reads one set of
- * variables. The grey of Files missing and Starting keeps today's neutral chip fill, since grey on a grey tint would
- * fall under AA, and a quieter edge.
+ * Sets `--hue`, `--tint` and `--edge` on anything carrying `data-state`. Files missing and Starting keep the neutral chip
+ * fill, since grey on a grey tint would fall under AA.
  */
 export const stateHues = css`
   ${Object.entries(STATE_HUE).map(([state, hue]) => `
@@ -36,12 +34,7 @@ export const stateHues = css`
   `).join('')}
 `
 
-/**
- * The state chip. The animation is built with emotion's `keyframes` rather than a raw `@keyframes pulse` block: a
- * bare name has to be declared in whichever stylesheet is mounted, so a component carrying only the `animation` line
- * would animate when home happens to be on screen and silently not when mounted alone. Interpolated into a parent
- * selector by both callers, so it never needs a wrapper element.
- */
+// `keyframes` rather than a raw `@keyframes pulse`, whose bare name animates only while a stylesheet declaring it is mounted
 const pulse = keyframes`
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
@@ -71,7 +64,6 @@ export const badgeRules = css`
       background: currentColor;
     }
 
-    /* still going, so the dot breathes */
     &.downloading, &.checking, &.starting, &.retrying {
       &::before {
         animation: ${pulse} 1.6s ease-in-out infinite;
