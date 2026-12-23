@@ -103,6 +103,21 @@ const flags = (entry: Map<string, Bencode>): string => text(entry.get('attr')) ?
 /** A link has no bytes to the engine, whatever its entry says. */
 const sizeOf = (entry: Map<string, Bencode>) => (flags(entry).includes('l') ? 0 : entry.get('length'))
 
+/**
+ * Paths that differ only in the case of A to Z, or a file named as a folder is, are one path to the engine: it writes a
+ * number into the later file's name (`resolve_duplicate_filenames`).
+ */
+const apart = <F extends { name: string }>(files: F[]): F[] => {
+  const key = (path: string) => path.replace(/[A-Z]+/g, (letters) => letters.toLowerCase())
+  const taken = new Set(files.flatMap(({ name }) => [...name.matchAll(/\//g)].map(({ index }) => key(name.slice(0, index)))))
+  return files.map((file) => {
+    let name = file.name
+    for (let n = 1; taken.has(key(name)); n++) name = file.name.replace(/(\.[^./]*)?$/, `.${n}$&`)
+    taken.add(key(name))
+    return { ...file, name }
+  })
+}
+
 const hex = (buffer: ArrayBuffer): string =>
   [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
@@ -243,6 +258,7 @@ export const readTorrentFile = async (bytes: Uint8Array): Promise<ShareSubject |
       files = []
     }
 
+    files = apart(files)
     const size = files.reduce((total, file) => total + file.size, 0)
     const params = new URLSearchParams()
     params.set('dn', name)
