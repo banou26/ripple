@@ -47,6 +47,7 @@ import { VpnSwitch } from '../components/vpn-switch'
 import { canOfferWatch, pickVideoFile } from '../torrent/watch'
 import { magnetInfoHash, magnetName, sameInfoHash } from '../torrent/magnet'
 import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
+import { Blocks } from '../components/blocks'
 import { hint } from '../components/hint'
 import { useReachable } from '../torrent/use-folder'
 import { useThumbnail, useThumbnailGeneration } from '../torrent/use-thumbnails'
@@ -784,6 +785,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   const rate = snapshot?.displayDownloadRate ?? 0
 
   const busy = job !== null
+  const inJob = useMemo(() => new Set(job?.indices), [job?.indices])
   const doneBytes = job ? jobDownloadedBytes(snapshot, job.indices, job.fraction * job.total, job.total) : 0
   const progress = job
     ? (job.total > 0 ? Math.min(1, doneBytes / job.total) : job.fraction)
@@ -978,9 +980,9 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
                 </button>
               </div>
               <div className="list">
-                {offered.map((file) => {
+                <Blocks items={offered}>{(file) => {
                   const on = isPicked(file.index)
-                  const running = job?.indices.includes(file.index) === true
+                  const running = inJob.has(file.index)
                   return (
                     <div className={on ? 'file' : 'file off'} key={file.index}>
                       {/* the row's Download button stays outside the label, or pressing it would toggle the tick as well */}
@@ -1005,7 +1007,7 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
                       </span>
                     </div>
                   )
-                })}
+                }}</Blocks>
               </div>
             </details>
           )}

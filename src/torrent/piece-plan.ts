@@ -70,16 +70,18 @@ export type PieceRange = { start: number, end: number }
  * The pieces of file `index` that no file in `keep` reaches into, pads and empty files aside, or null when none are left.
  * The dock and the worker both count a file's deletion by it.
  */
-export const ownPieces = (files: (PlanFile & { pad?: boolean })[], pieceLength: number, index: number, keep: readonly number[]): PieceRange | null => {
+export const ownPieces = (files: (PlanFile & { pad?: boolean })[], pieceLength: number, index: number, keep: ReadonlySet<number>): PieceRange | null => {
   const file = files[index]
   if (!file || file.size <= 0) return null
   const first = Math.floor(file.offset / pieceLength)
   const last = Math.floor((file.offset + file.size - 1) / pieceLength)
-  const shared = (piece: number) => keep.some((k) => {
-    const other = files[k]
-    return k !== index && !!other && !other.pad && other.size > 0
-      && other.offset < (piece + 1) * pieceLength && other.offset + other.size > piece * pieceLength
-  })
+  const counts = (k: number) => keep.has(k) && !files[k]!.pad && files[k]!.size > 0
+  // the files lie one after the other, so only the nearest ones reach into a piece of this one
+  const shared = (piece: number) => {
+    for (let k = index - 1; k >= 0 && files[k]!.offset + files[k]!.size > piece * pieceLength; k--) if (counts(k)) return true
+    for (let k = index + 1; k < files.length && files[k]!.offset < (piece + 1) * pieceLength; k++) if (counts(k)) return true
+    return false
+  }
   const start = shared(first) ? first + 1 : first
   const end = shared(last) ? last : last + 1
   return start < end ? { start, end } : null

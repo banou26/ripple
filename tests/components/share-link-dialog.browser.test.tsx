@@ -237,6 +237,19 @@ describe('the share link dialog, once it has a torrent', () => {
     expect(query().get('files')).toBe('2')
   })
 
+  it('draws the files near the view of a pack of thousands, and leaves out the last one when it is unticked', async () => {
+    const { query } = await mount(withFiles(numbered(Array.from({ length: 5_000 }, (_, i) => file(`Pack/${i}.bin`, 1_000)))))
+    const rows = () => [...dialog().querySelectorAll<HTMLElement>('.file')]
+    await userEvent.click(dialog().querySelector('details.files summary') as HTMLElement)
+    await expect.poll(() => rows().length).toBeGreaterThan(0)
+    expect(rows().length).toBeLessThanOrEqual(400)
+    const list = dialog().querySelector<HTMLElement>('.list')!
+    await expect.poll(() => { list.scrollTop = list.scrollHeight; return rows().at(-1)?.textContent }).toContain('4999.bin')
+    expect(rows().length).toBeLessThanOrEqual(400)
+    rows().at(-1)!.querySelector('input')!.click()
+    await expect.poll(() => query().get('files')).toBe('0-4998')
+  })
+
   it('names the watched file by engine index, not by its position after the pads are dropped', async () => {
     const { query } = await mount(PADDED)
     await userEvent.click(dialog().querySelector('button[aria-pressed="false"]') as HTMLElement)

@@ -8,7 +8,7 @@ import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG, CONTROL_ACTIVE_BG, CONTROL_BG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG,
   EMPHASIS, FOCUS_RING, OK, SUNKEN_BG, TEXT, TEXT_MUTED, WARN,
 } from '../theme'
-import { Children, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Children, useCallback, useEffect, useRef, useState } from 'react'
 import { defineMessages, useIntl, type IntlShape } from 'react-intl'
 
 import { PEER_FLAG, PEER_SOURCE } from 'libtorrent-wasm'
@@ -31,6 +31,7 @@ import { hasPiece, heldBytes, heldShare } from '../torrent/downloaded-ranges'
 import { reclaimable } from '../torrent/list-view'
 import { ownPieces } from '../torrent/piece-plan'
 import { hexInfoHash } from '../torrent/magnet'
+import { Blocks } from '../components/blocks'
 import { hint, typedHint } from '../components/hint'
 import { unavailableLine } from '../torrent/unavailable'
 import { DetailButtons, FileButtons } from '../plugins/plugin-buttons'
@@ -238,23 +239,19 @@ const Files = ({
   if (sent && String(sent.wanted) === String(t.wantedFiles)) setSent(undefined)
   const files = contentFiles(t.files)
   const { bitfield } = t
-  const shares = useMemo(
-    () => new Map(contentFiles(t.files).map((f) => [f.index, bitfield && f.offset != null ? heldShare(bitfield, { offset: f.offset, size: f.size }) : null])),
-    [t.files, bitfield],
-  )
   if (!files.length) return <p className="none">{intl.formatMessage({ id: 'No file list yet.', defaultMessage: 'No file list yet.' })}</p>
   const wanted = sent ? sent.wanted : t.wantedFiles
-  const ticked = (f: TorrentFile) => !wanted || wanted.includes(f.index)
-  const tickedCount = files.filter(ticked).length
+  const chosen = wanted && new Set(wanted)
+  const ticked = (f: TorrentFile) => !chosen || chosen.has(f.index)
+  const keep = new Set(files.filter(ticked).map((f) => f.index))
   const toggle = (index: number) => {
     const next = files.filter((f) => (f.index === index ? !ticked(f) : ticked(f))).map((f) => f.index)
     const plan = { wanted: next.length === files.length ? undefined : next }
     setSent(plan)
     onWanted?.(plan.wanted)
   }
-  // the bytes held of the pieces no other chosen file reaches into
-  const keep = files.filter(ticked).map((g) => g.index)
   const layout = t.files?.map((g) => ({ offset: g.offset ?? 0, size: g.size, pad: g.pad }))
+  // the bytes held of the pieces no other chosen file reaches into
   const ownBytes = (f: TorrentFile) => {
     if (!bitfield || f.offset == null || !layout) return 0
     const L = bitfield.pieceLength
@@ -264,16 +261,16 @@ const Files = ({
   }
   return (
     <div className="rows">
-      {files.map((f) => {
+      <Blocks items={files}>{(f) => {
         const [dir, name] = splitPath(f.name)
         const s = saving[f.index]
-        const share = shares.get(f.index)
+        const share = bitfield && f.offset != null ? heldShare(bitfield, { offset: f.offset, size: f.size }) : null
         const on = ticked(f)
         const own = onDelete ? ownBytes(f) : 0
         return (
           <div className={on ? 'row file' : 'row file off'} key={f.index}>
             <label className="name">
-              {onWanted && <input type="checkbox" checked={on} disabled={on && tickedCount === 1} onChange={() => toggle(f.index)}/>}
+              {onWanted && <input type="checkbox" checked={on} disabled={on && keep.size === 1} onChange={() => toggle(f.index)}/>}
               <span className="path" dir="auto">{dir && <span className="dim">{dir}</span>}{name}</span>
             </label>
             {share != null && (
@@ -293,10 +290,10 @@ const Files = ({
             {onDelete && (
               <button
                 type="button"
-                className={own > 0 && !(on && tickedCount === 1) ? undefined : 'idle'}
+                className={own > 0 && !(on && keep.size === 1) ? undefined : 'idle'}
                 disabled={s != null}
                 onClick={async () => {
-                  if (await onDelete(f, own) && on) setSent({ wanted: keep.filter((k) => k !== f.index) })
+                  if (await onDelete(f, own) && on) setSent({ wanted: [...keep].filter((k) => k !== f.index) })
                 }}
               >
                 {intl.formatMessage({ id: 'Delete', defaultMessage: 'Delete' })}
@@ -304,7 +301,7 @@ const Files = ({
             )}
           </div>
         )
-      })}
+      }}</Blocks>
     </div>
   )
 }
@@ -806,6 +803,10 @@ export const dockStyle = css`
       color: ${TEXT_MUTED};
       background: ${CONTROL_HOVER_BG};
     }
+  }
+
+  .block + .block > .row:first-of-type {
+    border-top: 1px solid ${BORDER};
   }
 
   .row button,

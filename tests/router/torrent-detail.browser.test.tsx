@@ -765,6 +765,29 @@ describe('the docked torrent details', () => {
     ],
   })
 
+  it('draws the files near the view of a pack of thousands, each with its own tick, share and line above it', async () => {
+    // a piece a file, the first one here and the last
+    const pieces = new Uint8Array(625)
+    pieces[0] = 0b1000_0000
+    pieces[624] = 1
+    const screen = await mount(torrent({
+      bitfield: { pieces, numPieces: 5_000, pieceLength: 4, length: 20_000 },
+      files: Array.from({ length: 5_000 }, (_, index) => ({ name: `Pack/${index}.wav`, size: 4, offset: index * 4, index })),
+    }))
+    tabButton(screen, 'Content').click()
+    await expect.poll(() => rowsOf(screen)[0]).toBe('Pack/ | 0.wav | 100% | 4 B | Save')
+    expect(rowsOf(screen).length).toBeLessThanOrEqual(400)
+
+    const pane = screen.container.querySelector<HTMLElement>('.pane')!
+    await expect.poll(() => { pane.scrollTop = pane.scrollHeight; return rowsOf(screen).at(-1) }).toBe('Pack/ | 4999.wav | 100% | 4 B | Save')
+    expect(rowsOf(screen).length).toBeLessThanOrEqual(400)
+    const rows = [...screen.container.querySelectorAll<HTMLElement>('.row.file')]
+    expect(new Set(rows.map((row) => getComputedStyle(row).borderTopWidth))).toEqual(new Set(['1px']))
+    rows.at(-1)!.querySelector('input')!.click()
+    await expect.poll(() => planned.at(-1)?.[1].wanted).toEqual(Array.from({ length: 4_999 }, (_, index) => index))
+    await expect.poll(() => screen.container.querySelectorAll('.row.file.off').length).toBe(1)
+  })
+
   it('says how much of each file is here, from the pieces held', async () => {
     const screen = await mount(halfHeld())
     tabButton(screen, 'Content').click()

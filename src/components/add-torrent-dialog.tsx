@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { css } from '@emotion/react'
 
@@ -8,6 +8,7 @@ import {
   TEXT, TEXT_MUTED, TEXT_ON_LIGHT, WARN,
 } from '../theme'
 
+import { Blocks } from './blocks'
 import { Modal } from './modal'
 import { PersistOffer } from './persist-offer'
 
@@ -96,10 +97,9 @@ const style = css`
     gap: 12px;
     padding: 7px 12px;
     font-size: 0.85rem;
-    border-bottom: 1px solid ${BORDER};
+    border-top: 1px solid ${BORDER};
     cursor: pointer;
 
-    &:last-child { border-bottom: none; }
     &:hover { background: ${HOVER_WASH}; }
 
     input { accent-color: ${EMPHASIS}; flex-shrink: 0; }
@@ -119,6 +119,8 @@ const style = css`
 
     &.off .path { color: ${TEXT_MUTED}; text-decoration: line-through; }
   }
+
+  .block:first-of-type > .file:first-of-type { border-top: none; }
 
   .bulk {
     display: flex;
@@ -265,6 +267,7 @@ export const AddTorrentDialog = ({
   const problem = ready ? choicesProblem(choices) : null
   const total = files.reduce((n, f) => n + f.size, 0)
   const selected = selectedBytes(choices, files)
+  const chosen = useMemo(() => new Set(choices.files), [choices.files])
 
   // At zero at least: the used bytes are a walk of the file system and the limit is the engine's, so the two can cross.
   // Shown and never enforced, since eviction, a folder or persistent storage can still make the room.
@@ -316,16 +319,18 @@ export const AddTorrentDialog = ({
             </div>
             <div className="files">
               {!ready && <p className="waiting">{intl.formatMessage({ id: 'Loading the file list...', defaultMessage: 'Loading the file list...' })}</p>}
-              {files.map((file) => {
-                const on = choices.files.includes(file.index)
-                return (
-                  <label className={on ? 'file' : 'file off'} key={file.index}>
-                    <input type="checkbox" checked={on} onChange={() => onChoices(toggleFile(choices, file.index))}/>
-                    <span className="path" dir="auto"><FilePath path={file.name}/></span>
-                    <span className="size">{getHumanReadableByteString(file.size, true)}</span>
-                  </label>
-                )
-              })}
+              <Blocks items={files}>
+                {(file) => {
+                  const on = chosen.has(file.index)
+                  return (
+                    <label className={on ? 'file' : 'file off'} key={file.index}>
+                      <input type="checkbox" checked={on} onChange={() => onChoices(toggleFile(choices, file.index))}/>
+                      <span className="path" dir="auto"><FilePath path={file.name}/></span>
+                      <span className="size">{getHumanReadableByteString(file.size, true)}</span>
+                    </label>
+                  )
+                }}
+              </Blocks>
             </div>
             {problem && <p className="problem">{problem}</p>}
           </div>

@@ -155,6 +155,32 @@ describe('the add dialog for a v2 or hybrid torrent', () => {
   })
 })
 
+describe('the add dialog for a pack of thousands of files', () => {
+  const MANY = files(...Array.from({ length: 5_000 }, () => 1_000))
+  const Picking = () => {
+    const [choices, setChoices] = useState(() => defaultChoices({ files: MANY, location: 'browser' }))
+    return <AddTorrentDialog name="Pack" files={MANY} choices={choices} onChoices={setChoices} onConfirm={() => {}} onCancel={() => {}}/>
+  }
+  const rows = () => [...document.querySelectorAll<HTMLElement>('.file')]
+  const lines = () => [...new Set(rows().map((row) => getComputedStyle(row).borderTopWidth))]
+
+  it('draws those near the view, and the last one can be chosen alone', async () => {
+    render(<Picking/>, { wrapper: IntlRoot })
+    await expect.poll(() => rows().length).toBeGreaterThan(0)
+    expect(rows().length).toBeLessThanOrEqual(400)
+    // every row has a line above it but the very first
+    expect(getComputedStyle(rows()[0]!).borderTopWidth).toBe('0px')
+    named('Select none')!.click()
+
+    const box = document.querySelector<HTMLElement>('.files')!
+    await expect.poll(() => { box.scrollTop = box.scrollHeight; return rows().at(-1)?.querySelector('.path')?.textContent }).toBe('file-4999.mkv')
+    expect(lines()).toEqual(['1px'])
+    rows().at(-1)!.querySelector('input')!.click()
+    await expect.poll(() => document.querySelector('.count')?.textContent).toBe('1 kB of 5 MB, 1 of 5000 files')
+    expect(rows().length).toBeLessThanOrEqual(400)
+  })
+})
+
 describe('the add dialog before its file list is there', () => {
   const place = () => {
     const { left, top } = named('Add torrent')!.getBoundingClientRect()

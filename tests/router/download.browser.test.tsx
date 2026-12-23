@@ -347,6 +347,21 @@ describe('the download route', () => {
     ])
   })
 
+  it('draws the files near the view of a pack of thousands, and downloads the last one from its own row', async () => {
+    const many = Array.from({ length: 5_000 }, (_, i) => ({ path: `Pack.Name/${i}.bin`, size: 1_000, offset: i * 1_000 }))
+    state.current = torrent()
+    state.current.snapshot!.files!.files = many as never
+    const screen = await mount()
+    const rows = () => [...screen.container.querySelectorAll<HTMLElement>('.files .file')]
+    await expect.poll(() => rows().length).toBeGreaterThan(0)
+    expect(rows().length).toBeLessThanOrEqual(400)
+    const list = screen.container.querySelector<HTMLElement>('.list')!
+    await expect.poll(() => { list.scrollTop = list.scrollHeight; return rows().at(-1)?.querySelector('.name')?.textContent }).toBe('4999.bin')
+    expect(rows().length).toBeLessThanOrEqual(400)
+    rows().at(-1)!.querySelector('button')!.click()
+    await expect.poll(() => saved.file.map(({ index, path }) => [index, path])).toEqual([[4_999, 'Pack.Name/4999.bin']])
+  })
+
   it('says so instead of downloading something else when the selection names nothing real', async () => {
     // Widening to the whole torrent here would hand somebody a different release than they asked for
     const screen = await mount('&files=9')

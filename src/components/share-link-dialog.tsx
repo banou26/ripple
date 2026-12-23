@@ -28,6 +28,7 @@ import {
 import { embedIframe, embedPath, embedUrl } from '../router/embed-link'
 import { canOfferWatch, pickVideoFile } from '../torrent/watch'
 import { getHumanReadableByteString } from '../utils/bytes'
+import { Blocks } from './blocks'
 import { Modal } from './modal'
 
 // `.file-button`'s input stays in the layout at 1px, since `display: none` would take it out of the tab order.
@@ -436,6 +437,7 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
 
   // by engine index, never 0..n-1: on a padded torrent those positions name other files
   const indices = useMemo(() => picked ?? (files?.map((f) => f.index) ?? []), [picked, files])
+  const chosen = useMemo(() => new Set(indices), [indices])
 
   // a magnet whose file list has not arrived keeps Watch: not known yet is not the same as no video
   const watchable = canOfferWatch(files ?? undefined)
@@ -587,13 +589,15 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
                             <button type="button" className="small" onClick={() => setPicked([])}>{intl.formatMessage({ id: 'None', defaultMessage: 'None' })}</button>
                           </div>
                           <div className="list">
-                            {files!.map((f) => (
-                              <label className="file" key={f.index}>
-                                <input type="checkbox" checked={indices.includes(f.index)} onChange={() => toggle(f.index)} />
-                                <span className="name" dir="auto">{leaf(f.name)}</span>
-                                <span className="size">{getHumanReadableByteString(f.size)}</span>
-                              </label>
-                            ))}
+                            <Blocks items={files!}>
+                              {(f) => (
+                                <label className="file" key={f.index}>
+                                  <input type="checkbox" checked={chosen.has(f.index)} onChange={() => toggle(f.index)} />
+                                  <span className="name" dir="auto">{leaf(f.name)}</span>
+                                  <span className="size">{getHumanReadableByteString(f.size)}</span>
+                                </label>
+                              )}
+                            </Blocks>
                           </div>
                         </details>
                       )}

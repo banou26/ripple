@@ -45,8 +45,10 @@ export const planFor = (choices: AddChoices, files: Listed[]): { wanted?: number
 export const choicesProblem = (choices: AddChoices): string | null =>
   choices.files.length === 0 ? intl.formatMessage({ id: 'Choose at least one file.', defaultMessage: 'Choose at least one file.' }) : null
 
-export const selectedBytes = (choices: AddChoices, files: { index: number, size: number }[]): number =>
-  files.reduce((total, file) => total + (choices.files.includes(file.index) ? file.size : 0), 0)
+export const selectedBytes = (choices: AddChoices, files: { index: number, size: number }[]): number => {
+  const chosen = new Set(choices.files)
+  return files.reduce((total, file) => total + (chosen.has(file.index) ? file.size : 0), 0)
+}
 
 export const toggleFile = (choices: AddChoices, index: number): AddChoices => ({
   ...choices,

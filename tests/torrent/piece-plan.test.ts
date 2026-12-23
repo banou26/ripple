@@ -141,33 +141,65 @@ describe('the pieces a file holds alone', () => {
   const abc = [{ offset: 0, size: 2.5 * L }, { offset: 2.5 * L, size: 3 * L }, { offset: 5.5 * L, size: 2.5 * L }]
 
   it('are a middle file\'s inner pieces while both neighbours are kept, its tail at its last piece', () => {
-    expect(ownPieces(abc, L, 1, [0, 2])).toEqual({ start: 3, end: 5 })
+    expect(ownPieces(abc, L, 1, new Set([0, 2]))).toEqual({ start: 3, end: 5 })
     expect(tailOf(abc[1]!, L, { start: 3, end: 5 })).toBe(2.5 * L)
   })
 
   it('take in a shared piece once its other file is left out', () => {
-    expect(ownPieces(abc, L, 1, [0])).toEqual({ start: 3, end: 6 })
+    expect(ownPieces(abc, L, 1, new Set([0]))).toEqual({ start: 3, end: 6 })
     expect(tailOf(abc[1]!, L, { start: 3, end: 6 })).toBeNull()
-    expect(ownPieces(abc, L, 1, [])).toEqual({ start: 2, end: 6 })
+    expect(ownPieces(abc, L, 1, new Set())).toEqual({ start: 2, end: 6 })
   })
 
   it('never count a pad or an empty file as kept', () => {
     const padded = [{ offset: 0, size: 2.5 * L }, { offset: 2.5 * L, size: 0.5 * L, pad: true }, { offset: 3 * L, size: 2 * L }, { offset: 5 * L, size: 0 }]
-    expect(ownPieces(padded, L, 0, [1, 2, 3])).toEqual({ start: 0, end: 3 })
+    expect(ownPieces(padded, L, 0, new Set([1, 2, 3]))).toEqual({ start: 0, end: 3 })
   })
 
   it('are none for a small file inside a piece it shares', () => {
     const small = [{ offset: 0, size: 0.4 * L }, { offset: 0.4 * L, size: 0.2 * L }, { offset: 0.6 * L, size: 2 * L }]
-    expect(ownPieces(small, L, 1, [0, 2])).toBeNull()
-    expect(ownPieces(small, L, 1, [])).toEqual({ start: 0, end: 1 })
+    expect(ownPieces(small, L, 1, new Set([0, 2]))).toBeNull()
+    expect(ownPieces(small, L, 1, new Set())).toEqual({ start: 0, end: 1 })
   })
 
   it('are the first and the last file\'s own ends', () => {
-    expect(ownPieces(abc, L, 0, [1, 2])).toEqual({ start: 0, end: 2 })
-    expect(ownPieces(abc, L, 2, [0, 1])).toEqual({ start: 6, end: 8 })
+    expect(ownPieces(abc, L, 0, new Set([1, 2]))).toEqual({ start: 0, end: 2 })
+    expect(ownPieces(abc, L, 2, new Set([0, 1]))).toEqual({ start: 6, end: 8 })
   })
 
   it('are none for an empty file', () => {
-    expect(ownPieces([{ offset: 0, size: L }, { offset: L, size: 0 }], L, 1, [])).toBeNull()
+    expect(ownPieces([{ offset: 0, size: L }, { offset: L, size: 0 }], L, 1, new Set())).toBeNull()
+  })
+
+  it('are what a look at every file finds, in any mix of small, big, empty, padded and left out files', () => {
+    // a made-up number between 0 and 1, the same in every run
+    let seed = 7
+    const next = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647
+    for (let torrent = 0; torrent < 300; torrent++) {
+      let offset = 0
+      const mixed = Array.from({ length: 1 + Math.floor(next() * 12) }, () => {
+        const size = next() < 0.2 ? 0 : Math.floor(next() * (next() < 0.5 ? 0.6 : 4) * L)
+        const file = { offset, size, pad: next() < 0.15 }
+        offset += size
+        return file
+      })
+      const keep = new Set(mixed.flatMap((_, i) => (next() < 0.5 ? [i] : [])))
+      for (const [i, file] of mixed.entries()) {
+        const others = mixed.filter((other, k) => k !== i && keep.has(k) && !other.pad && other.size > 0)
+        const free = Array.from({ length: Math.ceil(offset / L) }, (_, piece) => piece).filter((piece) =>
+          file.size > 0 && file.offset < (piece + 1) * L && file.offset + file.size > piece * L
+          && !others.some((other) => other.offset < (piece + 1) * L && other.offset + other.size > piece * L))
+        expect(ownPieces(mixed, L, i, keep)).toEqual(free.length ? { start: free[0], end: free.at(-1)! + 1 } : null)
+      }
+    }
+  })
+
+  it('are found without a look through the whole torrent, which the dock asks for each row it draws', () => {
+    let looks = 0
+    const many = new Proxy(Array.from({ length: 20_000 }, (_, i) => ({ offset: i * 0.3 * L, size: 0.3 * L })), {
+      get: (list, key, self) => { if (typeof key === 'string' && /^\d+$/.test(key)) looks++; return Reflect.get(list, key, self) },
+    })
+    expect(ownPieces(many, L, 10_000, new Set([1, 19_999]))).toEqual({ start: 3000, end: 3001 })
+    expect(looks).toBeLessThan(100)
   })
 })

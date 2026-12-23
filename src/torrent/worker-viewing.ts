@@ -270,9 +270,10 @@ const splitTails = (h: number) => {
   const wanted = planByHandle.get(h)?.wanted
   // each `/dl/<infoHash>` is a torrent's own, and a .torrent add writes the plan before the engine reports its hash
   if (!files || !wanted || !savePathByHandle.get(h)?.startsWith(SHARED_ROOT + '/') || !storage?.cutFile) return
+  const keep = new Set(wanted)
   for (const [i, file] of files.files.entries()) {
-    if (file.pad || wanted.includes(i)) continue
-    const own = ownPieces(files.files, files.pieceLength, i, wanted)
+    if (file.pad || keep.has(i)) continue
+    const own = ownPieces(files.files, files.pieceLength, i, keep)
     const tail = own && tailOf(file, files.pieceLength, own)
     if (tail) void storage.cutFile(files.storageIndex, i, tail, tail).catch((err) => console.error('[worker] moving a tail failed', String(err)))
   }
@@ -299,9 +300,10 @@ export const deleteOwn = async (h: number) => {
     const wanted = planByHandle.get(h)?.wanted ?? files.files.map((_, i) => i)
     const watched = activeViewers(h).map((v) => v.fileIndex)
     const reading = [...readsByHandle.get(h)?.values() ?? []].map((r) => r.fileIndex)
+    const keep = new Set([...wanted, ...watched])
     for (const i of [...pending]) {
       const file = files.files[i]
-      const own = ownPieces(files.files, files.pieceLength, i, [...wanted, ...watched])
+      const own = ownPieces(files.files, files.pieceLength, i, keep)
       if (!file || !own || wanted.includes(i)) { pending.delete(i); continue }
       if (watched.includes(i) || reading.includes(i) || exported(h)) { retry = true; continue }
       const pieces = Array.from({ length: own.end - own.start }, (_, k) => own.start + k)

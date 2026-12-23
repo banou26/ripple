@@ -40,8 +40,10 @@ export const nextLook = byHandle<number>()
 const LOOK_AGAIN_MS = 10 * 60_000
 
 /** The files a torrent has to have in a folder: not pads and empty files, and not those left out. */
-export const needed = (files: (Film['files'][number] & { pad?: boolean })[], wanted?: number[]): Film['files'] =>
-  files.filter(({ index, size, pad }) => !pad && size > 0 && (!wanted || wanted.includes(index)))
+export const needed = (files: (Film['files'][number] & { pad?: boolean })[], wanted?: number[]): Film['files'] => {
+  const keep = wanted && new Set(wanted)
+  return files.filter(({ index, size, pad }) => !pad && size > 0 && (!keep || keep.has(index)))
+}
 const neededHere = (h: number) =>
   needed(session?.files(h)?.files.map((file, index) => ({ ...file, index })) ?? [], planByHandle.get(h)?.wanted)
 
