@@ -1,7 +1,7 @@
 import type { Persisted } from '../../src/torrent/library'
 import type { EngineDouble } from '../plugins/engine-double'
 
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from '@vitest/browser/context'
 import { MemoryRouter } from 'react-router-dom'
@@ -29,6 +29,10 @@ const { default: Home } = await import('../../src/router/home')
 const FILE = new TextEncoder().encode(`d4:infod6:lengthi16384e4:name8:Film.mkv12:piece lengthi16384e6:pieces20:${'x'.repeat(20)}7:privatei1eee`)
 const HASH = magnetInfoHash((await readTorrentFile(FILE))!.magnet)!
 const LISTED: Partial<Persisted> = { name: 'Film.mkv', started: false, private: true }
+
+// with no question, whose answer would be one more step
+beforeEach(() => localStorage.setItem('ripple:add-dialog', '0'))
+afterEach(() => localStorage.clear())
 
 it.each([
   ['is taken by a private one that is not on this device', LISTED, 'Film.torrent added', 1],
