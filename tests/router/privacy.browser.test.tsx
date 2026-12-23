@@ -125,7 +125,7 @@ describe('the legal page, on plugins', () => {
     expect(sectionOf(container, 'Plugins')).toEqual([
       'You can add plugins to Ripple. The plugins in FKN’s package list, which shows packages published on npm, are published by others: Ripple and FKN do not write, review or endorse them, and are not responsible for what a plugin shows, finds, adds or does. Ripple keeps no list of its own. A plugin can use only what you turn on for it in Settings, and you can turn any of that off, or remove the plugin, at any time. You are responsible for the plugins you add and for the torrents they add for you, as for the ones you add yourself.',
     ])
-    expect(sectionOf(container, 'Rights holders')[0]).toContain('does not pass through FKN at all. A plugin that finds or adds torrents is published by its own publisher and runs in your browser, apart from Ripple. A concern about a plugin goes to its publisher. If you have a concern about the relay itself, contact admin@fkn.app.')
+    expect(sectionOf(container, 'Rights holders')[0]).toContain('does not pass through FKN at all. A plugin that finds or adds torrents is published by its own publisher and runs in your browser, apart from Ripple. A concern about a plugin goes to its publisher. If you have a concern about the relay itself, contact admin@horionsoftware.com.')
     expect(container.textContent, 'the optional sentence the owner left out').not.toContain('switch a plugin off')
     expect(container.querySelector('.updated')).toHaveTextContent('Last updated 21 November 2026')
   })

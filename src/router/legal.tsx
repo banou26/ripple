@@ -53,7 +53,7 @@ const Legal = () => (
       own publisher and runs in your browser, apart from Ripple. A concern about a plugin goes to
       its publisher. If you have a concern about the relay itself,
       contact{' '}
-      <a href="mailto:admin@fkn.app">admin@fkn.app</a>.
+      <a href="mailto:admin@horionsoftware.com">admin@horionsoftware.com</a>.
     </p>
 
     <h2>Liability</h2>

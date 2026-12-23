@@ -134,7 +134,7 @@ const Privacy = () => (
     <h2>Contact</h2>
     <p>
       Questions about privacy? Reach us at{' '}
-      <a href="mailto:admin@fkn.app">admin@fkn.app</a>.
+      <a href="mailto:admin@horionsoftware.com">admin@horionsoftware.com</a>.
     </p>
   </LegalDoc>
 )

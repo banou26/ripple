@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import Legal from '../../src/router/legal'
 import Privacy from '../../src/router/privacy'
 
-const ADDRESS = 'admin@fkn.app'
+const ADDRESS = 'admin@horionsoftware.com'
 
 it.each([['legal', Legal], ['privacy', Privacy]] as [string, ComponentType][])(`the %s page gives ${ADDRESS} as its only address`, async (_, Page) => {
   const { container } = await render(<MemoryRouter><Page/></MemoryRouter>)
