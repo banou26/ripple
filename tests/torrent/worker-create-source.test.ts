@@ -65,7 +65,6 @@ const create = (infoHash: string, over: Record<string, unknown>) => ({
   handles: [{ kind: 'file', name: 'a.mkv' }],
   name: 'Pack',
   size: 1_000,
-  format: 'v1',
   files: [{ name: 'Pack/a.mkv', size: 1_000 }],
   ...over,
 })

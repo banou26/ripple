@@ -1,5 +1,3 @@
-import type { TorrentFormat } from './make-torrent'
-
 // Only the fields `portableOf` names reach the cloud backup, the others describe this device.
 // started: false is not in this device's session (synced from another one, evicted, or its files deleted), else it is
 // paused: a pause the user asked for, kept across reloads so auto-recovery never undoes it
@@ -23,10 +21,6 @@ export type Persisted = {
   created?: boolean,
   /** `files` has no pads, so `index` is a file's number in the engine's list. Absent, it is the place here. */
   name?: string, size?: number, files?: { name: string, size: number, index?: number }[],
-  /** For a torrent made here: it fixes where the pads fall when a source's handles are rebuilt. Absent means v1. */
-  format?: TorrentFormat,
-  /** For the same rebuild: the pads are laid out against it. Absent means the automatic choice. */
-  pieceLength?: number,
   /**
    * Totals across sessions, kept here since libtorrent's own ride in the resume data, which is written once for a
    * finished torrent. Merged between devices by the highest (`mergeTotals` in uptime.ts).
@@ -99,8 +93,6 @@ export const mergeEntry = (was: Persisted | null | undefined, next: Persisted): 
       name: next.name ?? was.name,
       size: next.size ?? was.size,
       files: next.files ?? was.files,
-      format: next.format ?? was.format,
-      pieceLength: next.pieceLength ?? was.pieceLength,
       downloadLimit: next.downloadLimit ?? was.downloadLimit,
       uploadLimit: next.uploadLimit ?? was.uploadLimit,
       switches: next.switches ?? was.switches,

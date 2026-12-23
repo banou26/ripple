@@ -17,10 +17,12 @@ import type { TorrentFormat, TorrentPlan } from './make-torrent'
 import type { CopyProgress, CopyRoom } from './copy-source'
 
 import { intl } from '../i18n'
-import { DEFAULT_TRACKERS, buildTorrent, optionsError } from './create-source'
+import { DEFAULT_TRACKERS, buildTorrent, handlesFor, optionsError } from './create-source'
 import { HashCancelled, hashPieces } from './hash-pieces'
 import { copyPickIntoBrowserStorage, measureRoomForCopy } from './copy-source'
+import { torrentKey } from './library'
 import { plan } from './make-torrent'
+import { readTorrentFile } from './torrent-file'
 import { changedSince, fileFrom, pickedFile, readPicked, walkDirectory } from './walk-source'
 import { holdWhileStored, pageWork } from '../utils/page-work'
 
@@ -328,8 +330,6 @@ export const useCreateTorrent = (client: TorrentClient): UseCreateTorrent => {
         handles: refs,
         name: out.plan.name,
         size: out.plan.totalBytes,
-        format: out.format,
-        pieceLength: out.plan.pieceLength,
         files: out.files,
         // false makes the entry a ghost row: a source without a handle would be listed nowhere and could not be removed
         reopenable: stored,
@@ -388,29 +388,10 @@ export const useCreatedSources = (
   useEffect(() => client.onEngineReset(() => { started.current.clear(); setEngine((count) => count + 1) }), [client])
 
   const startFrom = useCallback(async (entry: Persisted, root: FileSystemDirectoryHandle | FileSystemFileHandle) => {
-    const read = await readPick(root, {})
-    // in the format and at the piece length it was created with: they fix where the pads fall, and reads are by index
-    const built = plan({
-      name: entry.name ?? root.name,
-      files: read.files.map(({ path, size }) => ({ path, size })),
-      single: read.single,
-      format: entry.format ?? 'v1',
-      pieceLength: entry.pieceLength,
-    })
-    // a file added or removed since shifts every index after it, and one file's bytes would be served for another
-    const want = (entry.size ?? built.totalBytes)
-    if (built.totalBytes !== want) {
-      throw new Error(`${root.name} now holds ${built.totalBytes} bytes where the torrent describes ${want}`)
-    }
-    const byPath = new Map(read.files.map((file) => [file.path.join('/'), file]))
-    const handles = built.files.map((file) => {
-      // a pad occupies its index and has no file; see `Built.handles` in create-source.ts
-      if (file.pad) return null
-      const match = byPath.get(file.path.join('/'))
-      if (!match) throw new Error(`${file.path.join('/')} is no longer in ${root.name}`)
-      return match.handle
-    })
-    client.startSource(entry.infoHash, handles)
+    const bytes = await get<Uint8Array>(torrentKey(entry.infoHash))
+    const torrent = bytes && await readTorrentFile(bytes)
+    if (!torrent) throw new Error(`the torrent made from ${root.name} is no longer stored`)
+    client.startSource(entry.infoHash, handlesFor(torrent, (await readPick(root, {})).files))
     started.current.add(entry.infoHash)
   }, [client])
 

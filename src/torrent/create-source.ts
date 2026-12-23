@@ -1,8 +1,10 @@
 import type { HashedContent } from './hash-pieces'
 import type { PickedFile, SourceRef } from './walk-source'
 import type { TorrentFormat, TorrentPlan } from './make-torrent'
+import type { ShareSubject } from './torrent-file'
 
 import {
+  compareSourceFiles,
   contentFiles,
   encodeInfo,
   encodeTorrentWithInfo,
@@ -156,4 +158,30 @@ export const buildTorrent = async (
     handles,
     files: contentFiles(built).map((file) => ({ name: [built.name, ...file.path].join('/'), size: file.size })),
   }
+}
+
+/**
+ * `Built.handles` again on a later load, for a folder that may have changed since. A file that was renamed is found by its
+ * size, and what else the folder holds is left out. Only the engine's check says whether the bytes are still the torrent's.
+ */
+export const handlesFor = (torrent: ShareSubject, picked: PickedFile[]): (SourceRef | null)[] => {
+  const root = `${torrent.name}/`
+  const byPath = new Map(picked.map((file) => [file.path.map(enginePart).join('/'), file]))
+  const handles = Array<SourceRef | null>(torrent.fileCount).fill(null)
+  const renamed = (torrent.files ?? []).filter(({ name, size, index }) => {
+    const path = name.startsWith(root) ? name.slice(root.length) : name
+    const file = byPath.get(path)
+    if (file?.size !== size) return true
+    handles[index] = file.handle
+    byPath.delete(path)
+    return false
+  })
+  const bySize = Map.groupBy([...byPath.values()].sort(compareSourceFiles), (file) => file.size)
+  for (const { name, size, index } of renamed) {
+    const file = bySize.get(size)?.shift()
+    // an empty one is never read
+    if (!file && size) throw new Error(`${name} is no longer there`)
+    handles[index] = file?.handle ?? null
+  }
+  return handles
 }

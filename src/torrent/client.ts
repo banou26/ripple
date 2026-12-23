@@ -9,7 +9,6 @@ import { NO_INBOUND } from './inbound'
 import { normalizeLimits } from './rate-limits'
 import type { Removal, SaveLocation } from './library'
 import type { Chunk, Offer } from './handover'
-import type { TorrentFormat } from './make-torrent'
 import type { Transport, TransportFactory, TransportHost } from './engine-protocol'
 import type { SourceRef } from './walk-source'
 import type { EngineTransport } from './vpn-config'
@@ -152,8 +151,6 @@ export type TorrentClient = {
     handles: (SourceRef | null)[]
     name: string
     size: number
-    format?: TorrentFormat
-    pieceLength?: number
     files: { name: string, size: number }[]
     /** False lists the entry as a ghost, which can be removed, since nothing can open its files after a reload. */
     reopenable?: boolean

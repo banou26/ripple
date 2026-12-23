@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
+import { torrentKey } from '../../src/torrent/library'
 import { entry, snapshot } from '../plugins/engine-double'
 
 /**
@@ -29,9 +30,10 @@ const { default: Home } = await import('../../src/router/home')
 const FILM = { handle: 1, magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}&dn=Film` }
 const [MINE, OTHER] = ['d'.repeat(40), 'e'.repeat(40)]
 
-const made = (infoHash: string, name: string) => entry(infoHash, { name, size: 1024, created: true, saveTo: 'source', savePath: '/source/' + infoHash, format: 'v1', pieceLength: 16384 })
-/** The file a torrent was made of, which the browser lets a page read at once, or after a click. */
+const made = (infoHash: string, name: string) => entry(infoHash, { name, size: 1024, created: true, saveTo: 'source', savePath: '/source/' + infoHash })
+/** A torrent, and the file it was made of, which the browser lets a page read at once, or after a click. */
 const keepFile = (access: PermissionState, infoHash = MINE, name = 'Mine.mkv') => {
+  memory.store.set(torrentKey(infoHash), new TextEncoder().encode(`d4:infod6:lengthi1024e4:name${name.length}:${name}12:piece lengthi16384e6:pieces20:${'h'.repeat(20)}ee`))
   memory.store.set('ripple:source:' + infoHash, {
     kind: 'file', name,
     getFile: async () => new File([new Uint8Array(1024)], name),

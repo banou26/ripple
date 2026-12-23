@@ -294,20 +294,10 @@ test('a v2 torrent keeps a 64 character identity the rest of the app recognises'
 })
 
 /*
- * A created hybrid torrent COMES BACK after a reload, which it did not.
+ * A created hybrid torrent COMES BACK after a reload, also when its folder holds another file by then.
  *
- * Two things have to survive, and each was wrong on its own:
- *
- *  - the library's `size`. The metadata pump patched the entry with libtorrent's `total_size()`,
- *    which counts every pad, over the content total `create-source` had already written. On the next
- *    load `startFrom` replans the same folder, gets the content total back, compares it against the
- *    padded one and throws. The throw is swallowed into "still waiting", so the row sits at needs
- *    access forever and the Allow button does nothing and says nothing.
- *  - the chosen `pieceLength`. Pads are laid out against it, so a reload that recomputed it from the
- *    automatic rule produced a different file list for the same folder, and the handle array no
- *    longer lined up with libtorrent's.
- *
- * The reload is the only way to see either: everything is correct until the page is loaded again.
+ * The page finds the torrent's files in it by the torrent's own list, pads included. Going by the folder's total, one more
+ * file would have the torrent wait for access for good, with an Allow that changes nothing.
  */
 test('a created hybrid torrent restarts after a reload', async ({ page }) => {
   test.setTimeout(240_000)
@@ -355,11 +345,9 @@ test('a created hybrid torrent restarts after a reload', async ({ page }) => {
 
   await expect.poll(async () => (await stored())?.name, { timeout: 60_000 }).toBeTruthy()
   const entry = await stored()
-  console.log('[library]', JSON.stringify({ size: entry?.size, format: entry?.format, pieceLength: entry?.pieceLength, files: entry?.files?.length }))
+  console.log('[library]', JSON.stringify({ size: entry?.size, files: entry?.files?.length }))
   expect(entry.files.length, 'the pick held a file the fixture never wrote').toBe(PACK.length)
-  expect(entry.size, 'the library recorded the PADDED total, so the reload will refuse it').toBe(TOTAL)
-  expect(entry.format).toBe('hybrid')
-  expect(entry.pieceLength, 'the chosen piece length was not kept, so the pads move on reload').toBe(PIECE)
+  expect(entry.size, 'the library recorded the PADDED total').toBe(TOTAL)
   // pads are not the person's files and have no business in a list another device reads
   expect(entry.files.every((f: { name: string }) => !f.name.includes('.pad/'))).toBe(true)
 
@@ -375,6 +363,13 @@ test('a created hybrid torrent restarts after a reload', async ({ page }) => {
     }
     await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('ripple-hybrid-source'), '')
     return out.sort()
+  })
+  // sorts before every file of the torrent, so that each of them has another place in the folder now
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('ripple-hybrid-source')
+    const writable = await (await dir.getFileHandle('0-new.bin', { create: true })).createWritable()
+    await writable.write(new Uint8Array(4_321))
+    await writable.close()
   })
   const created = await folder()
 

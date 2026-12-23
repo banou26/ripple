@@ -2756,9 +2756,6 @@ const handleMessage = async (session: Session, m: any) => {
         started: m.reopenable !== false,
         paused: false,
         saveTo: 'source',
-        // the format decides where the pads fall, which a later load needs to keep the handles aligned
-        format: m.format ?? 'v1',
-        pieceLength: typeof m.pieceLength === 'number' ? m.pieceLength : undefined,
         ...syncedMetadata({ name: m.name, size: m.size, files: m.files }),
         ...(isPrivateTorrent(bytes) || session.isPrivate?.(h) === true ? { private: true } : {}),
       })

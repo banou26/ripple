@@ -1,8 +1,10 @@
+import type { TorrentFormat } from '../../src/torrent/make-torrent'
 import type { PickedFile } from '../../src/torrent/walk-source'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { DEFAULT_TRACKERS, buildTorrent, normalizeWebSeeds, optionsError } from '../../src/torrent/create-source'
+import { DEFAULT_TRACKERS, buildTorrent, handlesFor, normalizeWebSeeds, optionsError } from '../../src/torrent/create-source'
+import { hashPieces } from '../../src/torrent/hash-pieces'
 import { PIECE_HASH_BYTES, plan } from '../../src/torrent/make-torrent'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { showEnglish, showIn } from '../i18n/show-in'
@@ -131,6 +133,50 @@ describe('assembling the torrent', () => {
       options: options(),
       single: false,
     })).rejects.toThrow(/piece hashes/)
+  })
+})
+
+/** A folder is read again at each start of Ripple, and may have changed since the torrent was made from it. */
+describe('the files behind a torrent on a later load', () => {
+  const PIECE = 16_384
+  const FOLDER = [picked(['b.mkv'], 20_000), picked(['Subs', 'b.ass'], 300), picked(['Subs', 'c.ass'], 300), picked(['empty.nfo'], 0), picked(['z.mkv'], 5_000)]
+
+  const made = async (files: PickedFile[], format: TorrentFormat, { name = 'Pack', single = false } = {}) => {
+    const built = plan({ name, files: files.map(({ path, size }) => ({ path, size })), single, pieceLength: PIECE, format })
+    const hashed = await hashPieces(built, async (_file, _offset, length) => new Uint8Array(length))
+    return buildTorrent({ picked: files, hashed, options: options({ name, pieceLength: PIECE, format }), single })
+  }
+  const later = async (bytes: Uint8Array, files: PickedFile[]) =>
+    handlesFor((await readTorrentFile(bytes))!, files).map((found) => found?.name ?? null)
+
+  for (const format of ['v1', 'hybrid', 'v2'] as const) {
+    it(`are the ones it was made from, by the engine's index (${format})`, async () => {
+      const { bytes, handles } = await made(FOLDER, format)
+      expect(await later(bytes, [...FOLDER].reverse())).toEqual(handles.map((found) => found?.name ?? null))
+      // named by the person, so not by its file
+      const film = await made([FOLDER[0]!], format, { name: 'Film.mkv', single: true })
+      expect(await later(film.bytes, [FOLDER[0]!])).toEqual(film.handles.map((found) => found?.name ?? null))
+    })
+
+    it(`are the same while the folder grows, and after a file or a folder in it is renamed (${format})`, async () => {
+      const { bytes, handles } = await made(FOLDER, format)
+      const names = handles.map((found) => found?.name ?? null)
+      const more = [picked(['a.mkv'], 20_000), picked(['Subs', 'a.ass'], 300), picked(['zz.mkv'], 9)]
+      expect(await later(bytes, [...more, ...FOLDER])).toEqual(names)
+
+      const moved = (file: PickedFile, path: string[]) => ({ ...file, path })
+      const [film, first, second, ...rest] = FOLDER
+      expect(await later(bytes, [...rest, moved(second!, ['Untertitel', 'c.ass']), moved(first!, ['Untertitel', 'b.ass']), moved(film!, ['zz.mkv'])])).toEqual(names)
+    })
+  }
+
+  it('are refused when one is gone or has another size, except one that is empty', async () => {
+    const { bytes } = await made(FOLDER, 'v1')
+    await expect(later(bytes, FOLDER.slice(1))).rejects.toThrow('Pack/b.mkv is no longer there')
+    await expect(later(bytes, [picked(['b.mkv'], 20_001), ...FOLDER.slice(1)])).rejects.toThrow('Pack/b.mkv is no longer there')
+    // the other one of its size is the torrent's own
+    await expect(later(bytes, FOLDER.filter(({ path }) => path[1] !== 'c.ass'))).rejects.toThrow('Pack/Subs/c.ass is no longer there')
+    expect(await later(bytes, FOLDER.filter(({ size }) => size))).toEqual(['Subs/b.ass', 'Subs/c.ass', 'b.mkv', null, 'z.mkv'])
   })
 })
 
