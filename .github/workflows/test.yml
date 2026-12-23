@@ -37,35 +37,12 @@ jobs:
       - run: npm test
 
   # Components mounted in a real Chrome. It does NOT need build/ output: the one test that wanted
-  # build/libav-worker.js says so itself and skips when it is absent.
-  # ADVISORY, and this one has a reason of its own rather than being unproven.
+  # build/libav-worker.js says so itself and skips when it is absent. A dependency first reached DURING
+  # a run ends it, since vite reloads the page: list it in `optimizeDeps.include`.
   #
-  # It passes: 307 of 307 tests green. What fails is an IMPORT, "Vitest failed to find the runner",
-  # on a cold dependency-optimizer cache, and it clears on a re-run with the cache warm.
-  #
-  # PART OF THAT WAS NOT A FLAKE, and this comment called the whole of it one until 2026-09-03. A
-  # dependency reached for the first time DURING a run makes vite re-optimize and reload the page,
-  # which the test runner does not survive, and the error names neither the dependency nor the
-  # reload. Listing it in `optimizeDeps.include` fixes that half: `@banou/ponyfill` enters through
-  # save-file.ts, which one browser test loads via importOriginal. Measured 2026-09-03 on six cold
-  # runs, cache deleted before each: without the entry 0 of 2 passed, with it 5 of 6.
-  #
-  # So a residual flake IS real, at roughly one cold run in six, and that is why this stays advisory.
-  # What changed is that the deterministic half of it is gone rather than being filed under the same
-  # word.
-  #
-  # 2026-10-04: three more of that kind were reloading on every CI run, `@fkn/lib/net` and
-  # `@fkn/lib/dgram` through the engine worker and `react-router` through the SPA fallback that a
-  # missing build/libav-worker.js lands on. Whether they were the one in six is not measured yet.
-  #
-  # `e2e-local` used to sit here too. Its first run failed 13 of 35 while the identical lane passed
-  # 35 of 35 locally, on environment differences a local run cannot show: a runner low on disk renders
-  # a storage-relief button and a storage `status`, which made two selectors ambiguous, and its fonts
-  # are wider than the room the live readouts kept. Both were real defects and are fixed. It is green
-  # on the runner now, so it blocks.
+  # Not `continue-on-error`: the run then reads green, and eleven red ones in ten days went unread.
   browser:
     runs-on: ubuntu-24.04
-    continue-on-error: true
     # 30, not 15: a cold runner optimizes the vite dep graph before a single test runs, and the first
     # attempt was killed at 15m17s, which GitHub reports as "cancelled" rather than as a timeout.
     # 45, not 30: the runner's apt mirror can be slow (see e2e-local), and this job installs three browsers' deps.
