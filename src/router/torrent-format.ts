@@ -71,3 +71,9 @@ export const retryLine = (t: Torrent, retry: NonNullable<Torrent['retry']>): str
     })
   return `${reason} · ${wait}`
 }
+
+/**
+ * U+2068 and U+2069 around a name, so a right-to-left name keeps the sentence in order and a U+202E in a name
+ * someone sent turns only the name.
+ */
+export const isolated = (name: string) => `\u2068${name}\u2069`
