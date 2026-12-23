@@ -6,7 +6,13 @@ import { describe, expect, it } from 'vitest'
 import clientSource from '../../src/torrent/client.ts?raw'
 import { ASKS } from '../../src/torrent/engine-protocol'
 import protocolSource from '../../src/torrent/engine-protocol.ts?raw'
-import workerSource from '../../src/torrent/worker.ts?raw'
+
+const parts = import.meta.glob<string>('../../src/torrent/worker*.ts', { query: '?raw', import: 'default', eager: true })
+const workerSource = parts['../../src/torrent/worker.ts']!
+
+/** A long command is a function of its own, in whichever part of the worker. */
+const functionNamed = (name: string): string | undefined =>
+  Object.values(parts).join('\n').match(new RegExp(`^(?:export )?const ${name} = [\\s\\S]*?\\n}\\n`, 'm'))?.[0]
 
 const own = (): string[] => {
   const match = workerSource.match(/const OWN = new Set\(\[([\s\S]*?)\]\)/)
@@ -91,20 +97,24 @@ describe('the commands that only mean something inside one session', () => {
   }
 
   /*
-   * Every branch of the worker's dispatch that reads `m.handle` or hands the whole command on, taken from the source.
+   * Every branch of the worker's dispatch that reads `m.handle`, itself or in the function it hands the command to, taken
+   * from the source. One that hands it out of the worker counts too, as what is read there is not seen here.
    *
    * `\b` is load bearing: `m.handles` is a list of FileSystemHandles on create-source and
    * start-source, which are keyed by info hash and must keep crossing a handover. Without the
    * boundary both are swept in and `/watch` loses the source it was opened for.
    */
   const carriesHandle = (): string[] => {
-    const parts = workerSource.split(/m\.type === '([a-z-]+)'/)
+    const branches = workerSource.split(/m\.type === '([a-z-]+)'/)
     const out: string[] = []
-    for (let i = 1; i < parts.length; i += 2) {
+    for (let i = 1; i < branches.length; i += 2) {
       // `m.type === 'a' || m.type === 'b'` is one branch for both
       let body = i + 1
-      while (/^\s*\|\|\s*$/.test(parts[body]!)) body += 2
-      if (/m\.handle\b|\(session, m\)/.test(parts[body]!.slice(0, 1_200))) out.push(parts[i]!)
+      while (/^\s*\|\|\s*$/.test(branches[body]!)) body += 2
+      const branch = branches[body]!.slice(0, 1_200)
+      const handedTo = branch.match(/^\) \{\n\s*(?:await )?([\w.]+)\((?:session, )?m\)\n/)?.[1]
+      const text = handedTo ? functionNamed(handedTo) ?? 'm.handle' : branch
+      if (/m\.handle\b/.test(text)) out.push(branches[i]!)
     }
     return [...new Set(out)]
   }
@@ -122,6 +132,7 @@ describe('the commands that only mean something inside one session', () => {
   it('found both lists, so neither check can pass by matching nothing', () => {
     expect(declared().length).toBeGreaterThan(10)
     expect(carriesHandle().length).toBeGreaterThan(10)
+    expect(functionNamed('read'), 'a long command is found in its function').toContain('m.handle')
   })
 
   it('leaves the commands that name a torrent by info hash alone', () => {
