@@ -1,6 +1,6 @@
 /**
- * Whether a file of the account can never be read again: its bytes fail their check, or they are sealed under a key the
- * account has since reset. Only a new file replaces it, so callers treat it as absent.
+ * The file can never be read again: its bytes fail their check, or their key was reset. Only a new file replaces it, so
+ * callers treat it as absent.
  */
 export const isUnreadable = (err: unknown): boolean => {
   const message = (err as { message?: string } | null)?.message ?? ''

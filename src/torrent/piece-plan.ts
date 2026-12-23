@@ -1,41 +1,18 @@
 import { PRIORITY } from 'libtorrent-wasm'
 
-/**
- * The piece priorities a torrent should be sitting at when nobody is watching it.
- *
- * Two settings land here and they have to be expressed together, because libtorrent's priority map
- * is written whole. `Session.prioritizePieces` replaces every entry, so a pass that knows about the
- * file selection but not about first-and-last-first silently undoes the other one.
- *
- * That is also the bug this file exists to fix. `applyViewing` calls `clearStreamWindow` for any
- * torrent with no viewers, and that fills the map with `PRIORITY.normal`, so a restore turned "just
- * this one subtitle" back into the whole torrent on the next reload, with nothing on screen to say
- * so. The selection has to be re-applied from something that survives a reload, which means storing
- * it and rebuilding the map here rather than trusting whatever was written last session.
- *
- * No engine and no DOM, so the arithmetic can be tested against awkward layouts directly.
- */
-
 export type PlanFile = { offset: number, size: number }
 
 export type PiecePlan = {
   files: PlanFile[]
   pieceLength: number
   numPieces: number
-  /** File indices to download. `undefined` means all of them, which is not the same as all listed. */
+  /** `undefined` means all of them. */
   wanted?: number[]
-  /** Fetch the head and tail of each wanted file ahead of the middle. */
   firstLast?: boolean
-  /** How much of each end counts as the head and the tail. */
   windowBytes?: number
 }
 
-/**
- * Enough to carry a container header at one end and an index at the other.
- *
- * Matroska puts its Cues at the tail and MP4 can put its whole moov there, so a window that only
- * covers a header buys nothing for the format most likely to need it.
- */
+/** Enough for a header at one end and, at the other, Matroska's Cues or the moov an MP4 can keep there. */
 export const DEFAULT_WINDOW_BYTES = 4 * 1024 * 1024
 
 const pieceRange = (file: PlanFile, pieceLength: number, numPieces: number): [number, number] => [
@@ -43,6 +20,10 @@ const pieceRange = (file: PlanFile, pieceLength: number, numPieces: number): [nu
   Math.min(numPieces - 1, Math.floor((file.offset + Math.max(0, file.size - 1)) / pieceLength)),
 ]
 
+/**
+ * The priorities of a torrent nobody is watching. The file selection and first-and-last-first are one plan because
+ * libtorrent's map is written whole: `prioritizePieces` replaces every entry, and `clearStreamWindow` resets them all.
+ */
 export const piecePlan = (
   { files, pieceLength, numPieces, wanted, firstLast, windowBytes = DEFAULT_WINDOW_BYTES }: PiecePlan,
 ): Uint8Array => {
@@ -50,15 +31,11 @@ export const piecePlan = (
   const want = new Set(wanted ?? [])
   const isWanted = (index: number) => all || want.has(index)
 
-  // Start from skip only when there is a selection to honour. With no selection the answer is the
-  // ordinary map, and starting from skip would mean every piece covered by no file at all (a torrent
-  // whose layout has not been read yet) came back as "want none of this", which stops the torrent.
+  // with no selection every piece stays wanted, one no file covers (a layout not read yet) included, or the torrent stops
   const prios = new Uint8Array(numPieces).fill(all ? PRIORITY.normal : PRIORITY.skip)
 
   if (!all) {
-    // Written AFTER the skip fill, so a piece straddling a wanted file and a skipped one keeps the
-    // wanted value. Skipping it would refuse bytes the wanted file needs, and there is no way to ask
-    // for half a piece.
+    // after the skip fill, so a piece that a wanted file shares with a skipped one stays wanted
     for (const [index, file] of files.entries()) {
       if (!isWanted(index) || file.size <= 0) continue
       const [p0, p1] = pieceRange(file, pieceLength, numPieces)
@@ -83,7 +60,6 @@ export const piecePlan = (
   return prios
 }
 
-/** Is this plan the same as doing nothing, so the engine need not be told? */
 export const planIsDefault = ({ wanted, firstLast }: Pick<PiecePlan, 'wanted' | 'firstLast'>): boolean =>
   wanted === undefined && !firstLast
 
@@ -91,9 +67,8 @@ export const planIsDefault = ({ wanted, firstLast }: Pick<PiecePlan, 'wanted' | 
 export type PieceRange = { start: number, end: number }
 
 /**
- * The pieces of file `index` that no file in `keep` reaches into: its pieces less its first or its last where that
- * piece holds a byte of a kept file, pads and empty files aside. Null when none are left. The dock and the worker
- * both count a file's deletion by it.
+ * The pieces of file `index` that no file in `keep` reaches into, pads and empty files aside, or null when none are left.
+ * The dock and the worker both count a file's deletion by it.
  */
 export const ownPieces = (files: (PlanFile & { pad?: boolean })[], pieceLength: number, index: number, keep: readonly number[]): PieceRange | null => {
   const file = files[index]

@@ -5,7 +5,6 @@ import { Stream } from 'libtorrent-wasm/webtorrent'
 import { bencode, concat } from './make-torrent'
 import { isDownloading } from './types'
 
-/** What a plugin sends of one torrent, as the page that asked it hands it over. */
 export type PluginServe = {
   handle: number
   /** The plugin's own name for itself: one stream at a time for each and each torrent. */
@@ -23,7 +22,7 @@ export type PluginRead = { id: number, file: number, offset: number, length: num
 /** `data` is left out when the plugin did not send the bytes. */
 export type PluginAnswer = { id: number, data?: Uint8Array }
 
-/** A row of a torrent's peers list. `plugin` marks one that is a plugin, which its name cannot: a stranger picks its own. */
+/** `plugin` marks a row that is a plugin, which its name cannot: a stranger picks its own. */
 export type PeerInfo = EnginePeer & { plugin?: true }
 
 // the peer protocol's messages: BEP 3, 6 (reject) and 10 (extended)
@@ -54,7 +53,7 @@ type Read = (file: number, offset: number, length: number, signal: AbortSignal) 
 type Span = { file: number, offset: number, length: number }
 /** A block the engine asked for: the 12 bytes that name it, and its answer once any of its `missing` parts was read. */
 type Block = { request: Uint8Array, answer?: Uint8Array, missing: number, wanted: boolean }
-/** The bytes of a block that lie in one file, and where in the answer they go. */
+/** `at` is where its bytes go in the answer. */
 type Part = Span & { block: Block, at: number }
 type Run = Span & { parts: Part[], abort: AbortController }
 
@@ -225,7 +224,6 @@ const streamOf = (peer: Peer, layout: TorrentFiles) => {
   return stream
 }
 
-/** Reads over the port a plugin's page handed out, each under a number of its own. */
 const readsOver = (port: MessagePort, gone: () => void): Read => {
   const answers = new Map<number, (data?: Uint8Array) => void>()
   let last = 0
@@ -254,12 +252,10 @@ type Peer = {
   command: PluginServe
   read: Read
   address?: string
-  /** Ends its stream, while it has one. */
   end?: () => void
   endedAt: number
   /** How long it is left alone after its next read that fails, whichever stream that is on. */
   wait: number
-  /** The pieces it sent bytes of. */
   sent: Set<number>
   /** One of them failed the torrent's check, with bytes of others in it. */
   suspect: boolean
@@ -332,9 +328,7 @@ export const pluginPeers = () => {
         }
       }
     },
-    /** How many of a torrent's peers are plugins. */
     on: (handle: number) => [...peers.values()].filter(({ command, end }) => end && command.handle === handle).length,
-    /** A torrent's peers, the plugins among them marked. */
     mark: (list: readonly EnginePeer[]): PeerInfo[] => list.map((row) => rows.has(row.endpoint) ? { ...row, plugin: true } : row),
   }
 }

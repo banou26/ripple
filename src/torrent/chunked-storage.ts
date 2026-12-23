@@ -6,7 +6,6 @@ import { write } from '@banou/ponyfill/file-system'
 import { admitWrite, createSyncAccessHandle, isFatal, retrying } from './opfs-storage'
 import { chunkBytesFor } from './window-plan'
 
-/** What the window over a cache torrent needs from its storage, on top of the engine's own calls. */
 export type ChunkedStorage = MeasurableStorage & {
   /** The chunk size the torrent under `savePath` was written with, or the largest there is when it is not mounted. */
   chunkBytesOf: (savePath: string) => number
@@ -42,14 +41,11 @@ const CHUNK_NAME = /^(\d+)-(\d+)$/
 const SIZE_NAME = /^\d+$/
 
 /**
- * A storage backend that keeps each file of a torrent as chunk files: `<savePath>/<size>/<fileIndex>-<k>`
- * holds the file's bytes `[k * size, (k + 1) * size)`. A chunk that does not exist reads as zeros, so
- * a dropped range hashes wrong and is simply not had.
+ * Keeps each file of a torrent as chunk files: `<savePath>/<size>/<fileIndex>-<k>` holds its bytes
+ * `[k * size, (k + 1) * size)`. A chunk that does not exist reads as zeros, so a dropped range fails its hash.
  *
- * New torrents are written in chunks of `chunkBytes`, by their own size when left out. One already on
- * disk is read in the size it was written with, which its directory names: a restore trusts the
- * resume blob without reading the files, so chunks read at another size would be served as the pieces
- * they claim to be.
+ * A torrent already on disk is read in the size its directory names, whatever `chunkBytes` says: a restore trusts the
+ * resume blob, so chunks read at another size would be served as the pieces they claim to be.
  */
 export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): ChunkedStorage => {
   const mounts = new Map<number, Mount>()
@@ -59,9 +55,8 @@ export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): Chunke
   const dying = new Set<number>()
   const retry = retrying(dying)
   /*
-   * Writes still landing, by storage and chunk. libtorrent hashes a piece as soon as its last block
-   * is handed over, before that write completes (`peer_connection::incoming_piece`), and a write to
-   * a chunk being opened completes later, so a read has to wait for them or it hashes zeros.
+   * Writes still landing, by storage and chunk. libtorrent hashes a piece once its last block is handed over, before that
+   * write completes (`peer_connection::incoming_piece`), so a read has to wait for them or it hashes zeros.
    */
   const landing = new Map<string, Set<Promise<unknown>>>()
   const track = (id: number, name: string, write: Promise<unknown>) => {

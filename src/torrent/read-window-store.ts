@@ -1,28 +1,10 @@
-/**
- * The last few reads libav asked for, kept so the next ask is usually already here.
- *
- * libav reads `bufferSize` (2.5 MB) at a time, and on a file whose audio lives in a different region from
- * its video it walks two or three cursors that each advance a few kB per visit. Every visit discarded a
- * full buffer and went back to the engine for another one, so a 139 MB file cost 952 MB of reads for 32 MB
- * of distinct bytes. Holding the last few collapses that: measured over local HTTP, 952.5 MB to 57.6 MB
- * and 5746 ms to 2302 ms, with byte-identical output.
- *
- * One window is exactly ONE read, never more. A wider window looks free over HTTP and is not over a
- * torrent, where a read waits for its pieces: [stream-plan] sizes the deadlined band from one READ_SIZE,
- * so asking the engine for more than that blocks the player on pieces nothing marked urgent, which is the
- * stall the band exists to prevent. Measured at 5 MB it was also simply worse on HTTP anyway (65.1 MB and
- * 2425 ms against 57.6 MB and 2302 ms), because the unused tail of each window is wasted.
- *
- * A hit may return LESS than was asked for. ffmpeg tolerates arbitrary short reads, which libav-wasm's
- * suite proves by producing identical output with every read capped at 4096 bytes, and serving the prefix
- * out of a window is what makes a partial overlap a hit rather than another fetch.
- *
- * Deliberately a plain store rather than a read-through cache: the fetch it would have to close over
- * depends on state that changes on every engine snapshot, and capturing that in a memo is how a cache ends
- * up holding a stale reader.
- */
+// Where a file's audio and video lie apart, libav walks two or three cursors a few kB at a time and drops a 2.5 MB buffer
+// at each step. Holding the last reads took a 139 MB file from 952.5 MB of reads to 57.6 MB, over local HTTP.
+//
+// A window is one read, never more: a torrent's read waits for its pieces, and only one READ_SIZE of them is deadlined
+// (stream-plan.ts). A hit may be shorter than asked, which ffmpeg takes.
 
-/** three of them, so a two-region walk keeps both cursors and still has one spare; 7.5 MB total */
+/** One for each cursor of a two-region walk, and one spare. */
 export const WINDOW_COUNT = 3
 
 type Held = { start: number, bytes: ArrayBuffer }

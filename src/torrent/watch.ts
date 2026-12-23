@@ -18,12 +18,9 @@ const mainFile = (t: Torrent): TorrentFile | undefined => {
 
 export const watchHref = (t: Torrent, fileIndex = mainFile(t)?.index): string | null => {
   if (!t.magnet || fileIndex === undefined) return null
-  // runs once per row inside a render, which is why the codec is synchronous, and returns null
-  // rather than throwing on a magnet no encoding can hold
   const encoded = encodeMagnetParam(t.magnet)
   if (encoded === null) return null
   const source = encoded.key === 'm' ? { m: encoded.value } : { magnet: encoded.value }
-  // the file leads the packed torrent for the same reason embedPath orders them that way: this URL
-  // is what sits in the address bar while somebody watches, so the readable half goes in front
+  // the file goes first, as in embedPath: this url sits in the address bar
   return getRoutePath(Route.WATCH, { fileIndex: String(fileIndex), ...source })
 }

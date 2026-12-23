@@ -6,9 +6,8 @@ const KEY = 'ripple:vpn'
 export const vpnOffAvailable = (): boolean => WEBRTC_PEERS && typeof RTCPeerConnection === 'function'
 
 /**
- * The stored choice: On unless a person switched it off in this browser storage. Ripple's own tabs share one
- * storage; without an FKN account, a player embedded in another site keeps its own, while signed-in FKN accounts
- * sync the choice across partitions via `settings-sync.ts`. An engine reads it as it starts.
+ * On unless a person switched it off in this browser storage. A player embedded in another site has a storage of its own,
+ * which `settings-sync.ts` keeps in step only for a signed-in account. An engine reads it as it starts.
  */
 export const vpnOn = (): boolean => {
   if (!vpnOffAvailable()) return true
@@ -17,7 +16,7 @@ export const vpnOn = (): boolean => {
 
 const stored = new Set<() => void>()
 
-/** Stores the choice. False when the browser refused, and the choice is then unchanged. */
+/** False when the browser refused, and the choice is then unchanged. */
 export const storeVpn = (on: boolean): boolean => {
   try {
     if (on) localStorage.removeItem(KEY)
@@ -29,37 +28,33 @@ export const storeVpn = (on: boolean): boolean => {
 
 const REMEMBERED_KEY = 'ripple:vpn-off-remembered'
 
-/** Whether a person asked, in this browser storage, not to be warned again when the VPN is switched off. */
+/** Whether a person asked not to be warned again when the VPN is switched off. */
 export const vpnWarningRemembered = (): boolean => {
   try { return localStorage.getItem(REMEMBERED_KEY) === '1' } catch { return false }
 }
 
 const QUOTA_OFFER_KEY = 'ripple:quota-offer'
 
-/** The UTC day the relay counts the FKN quota in, as a number: the quota starts again with the next one. */
+/** The UTC day, in which the relay counts the FKN quota. */
 export const quotaDay = (now = Date.now()): number => Math.floor(now / 86_400_000)
 
-/**
- * Whether the offer to switch the VPN off, made once the FKN quota is used up, was answered in this browser storage
- * on the relay's current day. What is kept is the day alone, the same for everyone.
- */
+/** Whether the offer to switch the VPN off, made once the quota is used up, was answered on the relay's current day. */
 export const quotaOfferAnswered = (now = Date.now()): boolean => {
   try { return localStorage.getItem(QUOTA_OFFER_KEY) === String(quotaDay(now)) } catch { return false }
 }
 
-/** Stores that the offer was answered, so it is not made again before the relay's next day. */
 export const answerQuotaOffer = (now = Date.now()): void => {
   try { localStorage.setItem(QUOTA_OFFER_KEY, String(quotaDay(now))) } catch { /* a browser that refused is asked again on its next page */ }
 }
 
-/** Calls back when this page or another of this storage changes the choice. Returns the function that stops it. */
+/** For a change by this page or another of this storage. Returns the function that stops it. */
 export const onVpnChange = (changed: () => void): (() => void) => {
   stored.add(changed)
   const off = onVpnStored(changed)
   return () => { stored.delete(changed); off() }
 }
 
-/** Calls back when another page of this storage changes the choice. Returns the function that stops it. */
+/** For a change by another page of this storage only. Returns the function that stops it. */
 export const onVpnStored = (changed: () => void): (() => void) => {
   // a null key is the whole storage cleared
   const listener = (event: StorageEvent) => { if (event.key === KEY || event.key === null) changed() }

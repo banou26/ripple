@@ -13,23 +13,20 @@ import { stopsTorrent } from './storage-budget'
 export type PlayerTorrent = {
   snapshot: TorrentSnapshot | null
   engineError: string | null
-  /** The browser's storage budget is exhausted for this torrent and the engine has nothing left it may reclaim. */
+  /** The storage budget is used up for this torrent, with nothing left that the engine may reclaim. */
   storageFull: boolean
-  /** The link names no torrent the engine can add, so none will ever be listed for it. */
+  /** The engine cannot add this link, so no torrent will ever be listed for it. */
   unreadable: boolean
-  /** The engine listed the torrent and no longer does: somebody removed it, here in another tab or on another device. */
+  /** The engine listed the torrent and no longer does. */
   removed: boolean
-  /** The file being played: the one the link named, or else the video file once the layout is known. */
+  /** The file the link named, or else the video file once the file list is known. */
   fileIndex: number
   read: (offset: number, size: number) => Promise<ArrayBuffer>
   readQuiet: (offset: number, size: number) => Promise<ArrayBuffer>
   prioritizeFrom: (offset: number) => void
 }
 
-/**
- * How long a read waits for an engine that is being replaced to list the torrent again: a change of the VPN,
- * an update, another tab taking the engine over. Above the 8 s an engine gives its port reservation.
- */
+/** How long a read waits for the next engine to list the torrent. Above the 8 s an engine gives its port reservation. */
 export const ENGINE_CHANGE_MS = 30_000
 
 const playedFile = (named: number | undefined, snapshot: TorrentSnapshot | null): number => {
@@ -43,16 +40,15 @@ const playedFile = (named: number | undefined, snapshot: TorrentSnapshot | null)
 const matchesMagnet = (snap: TorrentSnapshot, magnet: string, infoHash: string | null) =>
   snap.magnet === magnet || (infoHash !== null && sameInfoHash(magnetInfoHash(snap.magnet), infoHash))
 
-/** `named` is the file the link asks for; leave it undefined to play the torrent's video file. */
+/** `named` is the file the link asks for, undefined for the torrent's video file. */
 export const usePlayerTorrent = (magnet: string | undefined, named: number | undefined): PlayerTorrent => {
   const client = getTorrentClient()
   const handleRef = useRef<number | null>(null)
-  // the handle again once the engine that runs now knows the torrent's files, which is when it can be read from
+  // set once the running engine knows the torrent's files, which is when it can be read from
   const readableRef = useRef<number | null>(null)
-  // counts the engines this player has been through, and who waits for the next one to be readable
+  // counts the engines this player has been through
   const engineRef = useRef(0)
   const waitingRef = useRef(new Set<(handle: number) => void>())
-  // one id per open player: the engine merges every viewer's claim on the shared priority map
   const viewerRef = useRef<string>(undefined as unknown as string)
   if (!viewerRef.current) viewerRef.current = client.newViewerId()
   const [snapshot, setSnapshot] = useState<TorrentSnapshot | null>(null)
@@ -61,17 +57,15 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   const [removed, setRemoved] = useState(false)
   // counts the reads playback asked for, so only the last one is asked again
   const askedRef = useRef(0)
-  // playback only; the thumbnailer seeks all over the file and would evict the windows the player needs
+  // playback only: the thumbnailer seeks all over the file and would evict the windows the player needs
   const readWindows = useRef(makeReadWindowStore())
-  // Every read of this torrent ends with the player: a read left behind kept its pieces urgent and went on
-  // reporting stalls to a page that was gone, for up to 108 s.
+  // ends every read with the player: one left behind kept its pieces urgent for up to 108 s
   const readsRef = useRef<AbortController | null>(null)
-  // match on the infoHash, never on the magnet string, and never on "the first one"
+  // the engine may list the torrent under another magnet than this one
   const infoHash = magnet ? magnetInfoHash(magnet) : null
 
   useEffect(() => {
     if (!magnet) return
-    // held windows belong to one file of one torrent; nothing about them survives a change of either
     readWindows.current.clear()
     const reads = new AbortController()
     readsRef.current = reads
@@ -88,19 +82,16 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       }
     })
     const offFull = client.onStorageFull(setStorageFull)
-    // Ephemeral: the page asked for this, not the person using it. That makes its bytes a cache the
-    // engine may reclaim when the origin runs short, which is what keeps one embedding page playing
-    // episode after episode from filling the browser's whole budget and stalling on a failed write.
-    // Adding the same magnet by hand in the library promotes it out of the cache for good.
-    // A link it cannot read is not sent: the engine tells every tab it refused one, and an open library shows that.
+    // Ephemeral, so its bytes are a cache the engine may reclaim, and a page that plays one episode after another does
+    // not fill the browser's storage. A link the engine cannot read is not sent: it tells every tab it refused one.
     if (readableMagnet(magnet)) client.addMagnet(magnet, { ephemeral: true })
     const viewer = viewerRef.current
     let claimed: number | null = null
-    // A torrent's layout never changes, and an engine that has just started does not know it for a moment.
-    // Shown with none, the player has no file to play and builds its whole pipeline again, mid film.
+    // A new engine does not know the files for a moment. Shown with none, the player would build its whole pipeline again
+    // in the middle of a film.
     let layout: TorrentSnapshot['files'] = null
     let opened = false
-    // states without the torrent since it was last listed. One says nothing: a move between folders lets go of it for a moment
+    // states without the torrent since it was last listed. One says nothing: a move between folders lets go of it briefly
     let missing = -Infinity
     const offReset = client.onEngineReset(() => {
       claimed = null
@@ -110,7 +101,7 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       readableRef.current = null
       engineRef.current++
       readWindows.current.clear()
-      // the next engine says these again when they still hold
+      // the next engine says these again if they still hold
       setEngineError(null)
       setStorageFull(false)
     })
@@ -126,9 +117,9 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       }
       const snap = listed && !listed.files && layout ? { ...listed, files: layout } : listed
       if (snap) handleRef.current = snap.handle
-      // with no file named this claims file 0 until the layout lands, then moves to the video file
+      // with no file named this claims file 0 until the file list lands, then moves to the video file
       const index = playedFile(named, snap)
-      // opening a player asks for its film, so a download paused before its end goes on. Once: a later pause holds
+      // opening a player resumes a download paused before its end. Once: a later pause holds
       if (snap && !opened && (snap.files || !snap.status?.hasMetadata)) {
         opened = true
         if (snap.userPaused && !holdsFile(snap, index)) client.resume(snap.handle)
@@ -157,7 +148,6 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   const currentSnapshot = snapshot && magnet && matchesMagnet(snapshot, magnet, infoHash) ? snapshot : null
   const fileIndex = playedFile(named, currentSnapshot)
 
-  /** The torrent's handle in the engine that runs now, waited for while that engine does not know its files yet. */
   const held = () => readableRef.current ?? new Promise<number>((resolve, reject) => {
     const listed = (handle: number) => { clearTimeout(timer); resolve(handle) }
     const timer = setTimeout(() => { waitingRef.current.delete(listed); reject(new Error('torrent not ready')) }, ENGINE_CHANGE_MS)
@@ -165,14 +155,12 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   })
 
   /**
-   * A read outlives a change of engine: one that finds no engine waits for the next to know the torrent's
-   * files, and one the engine was replaced under is asked again of the next. A failed read is an error the
-   * player shows over the picture and keeps in its list, and a person who switched the VPN did nothing wrong.
-   * One whose pieces only came too slowly is asked again too, unless a seek has asked for others since: the
-   * player asks for the start of a film once, and stays black when that fails.
+   * Outlives a change of engine: the read waits for the next one, or is asked again of it. One whose pieces came too
+   * slowly is asked again too, unless playback has asked for others since: the player asks for a film's start once, and
+   * stays black when that fails.
    */
   const readAt = async (offset: number, size: number, prioritize: boolean): Promise<ArrayBuffer> => {
-    // clamp to the file boundary or a read near EOF awaits pieces that never land
+    // clamp to the file's end, or a read near it waits for pieces that never land
     const fileSize = currentSnapshot?.files?.files[fileIndex]?.size
     const clamped = fileSize != null ? Math.max(0, Math.min(size, fileSize - offset)) : size
     if (clamped === 0) return new ArrayBuffer(0)
@@ -193,16 +181,8 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     }
   }
 
-  /**
-   * Playback reads, served out of the window store whenever they can be.
-   *
-   * A hit still has to tell the engine where the reader is. Nothing else advances the stream window during
-   * playback: prioritizeFrom fires only on an explicit seek, so before this the window was being carried
-   * by the reads themselves, and caching them silently would have stopped the engine following the
-   * playhead. The read length goes with it, so the move takes the same re-anchor test the read would have:
-   * without it, a hit on a demuxer index probe at the file's tail would drag the deadlined band to the end
-   * of the file and strand the header the player is about to need.
-   */
+  // A hit still tells the engine where the reader is, since nothing else moves the stream window during playback. With the
+  // read's length, so that a probe of the index at the file's end does not drag the window there.
   const read = async (offset: number, size: number) => {
     const hit = readWindows.current.get(offset, size)
     if (hit) {
@@ -212,14 +192,10 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       }
       return hit
     }
-    // Ask for exactly what was asked of us, never more. A read waits for its PIECES, and the deadlined
-    // band is sized from one READ_SIZE, so inflating this would block the player on pieces nothing marked
-    // urgent. The whole read is then kept, which is what the reads walking through it afterwards hit.
+    // Exactly what was asked: a read waits for its pieces, and only one READ_SIZE of them is marked urgent.
     const buffer = await readAt(offset, size, true)
     readWindows.current.put(offset, buffer)
-    // never hand back the buffer the store is holding, even when it is exactly the size asked for: the
-    // consumer is free to neuter what it receives, and an osra transfer() on this path would detach the
-    // window in place and leave it reporting zero bytes for the rest of the session
+    // always a copy: the consumer may transfer what it gets, which would detach the window the store holds
     return buffer.slice(0, Math.min(size, buffer.byteLength))
   }
 

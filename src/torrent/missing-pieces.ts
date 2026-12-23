@@ -24,10 +24,7 @@ export type AvailabilityCheck = {
   wanted?: readonly number[]
 }
 
-/**
- * Whether a downloading torrent with connected peers is missing at least one wanted piece across
- * local storage and every connected peer combined.
- */
+/** Whether a wanted piece is neither on this device nor on any connected peer. */
 export const hasMissingWantedPiece = (
   { status: st, files, bitfield, pieceAvailability, wanted }: AvailabilityCheck,
 ): boolean => {

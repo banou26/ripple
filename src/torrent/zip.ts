@@ -1,4 +1,4 @@
-// Single pass, STORE only: CRC/sizes deferred to a data descriptor (0x0808 = bit 3 + UTF-8 names), ZIP64 at 4 GiB
+// Single pass, STORE only: CRC and sizes go in a data descriptor (0x0808 = bit 3 + UTF-8 names), ZIP64 at 4 GiB
 
 export type ZipEntry = {
   path: string
@@ -42,7 +42,7 @@ export const writeZip = async (
   const total = entries.reduce((n, e) => n + e.size, 0) || 1
   let done = 0
   let offset = 0
-  // Length first: the sink may take ownership, and a transferred buffer reports 0, freezing `offset`
+  // length first: the sink may take ownership, and a transferred buffer reports 0, which would freeze `offset`
   const out = async (b: Uint8Array) => { const n = b.length; await write(b); offset += n }
 
   const d = new Date()

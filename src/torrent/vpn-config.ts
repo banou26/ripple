@@ -10,9 +10,8 @@ export const TRACKER_HOSTS = ['tracker.openwebtorrent.com', 'tracker.webtorrent.
 export const STUN_HOST = 'stun.l.google.com'
 
 /**
- * The swarm rig's own tracker, which its build alone bakes in (tests/swarm-rig): on that lane every peer, tracker
- * and relay is the one machine, so the tracker stands in for the two above, no STUN host is asked, and a peer on
- * a private address is taken. Undefined in every other build.
+ * The swarm rig's own tracker, baked in by its build alone (tests/swarm-rig), where every peer, tracker and relay is one
+ * machine: it stands in for the two above, no STUN host is asked, and a peer on a private address is taken.
  */
 export const RIG_TRACKER: string | undefined = import.meta.env?.VITE_RIPPLE_RIG_TRACKER || undefined
 
@@ -22,10 +21,7 @@ export const TRACKERS = RIG_TRACKER ? [RIG_TRACKER] : TRACKER_HOSTS.map((host) =
 /** Asked with the VPN off only, where the browser has to learn its own public address. */
 export const ICE_SERVERS = RIG_TRACKER ? [] : [{ urls: `stun:${STUN_HOST}:19302` }]
 
-/**
- * Every host the browser reaches by itself with the VPN off, beside the peers and the trackers a torrent names.
- * Each sees the person's IP address, so the privacy page names each.
- */
+/** What the browser reaches by itself with the VPN off. Each sees the person's IP address: the privacy page names all. */
 export const VPN_OFF_HOSTS = [...TRACKER_HOSTS, STUN_HOST]
 
 /** What carries an engine's peer connections: FKN's relay, or the browser itself with the VPN off. */

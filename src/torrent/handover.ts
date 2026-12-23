@@ -3,17 +3,10 @@ import type { Bencode } from './torrent-file'
 import { concat } from './make-torrent'
 import { decode, isPad } from './torrent-file'
 
-/**
- * What the embedded player hands Ripple's own tab when "Open this torrent in Ripple" is pressed.
- *
- * Inside another site's page the player keeps its data in a storage partition Ripple's own tab
- * cannot see, so the tab, opened with the player as its opener, asks for the torrent and the player
- * sends its chunk files over `postMessage`. Every message is checked for the sender's window and
- * origin on both sides.
- *
- * The tab trusts none of the bytes: each piece is hashed against the torrent's own v1 hash as it
- * lands, and only the pieces that pass are claimed in the resume blob the torrent is added with,
- * which libtorrent then believes without a check of its own.
+/*
+ * The embedded player sends its torrent to Ripple's own tab, which cannot read its storage partition, over `postMessage`.
+ * The tab trusts none of the bytes: only pieces that match the torrent's v1 hash are claimed in the resume blob, which
+ * libtorrent believes without a check of its own.
  */
 
 /** Tab to player: `{ type, infoHash }`. */
@@ -69,7 +62,6 @@ export const layoutOf = (info: Uint8Array): Layout | null => {
   }
 }
 
-/** Whether a chunk names bytes of a real file of this torrent. */
 export const fits = (layout: Layout, chunkBytes: number, { fileIndex, chunk }: Chunk): boolean => {
   const file = Number.isInteger(fileIndex) ? layout.files[fileIndex] : undefined
   return !!file && !file.pad && Number.isInteger(chunk) && chunk >= 0 && chunk * chunkBytes < file.size
@@ -79,9 +71,8 @@ export const fits = (layout: Layout, chunkBytes: number, { fileIndex, chunk }: C
 export type ReadChunk = (chunk: Chunk, at: number, len: number) => Promise<Uint8Array<ArrayBuffer>>
 
 /**
- * Hash every piece a chunk holds a byte of, once it lands. `have` is one byte per piece, 1 for a piece
- * whose bytes match the torrent's hash: a piece that runs into a chunk not here yet reads zeros there
- * and fails, until that chunk lands and it is hashed again.
+ * `have` is one byte per piece, 1 when its bytes match the torrent's hash. A piece that runs into a chunk not here yet
+ * fails, and is hashed again when that chunk lands.
  */
 export const createPieceCheck = (layout: Layout, chunkBytes: number, read: ReadChunk) => {
   const { pieceLength, hashes, files } = layout
@@ -89,7 +80,6 @@ export const createPieceCheck = (layout: Layout, chunkBytes: number, read: ReadC
   const total = last ? last.offset + last.size : 0
   const have = new Uint8Array(hashes.length / 20)
 
-  // the first file ending after `offset`, so a piece walks only the files it touches
   const fileAfter = (offset: number) => {
     let lo = 0
     let hi = files.length
@@ -101,7 +91,6 @@ export const createPieceCheck = (layout: Layout, chunkBytes: number, read: ReadC
     return lo
   }
 
-  // where each stretch of a piece lives, a pad's being zeros that live nowhere
   const stretches = (start: number, end: number) => {
     const out: (Chunk & { at: number, into: number, len: number })[] = []
     for (let fileIndex = fileAfter(start); fileIndex < files.length; fileIndex++) {
@@ -124,7 +113,6 @@ export const createPieceCheck = (layout: Layout, chunkBytes: number, read: ReadC
     const length = Math.min(pieceLength, total - start)
     const out = stretches(start, start + length)
     const parts = await Promise.all(out.map((s) => read(s, s.at, s.len)))
-    // one stretch read whole is hashed where it lies, which is every piece inside one chunk
     const [only] = parts
     const whole = !!only && out.length === 1 && only.length >= length
     const bytes = whole ? only.subarray(0, length) : new Uint8Array(length)
@@ -152,9 +140,8 @@ const encoder = new TextEncoder()
 const entry = (key: string, value: Uint8Array) => concat([encoder.encode(`${key.length}:${key}`), value])
 
 /**
- * The player's resume blob with `pieces` claiming exactly what passed, unpaused, and without the
- * partial pieces it was midway through, whose blocks nothing has checked. Every other key goes back
- * byte for byte, the info dictionary included, so the infohash cannot move.
+ * The resume blob with `pieces` claiming exactly what passed, unpaused, and without `unfinished`, whose blocks nothing
+ * has checked. Every other key goes back byte for byte, so the infohash cannot move.
  */
 export const resumeWith = (resume: Uint8Array, have: Uint8Array): Uint8Array => {
   const entries = new Map<string, Uint8Array>()

@@ -37,16 +37,11 @@ export const downloadedByteRanges = (
   return heldRanges(bf, file)
 }
 
-/** Bytes of a file on disk, counted in whole pieces. */
+/** Counted in whole pieces. */
 export const heldBytes = (bf: Bitfield, file: Span): number =>
   heldRanges(bf, file).reduce((sum, [from, to]) => sum + to - from, 0)
 
-/**
- * Bytes held on disk for `fileIndex`, counted from whole held pieces (`bitfield`).
- *
- * Falls back to `status.totalDone` before metadata lands or for single-file torrents lacking a bitfield yet, and
- * returns `0` for multi-file torrents without a bitfield so bytes in sibling episodes never inflate this file's readout.
- */
+/** 0 for a multi-file torrent without a bitfield, so that its siblings' bytes never count as this file's. */
 export const downloadedFileBytes = (snapshot: TorrentSnapshot | null, fileIndex: number): number => {
   if (!snapshot) return 0
   const files = snapshot.files?.files
@@ -59,23 +54,18 @@ export const downloadedFileBytes = (snapshot: TorrentSnapshot | null, fileIndex:
   return snapshot.status?.totalDone ?? 0
 }
 
-/** How much of a file is on disk, from 0 to 1, counted in whole pieces. An empty file has nothing to wait for. */
+/** From 0 to 1, in whole pieces. An empty file has nothing to wait for. */
 export const heldShare = (bf: Bitfield, file: Span): number =>
   file.size > 0 ? heldBytes(bf, file) / file.size : 1
 
-/** True only when the snapshot proves every piece of the file is on disk. */
 export const holdsFile = (snapshot: TorrentSnapshot | null, fileIndex: number): boolean => {
   const file = snapshot?.files?.files[fileIndex]
   return !!file && !!snapshot?.bitfield && heldShare(snapshot.bitfield, file) >= 1
 }
 
 /**
- * Bytes downloaded overall for a running save over `indices`, combining what has already been written
- * sequentially (`writtenBytes`) with pieces already held on disk beyond the write cursor.
- *
- * Walking each file's unwritten tail keeps the two byte ranges disjoint: non-sequential pieces ahead of a
- * stalled chunk count immediately, and windowed storage forgetting earlier pieces after they were streamed
- * never drops progress backwards.
+ * Progress of a save over `indices`: the bytes written, and the pieces held past the write cursor. Counting the two apart
+ * keeps it from going backwards when windowed storage drops pieces that were written.
  */
 export const jobDownloadedBytes = (
   snapshot: TorrentSnapshot | null,
@@ -89,8 +79,7 @@ export const jobDownloadedBytes = (
   if (!files) return written
   const bf = snapshot.bitfield
   if (!bf) {
-    // Same single-file fallback as `downloadedFileBytes`: multi-file torrents without a bitfield must not
-    // let sibling files inflate a subset's progress.
+    // as in `downloadedFileBytes`: a sibling's bytes must not count
     if (files.filter((f) => !f.pad).length <= 1 && indices.length === 1) {
       return Math.max(written, Math.min(totalBytes, snapshot.status?.totalDone ?? 0))
     }

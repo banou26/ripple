@@ -11,7 +11,7 @@ const standIns = (name: string): string[] => {
   return [clean, `${clean}_`, `_${clean}`, `_${clean}_`]
 }
 
-/** What `open` gives for `name`, or for its first stand-in Chrome takes: a TypeError is its answer to a name it refuses. */
+/** Chrome answers a TypeError to a name it refuses. */
 const opened = async <H>(name: string, open: (name: string) => Promise<H>): Promise<H> => {
   let refused: unknown
   for (const each of [name, ...standIns(name)]) {
@@ -26,11 +26,9 @@ const opened = async <H>(name: string, open: (name: string) => Promise<H>): Prom
 }
 
 /**
- * The file at a torrent's path in the person's folder, made with its directories when `create` says so.
- *
- * Chrome refuses some names in a folder a person chose that it takes in browser storage, where the download lands: a
- * web shortcut, a colon, a dot at the end. Such a name gets the same stand-in each time, so whatever writes, reads or
- * checks a file there goes through here. A name Chrome takes stays as it is, and browser storage takes them all.
+ * The file at a torrent's path in the person's folder. Chrome refuses some names there that it takes in browser storage
+ * (a web shortcut, a colon, a dot at the end), and each gets the same stand-in every time, so whatever writes, reads or
+ * checks a file there goes through here.
  */
 export const fileInFolder = async (root: FileSystemDirectoryHandle, path: string, create = false): Promise<FileSystemFileHandle> => {
   const parts = path.split('/').filter(Boolean)

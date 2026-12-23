@@ -6,24 +6,9 @@ import { isUnreadable } from './cloud-errors'
 import { thumbnailKey } from './library'
 import { loadCachedThumbnails, thumbnailFor } from './thumbnail-store'
 
-/**
- * One picture per torrent, carried between a person's own devices.
- *
- * A thumbnail is made from bytes that are on disk, so a device that has never downloaded a torrent
- * can never make one for itself. It can be handed one, and that is the whole of this file: the
- * device that has the file uploads the picture, and the device that does not downloads it.
- *
- * SEPARATE FILES, deliberately, rather than fields on the library list. The list is one json
- * document rewritten on every change, three seconds after anything moves, and a base64 webp per
- * torrent would put roughly 8 kB of picture into every one of those writes for data that changes
- * once in a torrent's life. As their own objects they are written once and read once.
- *
- * A file's contents are sealed but its name is not, so a picture is named by an HMAC of its info
- * hash under a key that lives in a sealed file of its own.
- *
- * Nothing here is load bearing. Every failure leaves the local picture exactly as it was, because a
- * missing thumbnail is a smaller problem than anything worth risking to avoid it.
- */
+// One object per torrent and not a field on the library list: that is one json document rewritten on every change, and
+// each picture would add about 8 kB to it. A file's contents are sealed but its name is not, so a picture is named by an
+// HMAC of its info hash.
 
 /** The account's naming key: 32 random bytes, made by the first device that needs it. */
 export const NAME_KEY_PATH = 'ripple/thumbnail-key'
@@ -31,18 +16,10 @@ export const NAME_KEY_PATH = 'ripple/thumbnail-key'
 export const LEGACY_DIR = 'ripple/thumbs'
 
 const THUMB_DIR = 'ripple/thumbnails'
-/** Where a picture lives in the account's storage, by its opaque name. */
 export const thumbPath = (name: string) => `${THUMB_DIR}/${name}.webp`
 
-/** The names of pictures this device has uploaded, so a push is once rather than once per pass. */
 const PUSHED_KEY = 'ripple:thumb-pushed'
-/**
- * How many objects one pass may touch.
- *
- * A library restored on a fresh device wants every picture at once, and each is a separate round
- * trip through the broker. Bounded so a first sync is spread over several passes instead of firing
- * fifty requests into a connection the app also needs for everything else.
- */
+/** Objects one pass may touch: each is a round trip through the broker that the rest of the app needs too. */
 const PER_PASS = 6
 const KEY_BYTES = 32
 
@@ -66,10 +43,8 @@ const readNameKey = async (): Promise<Uint8Array<ArrayBuffer> | null> => {
 }
 
 /**
- * Made only when the store says there is none, since replacing a key renames every picture out of
- * reach, or when the account's reset of its storage key has put them out of reach already. Read back
- * after the write, which narrows but cannot close the window in which two devices making one at once
- * each keep their own: the store has no compare-and-swap.
+ * A key is made only when the store has none or cannot read it any more, since a new one puts every stored picture out of
+ * reach. Two devices making one at once may each keep their own: the store has no compare-and-swap.
  */
 const loadNameKey = async (): Promise<CryptoKey> => {
   let bytes = await readNameKey()
@@ -89,11 +64,7 @@ const keyFor = (): Promise<CryptoKey> => {
 const nameOf = async (key: CryptoKey, infoHash: string) =>
   hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(infoHash)))
 
-/**
- * An object name for `text` under the account's naming key, for another synced file kept beside the pictures. Rejects
- * when the key cannot be read or made. `resetThumbnailSync` makes the next call read the key of the account now
- * signed in.
- */
+/** A name for another synced file, under the pictures' naming key. Rejects when the key cannot be read or made. */
 export const opaqueName = async (text: string): Promise<string> => nameOf(await keyFor(), text)
 
 const pushedSet = async (): Promise<Set<string>> =>
@@ -110,7 +81,6 @@ const rememberPushed = async (name: string) => {
 const localBlob = async (infoHash: string): Promise<Blob | undefined> =>
   get<Blob>(thumbnailKey(infoHash)).catch(() => undefined)
 
-/** Uploads this device's picture. Returns whether anything was sent. */
 const push = async (infoHash: string, name: string): Promise<boolean> => {
   const blob = await localBlob(infoHash)
   if (!blob || !blob.size) return false
@@ -120,19 +90,14 @@ const push = async (infoHash: string, name: string): Promise<boolean> => {
   return true
 }
 
-/** Fetches a picture this device cannot make. Returns whether one arrived. */
 const pull = async (infoHash: string, name: string): Promise<boolean> => {
   const bytes = bytesOf(await cloudFs.promises.readFile(thumbPath(name)))
   if (!bytes.byteLength) return false
-  // stored under the key the local store already reads, so the ordinary loader finds it
   await set(thumbnailKey(infoHash), new Blob([bytes], { type: 'image/webp' }))
   return true
 }
 
-/**
- * Pictures stored under their info hash move to their opaque name, and those of torrents no longer
- * in the library are deleted. Once a pass has been through all of them, this session stops listing.
- */
+/** Moves pictures stored under their info hash to their opaque name, and deletes those of torrents not in the library. */
 const clearLegacy = async (library: Set<string>) => {
   const files = await cloudFs.promises.readdir(LEGACY_DIR)
   for (const file of files.slice(0, PER_PASS)) {
@@ -152,13 +117,8 @@ const clearLegacy = async (library: Set<string>) => {
 }
 
 /**
- * Bring this device's pictures and the account's into line, a few at a time.
- *
- * Push and pull are the same question asked from two sides, so one pass does both: a hash with a
- * local picture that has not been uploaded goes up, and a hash with no local picture comes down.
- * A picture under its opaque name is deleted only with its torrent's removal
- * (`forgetSyncedThumbnails`), because "this device has no picture" is not evidence that nobody
- * should.
+ * A few at a time, both ways. A picture under its opaque name is deleted only by `forgetSyncedThumbnails`: that this
+ * device has none does not say that nobody should.
  */
 export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
   if (!legacyCleared) await clearLegacy(new Set(infoHashes)).catch(() => {})
@@ -180,11 +140,7 @@ export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
     else if (!pushed.has(name)) toPush.push([infoHash, name])
   }
 
-  /*
-   * Listed, rather than asked for one by one. Most of a library is torrents nobody has pictured, and
-   * asking for each spent every pass on those, oldest first, so a device that runs two passes per
-   * start never reached the newest entries.
-   */
+  // listed and not asked for one by one: most torrents have no picture, and asking for those used up every pass
   const held = new Set(lacking.length ? await cloudFs.promises.readdir(THUMB_DIR).catch(() => []) : [])
   const toPull = lacking.filter(([, name]) => held.has(`${name}.webp`))
 
@@ -192,7 +148,6 @@ export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
   for (const [infoHash, name] of toPull.slice(0, PER_PASS)) {
     if (await pull(infoHash, name).catch(() => false)) pulled.push(infoHash)
   }
-  // one call rather than per hash: it is what turns the stored blobs into the urls rows render
   if (pulled.length) await loadCachedThumbnails(pulled).catch(() => {})
 
   for (const [infoHash, name] of toPush.slice(0, PER_PASS)) {
@@ -200,7 +155,6 @@ export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
   }
 }
 
-/** Deletes the account's pictures of torrents whose removal is being published. */
 export const forgetSyncedThumbnails = async (infoHashes: string[]): Promise<void> => {
   if (!infoHashes.length) return
   const key = await keyFor()
@@ -213,10 +167,7 @@ export const forgetSyncedThumbnails = async (infoHashes: string[]): Promise<void
   await savePushed(pushed)
 }
 
-/**
- * Forgets what this session learned about the account's pictures, after a restore says something
- * changed: the key and the old names are read again for the account now signed in.
- */
+/** For the account now signed in, whose key and old names have to be read again. */
 export const resetThumbnailSync = () => {
   nameKey = undefined
   legacyCleared = false

@@ -44,7 +44,7 @@ export type LibraryEntry = GroupEntry | TorrentEntry
 
 const ACTIVE_PRIORITY: readonly TorrentState[] = ['downloading', 'checking', 'queued', 'retrying', 'starting']
 
-/** Best available creation timestamp for `group`, keeping initial member timestamps across renames. */
+/** The earliest of the naming and the members' own times, so a rename does not move it. */
 export const groupCreationTime = (group: TorrentGroup): number =>
   Math.min(group.namedAt, ...group.members.map((m) => m.at))
 
@@ -80,7 +80,6 @@ const clampedProgress = (t: Torrent): number => {
   return Math.max(0, Math.min(1, t.progress))
 }
 
-/** Computes aggregate state, progress, transfer rates, fetchable members, and preview hashes for `group`. */
 export const summarizeGroup = (
   group: TorrentGroup,
   rawMembers: readonly Torrent[],
@@ -220,10 +219,7 @@ const entryRank = (entry: LibraryEntry): number =>
 export const entryGroupOf = (entry: LibraryEntry): ListGroup =>
   entry.kind === 'group' ? entry.summary.listGroup : groupOf(entry.torrent)
 
-/**
- * Builds sorted top-level library entries: groups replace their member torrents at the top level while
- * loose torrents stay outside, matching the symlink multi-group model.
- */
+/** A group replaces its members at the top level, and a torrent in several groups is in each of them. */
 export const buildLibraryEntries = ({
   torrents,
   groups,
@@ -291,7 +287,6 @@ export const buildLibraryEntries = ({
   return entries.sort(compareEntries(sortKey, sortDir, customTop))
 }
 
-/** Splits mixed library entries by category heading, omitting empty categories on multi-state filters. */
 export const cardEntryGroups = (
   entries: readonly LibraryEntry[],
   filter: ListFilter,
@@ -303,10 +298,7 @@ export const cardEntryGroups = (
       .filter(({ rows }) => rows.length > 0)
     : [{ group: null, rows: [...entries] }]
 
-/**
- * Returns every torrent currently visible on screen in display order (skipping folded categories and collapsed groups),
- * deduplicated by info hash / id so multi-group symlink torrents are counted once in bulk selection.
- */
+/** What is on screen, in display order. A torrent in several open groups counts once. */
 export const visibleEntryTorrents = (
   groups: readonly CardGroup<LibraryEntry>[],
   collapsedCategories: ReadonlySet<string>,

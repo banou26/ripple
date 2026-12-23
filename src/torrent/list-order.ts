@@ -13,7 +13,7 @@ export type ListOrder = {
 }
 export type StoredListOrder = { account: string | null, order: ListOrder }
 
-/** Keeps each list's `updatedAt`: taking entries out arranges nothing, and a new stamp would beat an order just made on another device. */
+/** Keeps each `updatedAt`: taking entries out arranges nothing, and a new stamp would beat another device's order. */
 const filterListOrder = (
   order: ListOrder,
   keepHash: (hash: string) => boolean,
@@ -31,7 +31,6 @@ const filterListOrder = (
   return { order: changed ? { ...order, top, groups } : order, changed }
 }
 
-/** Prunes stale torrent hashes and deleted group IDs from `order`. */
 export const pruneListOrder = (
   order: ListOrder,
   liveHashes: ReadonlySet<string>,
@@ -93,7 +92,7 @@ const preferList = <T extends string>(
   return aj >= bj ? { updatedAt: aAt, list: [...aList] } : { updatedAt: bAt, list: [...bList] }
 }
 
-/** Merges top-level order and per-group member orders independently by latest `updatedAt`. */
+/** The top level and each group are merged on their own, the latest `updatedAt` winning. */
 export const mergeListOrder = (...sources: unknown[]): ListOrder => {
   let topAt = 0
   let top: OrderKey[] = []
@@ -128,11 +127,7 @@ export const mergeListOrder = (...sources: unknown[]): ListOrder => {
   return { updatedAt: topAt, top, groups }
 }
 
-/**
- * Reorders `dragged` relative to `target` within `visibleKeys`, keeping visible items in their current
- * drawn positions while anchoring any hidden keys from `existingOrder` right after their nearest
- * visible predecessor before splicing `dragged` around `target`.
- */
+/** Keys of `existingOrder` that are not visible stay right after the visible key before them. */
 export const reorderKeys = <K extends string>(
   visibleKeys: readonly K[],
   existingOrder: readonly K[],
@@ -205,7 +200,7 @@ export const useListOrder = (): ListOrder =>
 
 const emptyOrder = (o: ListOrder) => o.updatedAt === 0 && o.top.length === 0 && Object.keys(o.groups).length === 0
 
-/** Merges cloud list order under `tag` into IndexedDB, optionally prunes dead IDs, and notifies tabs when changed. */
+/** `fresh` ignores what this browser holds, which is another account's. */
 export const takeListOrder = async (
   tag: string | null,
   incoming: unknown,
@@ -226,7 +221,6 @@ export const takeListOrder = async (
   return order
 }
 
-/** Removes deleted torrent hashes and deleted group IDs from the stored custom list order. */
 export const removeFromListOrder = async (
   { hashes, groupIds }: { hashes?: readonly string[], groupIds?: readonly string[] },
 ): Promise<void> => {
@@ -246,7 +240,7 @@ export const removeFromListOrder = async (
   if (changed) await announce()
 }
 
-/** Saves the lists given, each as arranged now, in one write. The others stay as they are. */
+/** Saves the lists given in one write. The others stay as they are. */
 export const saveListOrder = async (
   { top, groups = {} }: { top?: readonly OrderKey[], groups?: Readonly<Record<string, { members: readonly string[] }>> },
 ): Promise<void> => {

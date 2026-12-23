@@ -1,6 +1,3 @@
-// libtorrent stops a torrent on one failed disk operation, and a worker on its way out can
-// still hold the SyncAccessHandle lock, making createSyncAccessHandle throw NoModificationAllowedError.
-
 import type { StorageBackend } from 'libtorrent-wasm/types'
 
 import { OPFSStorage, STORAGE_NEED_FULL_CHECK } from 'libtorrent-wasm/opfs'
@@ -11,12 +8,11 @@ const RETRY_DELAYS = [50, 150, 400, 900, 1_500]
 export const isFatal = (error: unknown) => (error as { name?: string })?.name === 'QuotaExceededError'
 
 /**
- * Asked before a write grows what libtorrent's storage `id` is charged, by `growth` bytes. False refuses the write as
- * the browser refuses one for want of room, so the engine stops the torrent the same way.
+ * Asked before a write grows what libtorrent's storage `id` is charged by `growth` bytes. False refuses the write as the
+ * browser does for want of room.
  */
 export type Admit = (id: number, growth: number) => boolean
 
-/** Throws the browser's own refusal when `admit` declines what a write grows its file by. */
 export const admitWrite = (admit: Admit | undefined, id: number, growth: number) => {
   if (growth > 0 && admit && !admit(id, growth)) throw new DOMException('kept for temporary films', 'QuotaExceededError')
 }
@@ -24,15 +20,15 @@ export const admitWrite = (admit: Admit | undefined, id: number, growth: number)
 // a worker-only call the DOM typings do not carry
 type SyncAccessible = { createSyncAccessHandle: () => Promise<FileSystemSyncAccessHandle> }
 
-/** `@banou/ponyfill`'s call, which holds `file` until Chrome answers, typed for a handle the DOM typings know. */
+/** `@banou/ponyfill`'s call, which holds `file` until Chrome answers. */
 export const createSyncAccessHandle = (file: FileSystemFileHandle) => held(file as unknown as SyncAccessible)
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
- * Run a disk operation, and on a failure that is not a refusal for room, drop the handles it used
- * and try again a few times, unless the storage is being deleted (`dying`). Sync in, sync out: a
- * sync success returns directly, which is the streaming hot path.
+ * Runs a disk operation, and on a failure drops its handles and tries again, since libtorrent stops a torrent on one
+ * failed operation and a worker on its way out can still hold the lock (`NoModificationAllowedError`). Not for a refusal
+ * for room, nor while the storage is deleted (`dying`). A sync success returns sync, for the streaming hot path.
  */
 export const retrying = (dying: Set<number>) => {
   const retryAfter = async <T>(id: number, evict: () => void, op: () => T | Promise<T>, first: unknown): Promise<T> => {
@@ -57,15 +53,8 @@ export const retrying = (dying: Set<number>) => {
   }
 }
 
-/**
- * OPFSStorage's own bookkeeping, reached into rather than re-derived.
- *
- * Three things here need it and none has a public equivalent: dropping one cached handle so a
- * retry can re-open it, measuring what a torrent actually occupies, and writing through
- * `@banou/ponyfill`, whose `write` turns Firefox's short count into the `QuotaExceededError`
- * Chromium throws. The clean home for all three is the library, and moving them there is a
- * dependency release away.
- */
+// OPFSStorage's own fields: it has no public way to drop one cached handle, to measure a torrent, or to write through
+// `@banou/ponyfill`, whose `write` turns Firefox's short count into Chromium's `QuotaExceededError`.
 type StorageInternals = {
   storages?: Map<number, {
     rootDir?: FileSystemDirectoryHandle
@@ -75,32 +64,25 @@ type StorageInternals = {
   openFile: (id: number, fileIndex: number) => FileSystemSyncAccessHandle | Promise<FileSystemSyncAccessHandle>
 }
 
-/** Adds the queries the engine needs that a plain StorageBackend does not carry. */
 export type MeasurableStorage = StorageBackend & {
   /** Bytes the origin is charged for the torrent last mounted at `savePath`, or null when none is. */
   usageOf: (savePath: string) => Promise<number | null>
   /**
-   * Bytes the origin is charged for libtorrent's storage `id` (`TorrentFiles.storageIndex`), or for its file
-   * `fileIndex` alone, or null when its bytes are not in browser storage. By id because every torrent added from a
-   * .torrent shares one save path.
+   * The same for libtorrent's storage `id` (`TorrentFiles.storageIndex`), or for its file `fileIndex` alone. Null when its
+   * bytes are not in browser storage. By id, since every torrent added from a .torrent shares one save path.
    */
   usageOfStorage: (id: number, fileIndex?: number) => Promise<number | null>
-  /**
-   * The file of storage `id` whose write the browser last refused for want of room, held until the torrent is
-   * mounted again, or undefined when none was.
-   */
+  /** The file whose write the browser last refused for want of room, until the torrent is mounted again. */
   refusedFile: (id: number) => number | undefined
   /**
-   * Keeps the first `head` bytes of file `fileIndex` of storage `id` in the file, and its bytes from `tail` on in a
-   * parts file of its own (`.ripple-parts/<fileIndex>-<tail>` in the save directory), which every read and write from
-   * `tail` on goes to from then on, so the origin is charged neither the file's extent nor anything between the two.
-   * `tail` is where the file's last piece starts, and stays the same once set. A null `tail` removes the parts file.
-   * The file itself goes when `head` is 0. Absent where a storage has no use for it.
+   * Keeps the first `head` bytes of a file in place and its bytes from `tail` on in a parts file
+   * (`.ripple-parts/<fileIndex>-<tail>`), so the origin is not charged for what lies between. `tail` is where the file's
+   * last piece starts, and stays the same once set. Null removes the parts file, and a `head` of 0 the file itself.
    */
   cutFile?: (id: number, fileIndex: number, head: number, tail: number | null) => Promise<void>
 }
 
-/** Where a torrent's parts files are, in its own save directory. */
+/** In the torrent's own save directory. */
 export const PARTS_DIR = '.ripple-parts'
 
 type Part = { from: number, dir: FileSystemDirectoryHandle, name: string, file: FileSystemFileHandle, open?: FileSystemSyncAccessHandle | Promise<FileSystemSyncAccessHandle> }
@@ -110,16 +92,15 @@ const notFound = (error: unknown) => {
   throw error
 }
 
-// a value or a promise of one from each side, joined without a promise when neither is one: the streaming hot path
+// joined without a promise when neither side is one, for the streaming hot path
 const both = <A, B, T>(a: A | Promise<A>, b: B | Promise<B>, join: (a: A, b: B) => T): T | Promise<T> =>
   a instanceof Promise || b instanceof Promise ? Promise.all([a, b]).then(([x, y]) => join(x, y)) : join(a, b)
 
 export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
   const storage = new OPFSStorage()
-  // a retry re-opens with create:true, so it must not run inside a delete or it orphans the file
+  // a retry re-opens with create:true, so inside a delete it would leave the file behind
   const dying = new Set<number>()
-  // libtorrent hands JS a storage id, Ripple knows torrents by their save path, and one add is the
-  // only place the two are ever seen together
+  // an add is the only place where libtorrent's storage id and the save path are seen together
   const idBySavePath = new Map<string, number>()
   const refused = new Map<number, number>()
 
@@ -133,18 +114,8 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     try { handle.close() } catch { }
   }
 
-  /**
-   * What the quota system is charged for one torrent.
-   *
-   * Measured, never inferred from how much has been downloaded: OPFS charges a file's EXTENT, and a
-   * positional write past the end zero-fills everything before it. A streamed video has its tail
-   * written seconds after it opens, because that is where the container index lives, so a barely
-   * watched episode is charged its full size.
-   *
-   * `getSize()` on the handle the engine already holds, never `getFile()`: that takes a shared lock
-   * a live SyncAccessHandle holds exclusively, which is why the library's own `check()` releases
-   * first. Only files with no open handle fall back to it.
-   */
+  // Measured, not taken from the bytes downloaded: OPFS charges a file's extent, so a video whose index at the end was
+  // read is charged in full. `getSize()` on an open handle, since `getFile()` needs a lock that handle holds.
   const usageOfFiles = async (id: number, only?: number): Promise<number | null> => {
     const entry = internals.storages?.get(id)
     if (!entry?.fileMeta || !entry.rootDir) return null
@@ -161,7 +132,7 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
       let dir: FileSystemDirectoryHandle | null = entry.rootDir
       for (const segment of segments) dir = dir ? await dir.getDirectoryHandle(segment).catch(() => null) : null
       if (!dir) continue
-      // absent is the ordinary answer for a file nothing has written yet
+      // absent is the ordinary answer for a file not written yet
       total += await dir.getFileHandle(name).then((fh) => fh.getFile()).then((f) => f.size).catch(() => 0)
     }
     return total
@@ -190,11 +161,11 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
   const partOf = (id: number, fileIndex: number) => parts.get(id)?.get(fileIndex)
   // a storage's parts files are listed before any of its reads or writes, which the engine starts without waiting
   const mounting = new Map<number, Promise<void>>()
-  // a file being cut, and the reads and writes of each file still running, which a cut waits out
+  // a cut waits for the reads and writes of its file still running, and new ones wait for the cut
   const cutting = new Map<string, Promise<void>>()
   const running = new Map<string, Set<Promise<unknown>>>()
   const key = (id: number, fileIndex: number) => `${id}:${fileIndex}`
-  // a torrent whose own content is named PARTS_DIR keeps no parts files, and its files are never taken for them
+  // a torrent whose own content is named PARTS_DIR keeps no parts files, so its files are never taken for them
   const holdsPartsDir = (id: number) => !!internals.storages?.get(id)?.fileMeta?.some(({ path }) => path.split('/').find(Boolean) === PARTS_DIR)
 
   const openPart = (part: Part) => {
@@ -231,7 +202,7 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     return handle instanceof Promise ? handle.then((h) => put(id, fileIndex, h, at, bytes)) : put(id, fileIndex, handle, at, bytes)
   })
 
-  // the engine's own requests never cross a piece's start, and a page's read of a file does
+  // only a page's read crosses a piece's start, never the engine's own requests
   const readAt = (id: number, fileIndex: number, offset: number, len: number): Uint8Array | Promise<Uint8Array> => {
     const part = partOf(id, fileIndex)
     const main = (at: number, n: number) => guard(id, fileIndex, () => storage.read(id, fileIndex, at, n))
@@ -268,7 +239,7 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     return result
   }
 
-  // the file's directory and name, or null when it is not there; never made, as a read would make it
+  // null when the file is not there: it is not made, as a read would make it
   const located = async (id: number, fileIndex: number) => {
     const entry = internals.storages?.get(id)
     const segments = entry?.fileMeta?.[fileIndex]?.path.split('/').filter(Boolean) ?? []
@@ -279,14 +250,12 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     return { dir, name }
   }
 
-  /**
-   * A parts file holds the bytes from where it starts only once the file is no longer than that: a cut that stopped
-   * between making it and shortening the file left the file's own bytes as the ones to keep, and they are moved again.
-   */
+  // A file still longer than where its part starts is a cut that stopped halfway: its own bytes are the ones to keep, and
+  // they are moved again.
   const settle = async (id: number, fileIndex: number, part: Part) => {
     const at = await located(id, fileIndex)
     if (!at) return
-    // read without a handle where none is open, so a mount opens no file it has nothing to move in
+    // without a handle where none is open, so a mount opens no file it has nothing to move in
     const open = internals.storages?.get(id)?.files?.get(fileIndex)
     const size = open ? open.getSize() : (await (await at.dir.getFileHandle(at.name)).getFile()).size
     if (size <= part.from) return
@@ -382,7 +351,7 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
       idBySavePath.set(savePath, id)
       closeParts(id)
       parts.delete(id)
-      // a listing that fails leaves every read and write refused until the next mount, rather than one served zeros
+      // a listing that fails refuses every read and write until the next mount, rather than serve zeros
       const mounted = Promise.resolve(guard(id, -1, () => storage.onNewStorage(id, savePath, files))).then(() => guard(id, -1, () => loadParts(id)))
       mounting.set(id, mounted)
       mounted.then(() => { if (mounting.get(id) === mounted) mounting.delete(id) }, () => {})
@@ -400,7 +369,7 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     write: (id, fileIndex, offset, bytes) => routed(id, fileIndex, () => writeTo(id, fileIndex, offset, bytes)),
     // release and stop are routine, so they must not mark the storage dying
     release: (id) => { closeParts(id); return storage.release(id) },
-    // a rejection reaches the engine as a disk error and stops the torrent
+    // a rejection would reach the engine as a disk error and stop the torrent
     check: (id) => storage.check(id).catch(() => STORAGE_NEED_FULL_CHECK),
     deleteFiles: async (id, flags) => {
       dying.add(id)

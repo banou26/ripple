@@ -37,30 +37,22 @@ import type { SeedingPolicy } from './seeding-policy'
 import { pageWorkRunning } from '../utils/page-work'
 
 export type { Persisted, TorrentDetail }
-/**
- * The engine's reachability as this page holds it. `healingLong` is the page's own: a listener has been healing with
- * none up for a minute without a break, by this page's clock, since the engine sends no time.
- */
+/** `healingLong`: healing with no listener up for a minute, by this page's clock, since the engine sends no time. */
 export type Reachability = EngineReachability & { healingLong?: boolean }
 export type TorrentSnapshot = WorkerTorrentSnapshot & { displayDownloadRate: number }
 
-// a read waits for the covering pieces to land, which never settles if they never arrive; every caller retries.
-// Above the worker's longest read (READ_ATTEMPTS and READ_RECONNECTING_ATTEMPTS in worker.ts).
+// above the worker's longest read (READ_ATTEMPTS and READ_RECONNECTING_ATTEMPTS in worker.ts); every caller retries
 const READ_TIMEOUT = 240_000
-// how long any other question to the engine waits for its answer
 const ASK_TIMEOUT = 120_000
-// and find-files, which may go through every file of the person's folders first
+// may go through every file of the person's folders first
 const FIND_FILES_TIMEOUT = 600_000
-// how long the engine gets to write its resume data before a change of the VPN replaces it
 const FLUSH_TIMEOUT = 2_000
-// how long an engine worker gets to close what it holds at the relay before it is ended, its own limit being 1 s
+// above the worker's own limit of 1 s
 const CLOSE_TIMEOUT = 1_500
-// how long a tab waits to hear its copy is listed: an engine on an older build drops a command it
-// does not know, and the player stops sending after as long without an answer
+// an engine on an older build, in another tab, drops a command it does not know, and the player waits as long
 const IMPORT_START_TIMEOUT = 30_000
-// how long a Download on many rows waits for the engine to say it knows the command, which it answers on arrival
 const START_MANY_TIMEOUT = 5_000
-// the engine posts its state every 500 ms, so a reading this old is no longer known: no readout keeps a stale word
+// the engine posts its state every 500 ms
 const REACHABLE_STALE_MS = 10_000
 const HEALING_LONG_MS = 60_000
 
@@ -70,84 +62,45 @@ export type TorrentClient = {
   /** `synced` marks a list the account's sync wrote (an import, or another account's), rather than an edit here. */
   onList: (cb: (list: Persisted[], synced: boolean) => void) => () => void
   onStorageUnavailable: (cb: () => void) => () => void
-  /** The origin is out of room and the engine has nothing left it is allowed to reclaim. See `stopsTorrent`. */
   onStorageFull: (cb: (full: StorageFull) => void) => () => void
   onWorkerError: (cb: (error: { message: string, fatal: boolean }) => void) => () => void
   /** A failed add this tab or another made without an `addId`. */
   onAddFailed: (cb: (message: string) => void) => () => void
   /** The engine's answer, in every tab, to an add sent with an `addId`; `already` when the library kept it before. */
   onAddAnswer: (cb: (answer: { addId: string, added: boolean, already: boolean }) => void) => () => void
-  /**
-   * Where inbound peers can reach this session. Latched, so a late subscriber gets the last value; null once the
-   * engine has said nothing for 10 s.
-   */
+  /** Latched. Null once the engine has said nothing for 10 s. */
   onReachable: (cb: (reachable: Reachability | null) => void) => () => void
-  /**
-   * How many peers are dialled IN right now, split by transport.
-   *
-   * Separate from `onReachable` rather than a field on it, because `Reachability` is the engine's own
-   * type and every number on it is a running total since the session started. This one is counted in
-   * the worker off the peer lists and is a different kind of fact, so it travels as one.
-   */
+  /** Peers dialled in right now, where the counts on `Reachability` are totals since the session started. */
   onInboundNow: (cb: (inbound: InboundNow) => void) => () => void
-  /** How many nodes the engine's DHT knows, 0 while it is off. Latched, and silent until an engine has said. */
+  /** 0 while the DHT is off. Latched, and silent until an engine has said. */
   onDhtNodes: (cb: (nodes: number) => void) => () => void
-  /**
-   * What the running engine reaches its peers through, which is what a readout shows: the stored choice says what
-   * was asked for, and the engine follows it a moment later. Latched.
-   */
+  /** What the running engine uses, which follows the stored choice a moment later. Latched. */
   onTransport: (cb: (transport: EngineTransport) => void) => () => void
-  /**
-   * Peers and trackers for the one torrent {@link inspect} named, on every state broadcast.
-   *
-   * Not latched, unlike onReachable: a latched value would hand a newly opened panel the previous
-   * torrent's peers, and a stale peer list is indistinguishable from a live one.
-   */
+  /** For the one torrent {@link inspect} named. Not latched: a new panel would show the previous torrent's peers. */
   onDetail: (cb: (detail: TorrentDetail | null) => void) => () => void
-  /**
-   * Name the torrent whose detail should be computed, or null for none.
-   *
-   * The engine does the work for exactly one torrent, so this is not a subscription that stacks:
-   * the last caller wins. A panel must clear it on close or the engine keeps paying for a list
-   * nobody is reading.
-   */
+  /** One torrent at a time, the last caller wins. Clear it with null on close, or the engine goes on computing it. */
   inspect: (handle: number | null) => void
-  /**
-   * One-shot peers and trackers for `handle`, answered to this caller alone without disturbing {@link inspect}.
-   * Resolves to null when `handle` is not running in this session.
-   */
+  /** Answered to this caller alone, without disturbing {@link inspect}. Null when `handle` is not running. */
   torrentDetail: (handle: number) => Promise<{ peers: PeerInfo[], trackers: TrackerInfo[] } | null>
   /** Makes a plugin a peer of a torrent. Only from the tab that {@link owns} the engine, since a port reaches no other. */
   serve: (serve: PluginServe) => void
   /**
-   * Turn libtorrent flags on and off: `mask` names the bits to touch, `flags` their new value.
-   *
-   * Fire and forget by design. The engine owns the outcome (it refuses some combinations, and
-   * drives `paused` itself), so a caller reads the result off the next state broadcast rather than
-   * assuming its request landed. Use `TORRENT_FLAG` from libtorrent-wasm for the bits.
+   * `mask` names the `TORRENT_FLAG` bits to touch, `flags` their new value. The engine refuses some combinations and
+   * drives `paused` itself, so read the result off the next state.
    */
   setFlags: (handle: number, flags: number, mask: number) => void
-  /** Announce to this torrent's trackers now. libtorrent rate limits it internally. */
   reannounce: (handle: number) => void
   /**
-   * Add trackers to a torrent, running or not, kept with its resume data. Answers the urls the engine did not take:
-   * any that is not an http, https, udp, ws or wss url. Rejects when the engine was replaced before it was asked.
+   * Kept with the resume data. Answers the urls the engine did not take: any that is not http, https, udp, ws or wss.
+   * Rejects when the engine was replaced before it was asked.
    */
   addTrackers: (handle: number, urls: string[]) => Promise<string[]>
   moveInQueue: (handle: number, where: 'top' | 'up' | 'down' | 'bottom') => void
-  /** Bytes per second, 0 for unlimited. Omit a side to leave it alone. Kept across reloads. */
+  /** Bytes per second, 0 for unlimited; an omitted side is left alone. Kept across reloads. */
   setLimits: (handle: number, limits: { down?: number, up?: number }) => void
-  /**
-   * The ceilings for everything at once, bytes per second, 0 for unlimited. Omit a side to leave it
-   * alone.
-   *
-   * Held by the engine's own worker rather than by any page, so it survives the engine moving to
-   * another tab. There is no getter to pair with this: subscribe with {@link onRateLimits} instead,
-   * which reports what is actually in force.
-   */
+  /** Bytes per second, 0 for unlimited; an omitted side is left alone. {@link onRateLimits} says what is in force. */
   setSessionLimits: (limits: { down?: number, up?: number }) => void
   setSeedingPolicy: (policy: SeedingPolicy) => void
-  /** The session ceilings in force, replayed immediately to a new subscriber once anything is known. */
   onRateLimits: (cb: (limits: RateLimits) => void) => () => void
   latestRateLimits: () => RateLimits | null
   onOwnership: (cb: (owned: boolean) => void) => () => void
@@ -157,47 +110,29 @@ export type TorrentClient = {
   importList: (list: Persisted[], removed?: Removal[]) => void
   clearList: () => void
   /**
-   * `ephemeral` marks a torrent the PLAYER asked for, or the first-run sample. Its bytes become a
-   * cache the engine may reclaim under storage pressure; an add a person confirms leaves it off and
-   * clears it for good.
-   */
-  /**
-   * `hold` fetches the torrent's file list and then stops, transferring nothing until somebody
-   * watches or reads it. For a page that offers a Download button rather than starting one.
+   * `ephemeral` marks a torrent the player asked for, or the sample: the engine may reclaim its bytes for room.
+   * `hold` fetches the file list, then transfers nothing until somebody watches or reads it.
    */
   addMagnet: (magnet: string, options?: { savePath?: string, ephemeral?: boolean, hold?: boolean, addId?: string }) => void
   /**
-   * The bytes of a magnet's .torrent, to ask a person about it first: nothing is added, and a torrent that runs is left
-   * as it is. Waits until its files are known, or `signal` aborts. Null for a magnet the engine refuses, which it has said.
+   * The bytes of a magnet's .torrent, without adding it. Waits until its files are known or `signal` aborts. Null for a
+   * magnet the engine refuses, which it has said.
    */
   readMagnet: (magnet: string, signal: AbortSignal) => Promise<Uint8Array | null>
   addTorrentFile: (
     bytes: Uint8Array,
     options?: {
-      /** The magnet it came by, whose name and trackers the library keeps. Never one made from a private .torrent's own trackers. */
+      /** Never one made from a private .torrent's own trackers. */
       magnet?: string
       savePath?: string
       ephemeral?: boolean
       /**
-       * Where this torrent's files BELONG, written with the entry rather than set after it.
-       *
-       * `setLocation` cannot be used for this. `add-torrent-file` is deliberately unqueued, because
-       * its infohash poll can hold the command lane for ten seconds, so a `set-location` sent after
-       * it runs FIRST, finds no entry to patch, and does nothing at all. Silently: `patchList` on an
-       * absent infohash is a no-op by design.
-       *
-       * It matters for a torrent created from a copied pick, whose bytes were just written into
-       * browser storage. Leaving it unset means the global default applies, and somebody whose
-       * default is a folder would have the app immediately copy the whole thing again.
+       * Sent with the add: `add-torrent-file` is unqueued in the engine, so a `set-location` sent after it runs first,
+       * finds no entry and does nothing, silently.
        */
       saveTo?: SaveLocation
-      /** Made on this device from the person's own files. See `Persisted.created`. */
       created?: boolean
-      /**
-       * The add dialog's answers, carried with the add for the reason `saveTo` is: the files to download (all when
-       * absent), their first and last pieces first, in order, held paused, first in the queue. A `firstLast`, true or
-       * false, says somebody answered, and what the torrent was set to before is then replaced.
-       */
+      /** Sent with the add for the same reason. `firstLast`, true or false, replaces what was set before. */
       wanted?: number[]
       firstLast?: boolean
       sequential?: boolean
@@ -207,14 +142,8 @@ export type TorrentClient = {
     },
   ) => void
   /**
-   * Publish a torrent the page just built from the user's own file or folder, and seed it from
-   * there. `handles` is one entry per file, in the torrent's own file order, which is what the
-   * storage backend indexes reads by; see `SourceLookup` in hybrid-storage.ts for why not by path.
-   *
-   * `null` marks a PAD FILE, which a hybrid or v2 torrent inserts between the person's files to push
-   * each one onto a piece boundary. A pad has no file behind it and reads as zeroes. The nulls
-   * occupy their positions rather than being filtered out, because libtorrent's file list carries
-   * the pads and a dense array would serve one file's bytes for another from the first pad onward.
+   * Adds and seeds a torrent made from the person's own files. `handles` is in the torrent's own file order, with null
+   * for a pad file: without the nulls, every file after the first pad would be served from another one.
    */
   createSource: (torrent: {
     infoHash: string
@@ -224,70 +153,33 @@ export type TorrentClient = {
     name: string
     size: number
     format?: TorrentFormat
-    /** The chosen piece length, which decides where the pads fall and so must survive a reload. */
     pieceLength?: number
     files: { name: string, size: number }[]
-    /**
-     * Whether the page managed to keep a handle that can re-open this source after a reload.
-     *
-     * False makes the entry a GHOST rather than an invisible row. `saveTo: 'source'` means the bytes
-     * live outside the origin and the page holds the way back to them; where it does not, the entry
-     * has to be something the list can show and somebody can remove, or it is stuck in the library
-     * with no way out. See the ghost branch in `use-torrents.ts`.
-     */
+    /** False lists the entry as a ghost, which can be removed, since nothing can open its files after a reload. */
     reopenable?: boolean
   }) => void
-  /**
-   * Start a created torrent that is already in the library, on a later load, now that its source is
-   * readable again. A picker grant does not survive a reload and regaining one needs a user gesture,
-   * so this is the page's job rather than the restore loop's.
-   */
+  /** For a created torrent on a later load: getting its picker grant back needs a user gesture, so the page starts it. */
   startSource: (infoHash: string, handles: (SourceRef | null)[]) => void
   start: (infoHash: string) => void
-  /**
-   * `start` for many rows in one command. An engine on an older build, in another tab, does not answer it, and each row
-   * is then started on its own.
-   */
+  /** An engine on an older build, in another tab, does not answer it: each row is then started on its own. */
   startMany: (infoHashes: string[]) => void
   removeMissing: (infoHash: string) => void
   /**
-   * `signal` cancels the read IN THE WORKER, not just here.
-   *
-   * Abandoning a read page-side is not enough and the difference is visible: the worker retries a
-   * stalled read for up to eighteen attempts, and re-anchors the viewer's claim between them, which
-   * silently resurrects a claim the page has already handed back. So a reader that has gone away has
-   * to say so.
-   *
-   * `partial` takes a shorter answer as soon as the first piece is in, for a reader that asks again for the rest.
+   * `signal` cancels the read in the worker too, which would otherwise retry it and claim the file again for a viewer
+   * that has left. `partial` takes a shorter answer once the first piece is in.
    */
   read: (handle: number, fileIndex: number, offset: number, len: number, prioritize?: boolean, viewer?: string, signal?: AbortSignal, partial?: boolean) => Promise<Uint8Array>
   newViewerId: () => string
   /**
-   * Move a viewer's anchor. Pass `readLen` when the move came from a read rather than from a user seek:
-   * it routes through the same re-anchor test a read takes, which debounces small moves and refuses to
-   * follow a demuxer index probe at the file's tail. A seek has neither of those and wants neither.
-   */
-  /**
-   * `held` registers the claim WITHOUT asking for any bytes: nothing is prioritised and a cache
-   * torrent stays parked. It is how a page says "this is open in front of somebody" so the storage
-   * budget does not reclaim a torrent whose page is still on screen.
-   */
-  /**
-   * `bulk` says this claim is a SAVE rather than playback, so the torrent is planned for throughput
-   * and given no piece deadlines. Sticky: the worker carries it across the re-anchors a long export
-   * makes, so it is passed once when the claim is taken. See the note on `Viewer` in worker.ts for
-   * what it is worth (measured 1.617x the payload fetched without it, 1.011x with).
-   */
-  /**
-   * `needs` names the files a save is to read, in its order: where the browser runs short of room, the ones it has read
-   * give theirs to the ones to come.
+   * `readLen` says the move came from a read, so small moves and a demuxer's probe of the file's tail are not followed.
+   * `held` keeps the torrent from being reclaimed and asks for no bytes. `bulk` is a save: no piece deadlines, sticky
+   * for the viewer, 1.011x the payload fetched against 1.617x without it. `needs` names the files a save is to read, in
+   * order: short of room, those it has read give theirs up.
    */
   watch: (viewer: string, handle: number, fileIndex: number, fromOffset?: number, readLen?: number, held?: boolean, bulk?: boolean, needs?: number[]) => void
   /**
-   * Claim a file's head and tail ahead of playing it. Separate torrents start under a download cap
-   * until active players finish their remaining bytes; same-torrent packs wait until then. Omitting
-   * `fileIndex` lets the worker pick the largest video file once metadata arrives. The claim belongs
-   * to `viewer`, so `unwatch` drops it and a player opening the file claims it as any other.
+   * Claims a file's head and tail ahead of playing it, until `unwatch`. Without `fileIndex` the worker takes the largest
+   * video. Another torrent starts at once under a download cap, one in the playing torrent waits for the active players.
    */
   prepare: (viewer: string, handle: number, fileIndex?: number) => void
   unwatch: (viewer: string) => void
@@ -299,119 +191,55 @@ export type TorrentClient = {
   retry: (handle: number) => void
   recheck: (handle: number) => void
   remove: (handle: number, deleteFiles?: boolean) => void
-  /**
-   * Point a torrent at the other storage, with its files already copied there.
-   *
-   * The copy is the CALLER's job, because the code that writes into the user's folder lives in the
-   * page along with the directory handle and already verifies what it wrote. This is only the engine
-   * half: drop the old copy where dropping it is ours to do, forget the resume data, and re-add
-   * against the new path so the storage is asked what it holds.
-   */
-  /**
-   * Named by INFO HASH, unlike its neighbours, and that is the whole point.
-   *
-   * Every other command here is issued the instant somebody clicks, so the handle in it is at most
-   * milliseconds old and the guard in `send` covers the rest. A move is not: the copy in front of
-   * this runs in the page and takes MINUTES, and the out-of-folder direction never touches the
-   * engine at all, so it sails through a handover the guard has no way to see. By the time this is
-   * sent the epoch matches and the engine has listed its torrents, so it looks like any ordinary
-   * command, and the number in it names whatever the new session assigned it.
-   */
-  /**
-   * Ask the engine to write every torrent's resume blob now.
-   *
-   * Already sent on pagehide, and public because a resume blob is the only copy of a torrent's info
-   * dictionary outside libtorrent's own memory, so rebuilding a .torrent needs one to exist. Cheap,
-   * idempotent, and it writes to IndexedDB rather than to torrent storage, so it does not disturb a
-   * page that has deliberately written nothing.
-   */
+  /** A resume blob is the only copy of a torrent's info dictionary outside libtorrent: a .torrent is rebuilt from it. */
   flushResume: () => void
-  relocate: (infoHash: string, to: SaveLocation) => void
   /**
-   * Record where a torrent's files belong, without moving anything.
-   *
-   * Separate from `relocate` because the two answer different questions. This is the user's intent,
-   * which is worth remembering the moment they express it even when it cannot be acted on yet: a
-   * folder cannot hold a download in progress, so choosing one for something still downloading is
-   * stored now and carried out when it finishes.
+   * The caller has already copied the files there. By info hash, since that copy takes minutes and an engine started
+   * meanwhile gives the handle to another torrent.
    */
+  relocate: (infoHash: string, to: SaveLocation) => void
+  /** Moves nothing: a folder cannot hold a download in progress, so the choice is carried out once it finishes. */
   setLocation: (infoHash: string, to: SaveLocation) => void
   /**
-   * Keep the orphan sweep off `/dl/<infoHash>` while this page writes into it.
-   *
-   * Needed by exactly one caller: the copy that a created torrent's bytes go through before the
-   * torrent exists. For the whole of that copy the directory has no list entry and no live handle,
-   * which is precisely what the sweep deletes, recursively. Released in a `finally`, and re-asserted
-   * automatically if the engine moves to another tab, whose worker starts with an empty set.
+   * Keeps the orphan sweep off `/dl/<infoHash>` while this page copies files there for a torrent the list does not have
+   * yet. Release it in a `finally`.
    */
   reserveStorage: (infoHash: string, on: boolean) => void
-  /**
-   * Whether Ripple may delete this torrent's bytes to make room, which is what "temporary" means.
-   *
-   * Keyed by infoHash rather than handle, like `setLocation` and unlike the flag calls: this is a
-   * property of the library entry, and it has to be settable on a torrent whose handle this tab has
-   * not seen yet. The engine moves its own record in the same handler, so the two halves cannot be
-   * observed disagreeing.
-   */
+  /** Whether the engine may delete this torrent's bytes to make room. */
   setTemporary: (infoHash: string, temporary: boolean) => void
-  /**
-   * How this torrent should be downloaded when nobody is watching it: which files, and whether to
-   * take the head and tail of each ahead of the middle.
-   *
-   * `wanted` is file indices, and leaving it out means all of them, which is NOT the same as an
-   * empty array. Both are stored on the library entry as well as applied, because the engine's copy
-   * does not survive a reload: the pass that hands a torrent back to ordinary downloading rewrites
-   * the whole priority map.
-   */
+  /** The files to download when nobody is watching. Leaving out `wanted` means all of them, an empty array none. */
   setPlan: (handle: number, plan: { wanted?: number[], firstLast?: boolean }) => void
   /**
-   * Stops downloading the file and deletes the bytes only it holds; the pieces it shares with a file still chosen
-   * stay. Only for a torrent kept in its own directory in browser storage, and never the last file chosen.
+   * Pieces shared with a file still chosen stay. Only for a torrent in its own directory in browser storage, and never
+   * for the last file chosen.
    */
   deleteFile: (handle: number, fileIndex: number) => void
-  /**
-   * Deletes this torrent's local bytes in browser storage while keeping the library entry (`started: false`)
-   * so it can be downloaded again later. Never touches files in a user folder or a created source.
-   */
+  /** Keeps the library entry. Never touches files in a user folder or a created source. */
   deleteLocalFiles: (handle: number) => void
   /**
-   * Offer the engine the directories this page may read now, the one new films are saved to first.
-   *
-   * The engine reads a folder-backed torrent through these, so they have to reach the realm the engine
-   * runs in, which is not necessarily the tab the user clicked Allow in. Every tab with permitted
-   * handles offers them, and the newest offer wins.
-   *
-   * `waiting` while the browser has yet to allow one of them, or a file in `placesKey` of a listed torrent, again. A
-   * file the engine does not find may be there, so it looks for none and gives up on none until an offer without it.
+   * The directories this page may read now, the one new films are saved to first. The newest offer of any tab wins.
+   * `waiting` while the browser has yet to allow one again: the engine then gives up on no missing file.
    */
   setFolders: (folders: FileSystemDirectoryHandle[], waiting: boolean) => void
   /**
-   * Share a listed torrent that does not run here from the person's own files: those in its `placesKey`, at its paths in
-   * the folders offered, or found there by size. False when a file it needs is in none of them. Whether they are the right
-   * ones is seen in the check that follows, which ends in Files missing when they are not.
+   * Shares a listed torrent from the person's own files, found by path or by size. False when one it needs is in none of
+   * the folders offered. Whether they are the right ones shows only in the check that follows.
    */
   findFiles: (infoHash: string) => Promise<boolean>
-  /**
-   * Hand a cache torrent to Ripple's own tab: its resume blob and the chunk files holding bytes, or
-   * null when there is none to hand over. From here until `exportEnd` its window drops no chunk.
-   */
+  /** Null when there is nothing to hand over. Until `exportEnd` the torrent's window drops no chunk. */
   exportStart: (infoHash: string) => Promise<Offer | null>
-  /** One chunk file of a torrent `exportStart` offered, as it is on disk now. */
   exportChunk: (infoHash: string, chunk: Chunk) => Promise<Uint8Array>
   exportEnd: (infoHash: string) => void
-  /**
-   * List a torrent being copied in from the player, before any of it is in the engine. Settles once
-   * the entry is written, and rejects when the engine has not answered within 30 s.
-   */
+  /** Settles once the entry is written, and rejects when the engine has not answered within 30 s. */
   importStart: (infoHash: string, magnet: string) => Promise<unknown>
-  /** Add the copied torrent with a resume blob claiming only the pieces that were checked. */
+  /** `resume` claims only the pieces that were checked. */
   importTorrent: (infoHash: string, magnet: string, resume: Uint8Array) => void
   destroy: () => void
 }
 
 export type EngineClient = TorrentClient & {
   sendRaw: (msg: any) => void
-  /** Send one of `ASKS` and wait for its answer; the leader forwards a follower's through this. */
+  /** Only for a type in `ASKS`. The leader forwards a follower's through this. */
   ask: (msg: { type: string, [key: string]: unknown }, ms?: number) => Promise<unknown>
   onRaw: (cb: (msg: any) => void) => () => void
   latestList: () => Persisted[] | null
@@ -420,16 +248,14 @@ export type EngineClient = TorrentClient & {
   latestInboundNow: () => InboundNow | null
   latestDhtNodes: () => number | null
   latestTransport: () => EngineTransport | null
-  /** For the leader replaying state to a follower that just joined. Null before the first broadcast. */
   latestRateLimits: () => RateLimits | null
   started: () => boolean
-  /** What the engine said as it ended, for a tab that was not there to hear it. Null while there is one to wait for. */
+  /** What the engine said as it ended, for a tab that was not there to hear it. */
   ended: () => { type: 'storage-unavailable' | 'fatal', message?: string } | null
   useTransport: (factory: TransportFactory, owns: boolean) => void
   /**
-   * Has this page's engine worker close every socket it holds at the relay, which keeps them when a worker is
-   * only ended. Asked past the gate: an engine still starting may hold its port already. Resolves once the worker
-   * has, or after 1.5 s, and never rejects.
+   * The relay keeps a worker's sockets when the worker is only ended. Sent past the gate: an engine still starting may
+   * hold its port already. Resolves within 1.5 s and never rejects.
    */
   closeSockets: () => Promise<void>
 }
@@ -439,28 +265,24 @@ let workerOnVpn: boolean | null = null
 
 const workerTransport: TransportFactory = (host: TransportHost): Transport => {
   const onVpn = workerOnVpn = vpnOn()
-  // the name tells the worker which engine to start, before it runs. Two literals, since the bundler reads the options
+  // the name tells the worker which engine to start. Two literals, since the bundler reads the options
   const worker = onVpn
     ? new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
     : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'direct' })
   // the abort on destroy is load-bearing: a leaked relay neuters MessagePorts meant for the next worker
   const relayAbort = new AbortController()
-  // relayWorker returns a promise, and this is the ONE call that bridges the worker's osra
-  // transport to the broker. Dropping its rejection leaves a worker whose every socket call parks
-  // with no listening, no error and nothing on screen, which is precisely the state that made a
-  // missing relay port present as a transport fault and cost a long diagnosis.
-  //
-  // Not with the VPN off: that engine has no relay, and unbridged its worker cannot reach one.
+  // Caught, since without the bridge every socket call in the worker parks with no error. Not with the VPN off: that
+  // engine must not be able to reach the relay.
   if (onVpn) {
     relayWorker(worker, { unregisterSignal: relayAbort.signal })
       .catch((e: unknown) => host.error(`relayWorker: ${e instanceof Error ? e.message : String(e)}`, true))
   }
-  // with the VPN off the worker asks this page for its WebRTC connections, a worker having none
+  // a worker has no WebRTC, so with the VPN off it asks this page for its connections
   let closeLinks = () => {}
   const onError = (e: ErrorEvent) => host.error(`${e.message} (${e.filename}:${e.lineno})`, false)
   const onMessage = (e: MessageEvent) => {
     if (e.data?.type !== 'peer-links') { host.message(e.data); return }
-    // never for an engine behind the relay, whatever its worker asks: its page makes no connection of the browser
+    // never behind the relay, whatever the worker asks
     if (!onVpn) closeLinks = servePeerLinks(e.data.port, { RTCPeerConnection, iceServers: ICE_SERVERS })
   }
   worker.addEventListener('error', onError)
@@ -477,11 +299,7 @@ const workerTransport: TransportFactory = (host: TransportHost): Transport => {
   }
 }
 
-/**
- * Exported for tests ONLY. The app takes its client from `getTorrentClient`, which keeps exactly one
- * per browser because a libtorrent session holds an exclusive OPFS lock on every file it writes.
- * A second client built here talks to whatever transport the test hands it and opens no session.
- */
+/** Exported for tests only: the app takes its one client from `getTorrentClient`. */
 export const createTorrentClient = (): EngineClient => {
   const stateCbs = new Set<(t: TorrentSnapshot[]) => void>()
   const listCbs = new Set<(l: Persisted[], synced: boolean) => void>()
@@ -502,14 +320,12 @@ export const createTorrentClient = (): EngineClient => {
   let lastTransport: EngineTransport | null = null
   const rateLimitsCbs = new Set<(limits: RateLimits) => void>()
   const detailCbs = new Set<(d: TorrentDetail | null) => void>()
-  // the reads waiting on the engine, and the asks with them, by id
+  // asks wait here too
   const reads = new Map<number, {
     resolve: (value: unknown) => void, reject: (e: unknown) => void, timer: number,
-    /** Removes this read's abort listener from a signal an entire export shares. */
     off?: AbortController,
   }>()
   const recentRate = createRecentRateTracker()
-  // names this tab to the others, and prefixes the viewer ids its players hand out
   const docId = newClientId()
   let readId = 0
   let viewerId = 0
@@ -530,8 +346,6 @@ export const createTorrentClient = (): EngineClient => {
     lastReachable = reachable
     reachableCbs.forEach((cb) => cb(reachable))
   }
-  // the engine is the only place these are true, and it cannot be asked, so this latches whatever
-  // the last broadcast said rather than mirroring a copy the page keeps
   let lastRateLimits: RateLimits | null = null
   let storageIsUnavailable = false
   let storageIsFull: StorageFull = false
@@ -541,8 +355,7 @@ export const createTorrentClient = (): EngineClient => {
     const pending = reads.get(id)
     if (pending) {
       clearTimeout(pending.timer)
-      // the abort listener is removed with it: an export shares ONE signal across every chunk, so a
-      // listener left behind per read is thousands of retained closures on a large save
+      // an export shares one signal across every chunk, so each read takes its listener off
       pending.off?.abort()
       reads.delete(id)
     }
@@ -562,43 +375,25 @@ export const createTorrentClient = (): EngineClient => {
     failReads(error)
   }
 
-  /*
-   * Which engine this command was written for.
-   *
-   * Every reset bumps it, so a command that parked in the gate before a handover can see that it
-   * woke up talking to a different engine than the one whose handle it is holding.
-   */
+  // Bumped by every reset, so a command that waited in the gate can tell that its engine is gone.
   let epoch = 0
 
-  /*
-   * Whether THIS engine has named its torrents yet, which only a `state` does: the worker posts its stored list before
-   * its engine has started. A handle exists only because some engine named it, so until then every handle a page still
-   * holds was minted by its predecessor. That window is the seconds a new engine takes to open a session and restore the
-   * library.
-   */
+  // Whether this engine has sent a `state`, the only message that names handles. Until then, every handle a page holds
+  // is its predecessor's: the worker posts its stored list before its engine has started.
   let listed = false
 
-  // clearing `fatal` is the load-bearing part: without it a tab that saw one leader fail stays dead for good
-  /**
-   * Save directories this page has asked the engine not to sweep, so they can be asked again.
-   *
-   * The worker's own set is memory, so a handover to another tab starts with none of them and the
-   * new leader would sweep a copy this page is still writing. Kept here rather than inferred there
-   * because only the page knows it is mid-write.
-   */
+  // Asked again of every new engine, which starts with none and would sweep a copy this page is still writing.
   const reserved = new Set<string>()
 
-  // A page that never offered a folder has none to take back. One that may read none yet offers none, and the newest offer
-  // wins, so that would take the folders from the tab that gave them.
+  // A page that may read no folder yet offers none: the newest offer wins, and would undo another tab's.
   let offeredFolders = false
 
   const resetEngineState = (reason: string) => {
     failReads(new Error(reason))
-    // Bumped before anything else, so a command parked in the gate can tell that the engine it was
-    // aimed at is gone by the time the gate lets it through.
     epoch++
     listed = false
     started = false
+    // left set, it would swallow every later command
     fatal = null
     fatalMessage = null
     storageIsUnavailable = false
@@ -607,10 +402,8 @@ export const createTorrentClient = (): EngineClient => {
     storageIsFull = false
     lastState = null
     lastRawState = null
-    // a new engine reserves its own port, so the old one describes a session that no longer exists
     lastReachable = null
     healingSince = null
-    // and may run on the other transport
     lastTransport = null
     lastList = null
     // keyed by handle, so across a handover it would credit one torrent's bytes to another
@@ -621,36 +414,22 @@ export const createTorrentClient = (): EngineClient => {
 
   const reportWorkerError = (message: string, isFatal: boolean) => {
     if (isFatal) fatalMessage = message
-    // The first to hear is getTorrentClient's repair, which makes way for another engine and so clears the message. The
-    // rest would keep it: when another tab runs that engine, no second reset comes to take it back.
+    // the first callback is getTorrentClient's repair, which resets the engine and so clears the message for the rest
     workerErrorCbs.forEach((cb) => cb({ message, fatal: isFatal && fatalMessage !== null }))
   }
 
   // waits on the gate again rather than once: a command caught mid-handover has to reach the new engine, not the gap between them
   const send = (msg: any, transfer?: Transferable[]) => {
-    /*
-     * Both halves are taken HERE, when the caller had the handle in its hand, rather than in
-     * `attempt` below, which runs after the handover it is trying to survive.
-     *
-     * A session-scoped command is safe only if the engine that minted its handle is the engine that
-     * will receive it. That fails in two ways and they need separate answers: the command was written
-     * for this engine and then the engine was replaced under it, which `epoch` catches; or the engine
-     * was already replaced and the number came off a row the page had not repainted yet, which only
-     * `listed` catches, because by then the epoch has already settled on the new one.
-     */
+    // Taken here and not in `attempt`, which runs after a handover: a handle is good only for the engine that named it.
+    // `epoch` catches an engine replaced since, `listed` one replaced before this page had its new handles.
     const issued = epoch
     const aimed = listed
     const attempt = () => {
       if (fatal) return
       if (!started) { gate.wait(attempt); return }
-      /*
-       * Dropping this loses a click. Sending it acts on whatever torrent the new session happened to
-       * give that number to, and `remove` carries `deleteFiles`. See SESSION_SCOPED.
-       */
+      // sent on, it would act on whichever torrent the new engine gave that number, and `remove` deletes files
       if ((epoch !== issued || !aimed) && isSessionScoped(msg?.type)) {
-        // A read or an ask is awaited, so dropping it in silence parks that caller for the whole
-        // READ_TIMEOUT or ASK_TIMEOUT. Every caller already retries a failed read; none survives a
-        // promise that never settles.
+        // awaited, so a silent drop would park its caller until the timeout
         if (msg?.type === 'read' || ASKS.has(msg?.type)) {
           settleRead(msg.id)?.reject(new Error(intl.formatMessage({
             id: 'the engine was replaced while this read was waiting',
@@ -688,7 +467,7 @@ export const createTorrentClient = (): EngineClient => {
         resolveReady()
         gate.open()
         if (owned && hasStoredSeedingPolicy()) send({ type: 'set-seeding-policy', policy: readSeedingPolicy() })
-        // a fresh engine, including one in another tab, holds none of this page's reservations
+        // a new engine holds none of this page's reservations
         for (const infoHash of reserved) send({ type: 'reserve-storage', infoHash, on: true })
       } else if (m.type === ENGINE_RESET) {
         resetEngineState('the engine was taken over by another tab')
@@ -697,8 +476,7 @@ export const createTorrentClient = (): EngineClient => {
         die(new Error('storage unavailable'))
         storageUnavailableCbs.forEach((cb) => cb())
       } else if (m.type === 'storage-full') {
-        // recoverable, unlike storage-unavailable: the engine keeps running and says so again when
-        // room appears, so this must never reach die()
+        // recoverable, so never die(): the engine goes on and says when there is room again
         storageIsFull = m.full === 'kept' ? 'kept' : !!m.full
         storageFullCbs.forEach((cb) => cb(storageIsFull))
       } else if (m.type === 'state') {
@@ -710,12 +488,9 @@ export const createTorrentClient = (): EngineClient => {
           hearReachable({ ...m.reachable, healingLong: healingSince !== null && now - healingSince >= HEALING_LONG_MS })
         }
         if (m.transport && m.transport !== lastTransport) { lastTransport = m.transport; transportCbs.forEach((cb) => cb(m.transport)) }
-        // absent rather than empty when an older engine or a synthesized reply omits it, so the strip
-        // keeps the last real count instead of blinking to nothing
+        // absent when an older engine or a synthesized reply omits it: the last value stays
         if (m.inboundNow) { lastInboundNow = m.inboundNow; inboundNowCbs.forEach((cb) => cb(m.inboundNow)) }
         if (typeof m.dhtNodes === 'number') { lastDhtNodes = m.dhtNodes; dhtNodesCbs.forEach((cb) => cb(m.dhtNodes)) }
-        // absent rather than unlimited when a synthesized state reply omits it, so a tab that has
-        // just joined keeps showing the last real answer instead of flashing "Unlimited"
         if (m.rateLimits) {
           lastRateLimits = normalizeLimits(m.rateLimits)
           rateLimitsCbs.forEach((cb) => cb(lastRateLimits!))
@@ -772,7 +547,7 @@ export const createTorrentClient = (): EngineClient => {
 
   return {
     ready,
-    // each replays its latched value to a new subscriber synchronously, which is safe only because every caller subscribes from inside a useEffect body
+    // each replays its latched value synchronously, so subscribe from inside an effect
     onState: (cb) => { stateCbs.add(cb); if (lastState) cb(lastState); return () => { stateCbs.delete(cb) } },
     onList: (cb) => { listCbs.add(cb); if (lastList) cb(lastList, false); return () => { listCbs.delete(cb) } },
     onStorageUnavailable: (cb) => { storageUnavailableCbs.add(cb); if (storageIsUnavailable) cb(); return () => { storageUnavailableCbs.delete(cb) } },
@@ -813,19 +588,14 @@ export const createTorrentClient = (): EngineClient => {
     ask,
     useTransport: (factory, owns) => {
       const previous = transport
-      // Taken BEFORE the reset and before the swap: a follower queues every command until a leader
-      // speaks, and this call is what happens when THIS document becomes that leader. Dropping the
-      // backlog here loses whatever the page asked for during its own election, silently and with no
-      // error anywhere. `/watch` calls addMagnet on mount, which is inside that window, so losing it
-      // means the engine never hears about the torrent and the player waits on metadata forever.
+      // Taken before the reset: what this tab asked for while it had no leader, such as the addMagnet of `/watch`, would
+      // otherwise be lost silently.
       const carried = previous?.pending?.() ?? []
       resetEngineState('the engine behind this tab was replaced')
       transport = factory(host, docId)
       owned = owns
       previous?.destroy()
       ownershipCbs.forEach((cb) => cb(owned))
-      // Same rule as `send`: the backlog was written for the engine this call is replacing, so
-      // anything holding one of its handles is dropped rather than re-aimed at the new one.
       for (const msg of carried) if (!isSessionScoped(msg?.type)) transport.post(msg, [])
     },
     closeSockets: () => new Promise<void>((resolve) => {
@@ -852,8 +622,7 @@ export const createTorrentClient = (): EngineClient => {
       wanted: options?.wanted, firstLast: options?.firstLast, sequential: options?.sequential === true, paused: options?.paused === true, top: options?.top === true,
       addId: options?.addId,
     }, [bytes.buffer]),
-    // The bytes are NOT transferred here, unlike addTorrentFile above: the page keeps them so it can
-    // offer the .torrent as a download afterwards, and a transferred buffer would be detached.
+    // not transferred, unlike above: the page offers these bytes as a .torrent afterwards
     createSource: (torrent) => send({ type: 'create-source', ...torrent }),
     startSource: (infoHash, handles) => send({ type: 'start-source', infoHash, handles }),
     start: (infoHash) => send({ type: 'start', infoHash }),
@@ -880,7 +649,6 @@ export const createTorrentClient = (): EngineClient => {
         const off = signal ? new AbortController() : undefined
         reads.set(id, { resolve: (data) => resolve(data as Uint8Array), reject, timer, off })
         signal?.addEventListener('abort', () => {
-          // the worker first, because that is the half that has an effect on the engine
           send({ type: 'cancel-read', id, handle })
           settleRead(id)?.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
         }, { once: true, signal: off!.signal })
@@ -943,12 +711,8 @@ let shared: TorrentClient | null = null
 export const runningTorrentClient = (): TorrentClient | null => shared
 
 /**
- * Turns the VPN on or off for every torrent of this browser storage, and stores the choice there.
- *
- * The engine is replaced by one on the other transport, in whichever page runs it, once no page is saving a file
- * and its resume data is written. Rows keep their place and get new handles, as after any engine change. Resolves
- * once this page has done its part, which in a page that only borrows the engine is storing the choice: the page
- * that runs the engine hears of it from the storage.
+ * Stores the choice, and replaces the engine in whichever page runs it, once no page is saving a file. Resolves once
+ * this page has done its part, which for one that only borrows the engine is storing the choice.
  */
 export const setVpn = async (on: boolean): Promise<void> => {
   if (storeVpn(on)) await followVpn?.()
@@ -960,10 +724,9 @@ export const getTorrentClient = (): TorrentClient => {
   const client = createTorrentClient()
   shared = client
 
-  /** Starts this page's engine on the transport the stored choice asks for, in place of any it runs. */
   const startEngine = () => {
     if (hasWebLocks()) {
-      // listen before the transport swap: the worker's `ready` is what tells followers the engine is up, and a server started after it would miss that message
+      // before the transport swap: followers learn from the worker's `ready` that the engine is up
       stopServing?.()
       stopServing = serveFollowers(client)
     }
@@ -974,10 +737,8 @@ export const getTorrentClient = (): TorrentClient => {
     wanted: vpnOn,
     running: () => shared === client && client.owns() ? workerOnVpn : null,
     busy: pageWorkRunning,
-    // an engine that is still starting has nothing new to write
     flush: async () => { if (client.started()) await client.ask({ type: 'flush-resume' }, FLUSH_TIMEOUT) },
     restart: async () => {
-      // only an engine behind the relay holds anything there
       if (workerOnVpn) await client.closeSockets()
       startEngine()
     },
@@ -993,7 +754,7 @@ export const getTorrentClient = (): TorrentClient => {
 
   client.useTransport(createChannelTransport, false)
 
-  // bounded, because a browser where OPFS is unavailable at all fails identically in every tab and would hand the lock around the origin forever
+  // bounded: a browser without OPFS fails the same way in every tab, and would pass the lock around forever
   const MAX_ATTEMPTS = 3
   let attempts = 0
   let election: Election

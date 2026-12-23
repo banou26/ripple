@@ -7,10 +7,9 @@ import { pickVideoFile } from './watch'
 export type Prepared = { magnet: string, fileIndex?: number }
 
 /**
- * The file an embedder expects to play next, prepared: its torrent added as ephemeral (without `hold: true`,
- * which would drop seeds on metadata landing) and claimed as soon as its handle is listed, on the file
- * named or else its video file once metadata arrives. The claim lasts until the next one, or until the
- * page goes, so an `open` of the same file finds it still held and its peers still connected.
+ * Adds the torrent of the file an embedder expects to play next and claims that file. Without `hold`, which would drop
+ * the seeds once the metadata lands. The claim lasts until the next one, or until the page goes, so an `open` of the
+ * same file finds its peers still connected.
  */
 export const usePrepare = () => {
   const [next, setNext] = useState<Prepared>()

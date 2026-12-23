@@ -19,10 +19,10 @@ const SILENCE_MS = 30_000
 // how often a wait looks at whether the other window has gone
 const POLL_MS = 100
 
-// what may arrive, which nothing checked yet
+// what may arrive, not checked yet
 type Message = { type?: unknown, infoHash?: unknown, offer?: Offer | null, fileIndex?: unknown, chunk?: unknown, bytes?: unknown }
 
-/** The messages one window sends this one, in order, each wait ending early once that window closes. */
+/** The messages of one window, in order. A wait ends early once that window closes. */
 const inbox = (from: Window, origin: string) => {
   const queue: Message[] = []
   let wake = () => {}
@@ -44,7 +44,7 @@ const inbox = (from: Window, origin: string) => {
   }
 }
 
-/** The player's half: answer a Ripple tab that asked for this torrent, then send it every chunk held. */
+/** The player's half: answers a Ripple tab that asked for this torrent, then sends it every chunk held. */
 export const giveToRipple = async (
   { client, infoHash, tab, origin }: { client: TorrentClient, infoHash: string, tab: Window, origin: string },
 ) => {
@@ -72,10 +72,8 @@ export const giveToRipple = async (
 }
 
 /**
- * The Ripple tab's half: ask the player that opened it for the torrent, keep each chunk as the same
- * chunk file a cache torrent uses, check every piece as it lands, and add the torrent claiming what
- * passed. However the copy ends, what landed is kept. False when nothing was taken: the player had
- * nothing to give, or this tab's engine never listed the torrent.
+ * The Ripple tab's half: asks the player that opened it for the torrent, checks each piece as it lands, and adds the
+ * torrent with what passed, however the copy ends. False when nothing was taken.
  */
 export const takeFromPlayer = async (
   { client, infoHash, player, origin, root }:
@@ -101,7 +99,7 @@ export const takeFromPlayer = async (
       dir = await dir.getDirectoryHandle(name, { create: true })
     }
     const name = ({ fileIndex, chunk }: Chunk) => `${fileIndex}-${chunk}`
-    // the chunks being checked, read from memory rather than back off the disk
+    // the chunks being checked, read from memory and not back off the disk
     const checking = new Map<string, Uint8Array<ArrayBuffer>>()
     const check = createPieceCheck(layout, offer.chunkBytes, async (chunk, at, len) => {
       const held = checking.get(name(chunk))
@@ -109,9 +107,8 @@ export const takeFromPlayer = async (
       const file = await dir.getFileHandle(name(chunk)).then((handle) => handle.getFile(), () => null)
       return file ? new Uint8Array(await file.slice(at, at + len).arrayBuffer()) : new Uint8Array(0)
     })
-    // MEASURED, 1 GiB of 64 MiB chunks written one after another (2026-10-23): hashing takes 1.4 s on
-    // Firefox 157 against 1.1 s to write, and 0.5 s on Chromium 156 against 1.5 s, so a chunk is
-    // checked while the next one is written, and never more than one behind
+    // A chunk is checked while the next one is written, never more than one behind: for 1 GiB in 64 MiB chunks, hashing
+    // takes 1.4 s and writing 1.1 on Firefox 157, 0.5 s and 1.5 on Chromium 156 (2026-10-23).
     let behind = Promise.resolve()
     let finished = false
     const finish = () => {
@@ -168,10 +165,7 @@ export const useGiveToRipple = (infoHash: string | null) => {
   }, [infoHash])
 }
 
-/**
- * The Ripple tab's half, for `?torrent=` naming a torrent this library has no entry for: taken from
- * the player that opened the tab, or else `fallback`, once per page.
- */
+/** The Ripple tab's half, once per page, for a torrent the library has no entry for. `fallback` when it took nothing. */
 export const useTakeFromPlayer = (infoHash: string | null, fallback: () => void) => {
   const latest = useRef(fallback)
   useEffect(() => { latest.current = fallback })

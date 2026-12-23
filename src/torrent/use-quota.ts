@@ -7,13 +7,10 @@ import { vpnOn } from './vpn-setting'
 
 export type QuotaStatus = Awaited<ReturnType<typeof relayQuota>>
 
-/**
- * What is left of the FKN quota, which is what the relay meters. Null with the VPN off: nothing passes through
- * the relay then, so no transfer is counted and there is no figure to show beside one.
- */
+/** The FKN quota, which the relay meters. Null with the VPN off, when nothing passes through the relay. */
 export const useQuota = (active: boolean): QuotaStatus | null => {
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
-  // the stored choice until an engine has said: its latched 'direct' lands only after this first render's poll has asked
+  // the stored choice until an engine has said, since the first poll asks before that
   const metered = (useEngineTransport() ?? (vpnOn() ? 'relay' : 'direct')) !== 'direct'
   useEffect(() => {
     if (!active || !metered) return

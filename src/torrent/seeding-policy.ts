@@ -1,11 +1,3 @@
-/**
- * Rules for when a completed torrent stops seeding (qBittorrent-style opt-in limits).
- *
- * Limits are off by default so finished torrents keep seeding unless the user opts into a share
- * ratio and/or seeding-time threshold. Nothing here reads IndexedDB or touches the engine, so the
- * rules and parsers can be tested on their own.
- */
-
 export const SEEDING_POLICY_KEY = 'ripple:seeding-policy'
 
 export type SeedingPolicy = {
@@ -50,10 +42,6 @@ export const normalizeSeedingPolicy = (raw: unknown): SeedingPolicy => {
 export const sameSeedingPolicy = (a: SeedingPolicy, b: SeedingPolicy): boolean =>
   a.ratio === b.ratio && a.minutes === b.minutes
 
-/**
- * Parse a share-ratio input string (accepting `.` or `,` decimal separators).
- * Returns null for empty, non-numeric, or out-of-range inputs so an incomplete edit is never applied.
- */
 export const parseSeedRatio = (text: string): number | null => {
   const trimmed = text.trim().replace(',', '.')
   if (trimmed === '') return null
@@ -63,10 +51,6 @@ export const parseSeedRatio = (text: string): number | null => {
   return isSeedRatio(rounded) ? rounded : null
 }
 
-/**
- * Parse a seeding-duration input string in whole minutes.
- * Returns null for empty, fractional, non-numeric, or out-of-range inputs.
- */
 export const parseSeedMinutes = (text: string): number | null => {
   const trimmed = text.trim()
   if (!/^\d+$/.test(trimmed)) return null
@@ -111,7 +95,7 @@ export const writeSeedingPolicy = (
   return normalized
 }
 
-/** Calls back when another tab of this storage changes `ripple:seeding-policy`. Returns an unsubscribe callback. */
+/** Another tab's changes only. */
 export const onSeedingPolicyStored = (changed: (policy: SeedingPolicy) => void): (() => void) => {
   const listener = (event: StorageEvent) => {
     if (event.key !== SEEDING_POLICY_KEY && event.key !== null) return
@@ -121,7 +105,7 @@ export const onSeedingPolicyStored = (changed: (policy: SeedingPolicy) => void):
   return () => window.removeEventListener('storage', listener)
 }
 
-/** Calls back when this page or another tab of this storage changes `ripple:seeding-policy`. */
+/** This page's changes and another tab's. */
 export const onSeedingPolicyChange = (changed: (policy: SeedingPolicy) => void): (() => void) => {
   listeners.add(changed)
   const offStored = onSeedingPolicyStored(changed)
@@ -131,7 +115,6 @@ export const onSeedingPolicyChange = (changed: (policy: SeedingPolicy) => void):
   }
 }
 
-/** Whether a completed torrent has reached any enabled seeding limit and should stop seeding. */
 export const shouldStopSeeding = (
   policy: SeedingPolicy,
   stats: { uploaded: number, downloaded: number, held: number, seedingSeconds: number },

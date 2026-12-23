@@ -12,43 +12,26 @@ import { moveReadiness, pendingLabel } from './save-location'
 import { limitLabel } from './rate-limits'
 import { contentFiles, finished, isIncomplete, leavesFilesOut, onlyChosenFile, stopped } from './types'
 
-/**
- * What a user may change about one torrent, defined once and rendered twice.
- *
- * There are two surfaces onto this: a right-click menu on the row, and a dialog behind the row's
- * options button. They are different shapes for different moments, not different feature sets, and
- * the way to keep them that way is for neither to know what the options are. Both walk this list.
- *
- * Two rules run through the whole file.
- *
- * The state shown is always the ENGINE's, read from `t.flags`, never a memory of what was last
- * clicked. libtorrent refuses some combinations and drives others itself, so a control that
- * remembers its own request eventually disagrees with the torrent it claims to describe.
- *
- * A control that cannot change an outcome is not shown at all. Local peer discovery is the clearest
- * case: libtorrent has a per-torrent flag for it, and the session disables LSD outright
- * (`wrapper.cpp` `enable_lsd, false`), so a switch for it would be furniture. The same reasoning
- * keeps queue moves hidden unless the torrent is actually queued.
- */
+// The menu and the dialog of a row both render this list. The state of a libtorrent flag is read from the engine's
+// `t.flags`, never from the last click, since libtorrent refuses some combinations and changes others itself. There is
+// no switch for local peer discovery: the session turns it off, whatever the torrent's own flag says.
+// `typed` marks a label a person or a plugin wrote, which takes the direction of its own words. `disabled` is the
+// reason shown. The radios that share a `group` are one choice.
 
 export type OptionItem =
   | {
     kind: 'toggle'
     id: string
     label: string
-    /** A label somebody typed, a group's name, which takes the direction of its own words. */
     typed?: boolean
-    /** A short state or scope note, only where the label does not already say it. */
     hint?: string
     checked: boolean
-    /** Why this cannot be used right now, or absent when it can. */
     disabled?: string
     apply: (on: boolean) => void
   }
   | {
     kind: 'radio'
     id: string
-    /** Items sharing a `group` are one choice; exactly one of them is selected. */
     group: string
     label: string
     hint?: string
@@ -60,10 +43,8 @@ export type OptionItem =
     kind: 'action'
     id: string
     label: string
-    /** A label somebody wrote, a plugin's, which takes the direction of its own words. */
     typed?: boolean
     hint?: string
-    /** Destructive, so it is separated and marked in both surfaces. */
     danger?: boolean
     disabled?: string
     run: () => void
@@ -72,54 +53,31 @@ export type OptionItem =
 export type OptionGroup = {
   id: string
   label: string
-  /** A label somebody wrote, a plugin's name, which takes the direction of its own words. */
   typed?: boolean
   items: OptionItem[]
 }
 
-/**
- * What is true about this torrent's surroundings, which the torrent itself cannot say.
- */
 export interface TorrentOptionContext {
   /**
-   * Whether this torrent's files exist somewhere the person can actually open.
-   *
-   * Ripple downloads into OPFS, which is browser-private storage with no path, no file manager
-   * entry and no way for anyone to reach it except through Ripple. So "remove the torrent and keep
-   * the files" is a real choice only once the bytes have also been written into the folder the user
-   * chose; against OPFS alone it promises to keep something that is not keepable, and quietly
-   * leaves the origin quota spent on data nobody can ever open again.
-   *
-   * Two signals count: the engine's save path once the torrent has moved into the folder, which
-   * needs no live grant, and the auto-save mirror of a whole copy there. A one-off "Save to disk"
-   * also puts the bytes somewhere real, and leaves no state to observe, so it is not counted; the
-   * cost of that is an option hidden from someone who could have used it, which is the safe
-   * direction to be wrong in.
+   * Whether the files are somewhere the person can open, so that a removal can keep them. Browser storage is not: files
+   * left there would take quota with no way to reach them. A one-off "Save to disk" leaves no trace and is not counted.
    */
   savedToUserStorage: boolean
-  /** Where this torrent's files are meant to be, its own choice or the global default. */
+  /** Its own choice, or the global default. */
   intended?: SaveLocation
-  /** Where its bytes actually are right now, which disagrees while a move is pending. */
+  /** Where its bytes are now, which differs while a move is pending. */
   current?: SaveLocation
-  /** The granted folder's name, absent when there is no folder or no live grant. */
+  /** Absent with no folder or no live grant. */
   folderName?: string
-  /** Whether a folder is usable at all right now, which decides if the choice can even be offered. */
   folderReady?: boolean
-  /**
-   * The ceilings applying to everything at once, in bytes per second, 0 meaning unlimited.
-   *
-   * Needed here because a per-torrent ceiling above the session one is accepted by libtorrent and
-   * then ignored: a torrent can never exceed the global limit. Without the session figure to
-   * compare against, the item would show a number that is not the one in force and read as broken.
-   */
+  /** In bytes per second, 0 for unlimited. libtorrent accepts a torrent's own limit above these and never reaches it. */
   sessionLimits?: { down: number, up: number }
-  /** How the engine reaches its peers, absent until it has said. */
+  /** Absent until the engine has said. */
   transport?: EngineTransport | null
-  /** Each group, `holds` when this torrent is in it. Absent leaves the Groups part out. */
+  /** Absent leaves the Groups part out. */
   groups?: { id: string, name: string, holds: boolean }[]
 }
 
-/** Everything the option list needs to be able to do. Supplied by whoever renders it. */
 export interface TorrentOptionActions {
   setFlags: (flags: number, mask: number) => void
   reannounce: () => void
@@ -127,77 +85,42 @@ export interface TorrentOptionActions {
   recheck: () => void
   pause: () => void
   resume: () => void
-  /** Run it outside libtorrent's queue. `resume` hands it back. */
+  /** Runs it outside libtorrent's queue. `resume` hands it back. */
   forceStart: () => void
   remove: () => void
   removeWithFiles: () => void
-  /** Re-select all files and download any missing ones for an incomplete kept torrent. */
   downloadAllFiles: () => void
-  /** Delete all local bytes in browser storage while keeping the torrent in the library to download later. */
+  /** Keeps the torrent in the library. */
   deleteLocalFiles: () => void
-  /** Choose where this torrent's files belong. The move itself follows when it can. */
   setLocation: (location: SaveLocation) => void
-  /**
-   * Whether Ripple may delete this torrent's bytes to make room.
-   *
-   * `true` means keep it, which is the direction the control is worded in. Turning it OFF makes the
-   * data auto-deletable later with no further interaction, so the caller is expected to confirm that
-   * direction; this module only declares the control.
-   */
+  /** False lets Ripple delete the files later without asking, so the caller confirms it. */
   setKept: (kept: boolean) => void
-  /** Fetch the head and tail of each wanted file ahead of the middle. */
   setFirstLast: (on: boolean) => void
-  /** Choose or change the folder, which is the picker qBittorrent's Set location opens. */
   pickFolder: () => void
-  /** Open the speed ceiling editor for this torrent, one direction at a time as qBittorrent does. */
   limitRate: (direction: 'down' | 'up') => void
-  /** Open the player. Only reachable when the torrent has something playable in it. */
   watch: () => void
-  /** Write its chosen files out: the one there is, or a zip of several. */
   save: () => void
-  /** Open the embed builder for this torrent. */
   embed: () => void
-  /** Put this torrent's magnet on the clipboard. */
   copyMagnet: () => void
-  /** Put this torrent's name, as its row shows it, on the clipboard. */
   copyName: () => void
-  /** Put this torrent's info hash on the clipboard. Only offered when it has one. */
   copyInfoHash: () => void
-  /** Write this torrent's .torrent out, rebuilt from the metadata the engine has. */
   saveTorrentFile: () => void
-  /** Stop waiting out the recovery backoff and try again now. */
   retryNow: () => void
-  /** Add a library entry back to the session, for a torrent this device knows and is not running. */
   start: () => void
-  /** Share such a torrent from the files the person points at (present only where the browser can open them). */
+  /** Present only where the browser can open files the person points at. */
   findFiles?: () => void
-  /** Put this torrent in the group, or take it out. */
   setInGroup: (id: string, on: boolean) => void
-  /** Ask for a name, and make a group of this torrent. */
   newGroup: () => void
-  /** Move one step earlier in custom list order (present only when movable). */
+  /** Present only when the row can move that way, as is `moveDown`. */
   moveUp?: () => void
-  /** Move one step later in custom list order (present only when movable). */
   moveDown?: () => void
 }
 
 const has = (t: Torrent, flag: number) => (t.flags & flag) !== 0
 
-/**
- * A torrent this device knows about but has not added to the session. It has no engine handle, so
- * nothing here can act on it, and its `flags` of 0 would otherwise read as "every option off".
- */
 const isGhost = (t: Torrent) => t.state === 'missing'
 
-/**
- * A torrent with no engine handle behind it, for either of the two reasons there are.
- *
- * A ghost is not on this device at all. A `starting` row is on its way but the session does not exist
- * yet, which on a reload lasts over a second while the relay grants a listen port. Neither can be
- * acted on, and acting on one sends a command naming no torrent, so both disable the same controls.
- * They differ only in what is OFFERED instead: a ghost gets "Download to this device", and a
- * starting torrent gets nothing, because it is already doing that.
- */
+// Neither has an engine handle, and a command for one would name no torrent.
 const hasNoHandle = (t: Torrent) => isGhost(t) || t.state === 'starting'
 
 export const buildTorrentOptions = (
@@ -205,8 +128,7 @@ export const buildTorrentOptions = (
   a: TorrentOptionActions,
   context: TorrentOptionContext = { savedToUserStorage: false },
 ): OptionGroup[] => {
-  // named `ghost` throughout for the reason it usually is one, but it covers both handle-less cases:
-  // every control it disables would otherwise send a command naming no torrent
+  // the reason every control that needs an engine handle is off
   const ghost = !hasNoHandle(t)
     ? undefined
     : isGhost(t) ? intl.formatMessage({ id: 'Not on this device', defaultMessage: 'Not on this device' }) : intl.formatMessage({ id: 'Still starting', defaultMessage: 'Still starting' })
@@ -218,17 +140,8 @@ export const buildTorrentOptions = (
 
   const sessionLimits = context.sessionLimits ?? { down: 0, up: 0 }
 
-  /**
-   * The things that used to be buttons on the row.
-   *
-   * The row kept seven of them and could not take another, which is what pushed this menu into
-   * existence in the first place. It now keeps four icons for what people reach for constantly and
-   * everything else lives here, where it has room for a name.
-   */
   const actions: OptionItem[] = []
-  // Not for a ghost. Its file list is synced from another device, so it now looks playable while
-  // none of the bytes are here, and Watch would silently start the full permanent download that the
-  // row's own Download button exists to ask for.
+  // a ghost lists files synced from another device: Watch would start the whole download without asking
   if (hasPlayableFile(t) && !isGhost(t)) {
     actions.push({
       kind: 'action',
@@ -237,18 +150,8 @@ export const buildTorrentOptions = (
       run: a.watch,
     })
   }
-  /*
-   * A ghost can be fetched again, EXCEPT the one kind whose bytes were never in a swarm.
-   *
-   * A created source is a torrent somebody made from their own files, so there is nobody to download
-   * it FROM: this device was the only seed. Its entry points at `/source/<hash>`, which is not a
-   * directory at all but a key into handles the page holds for one session, so starting it tells the
-   * engine to fetch into a location whose reads nothing answers.
-   *
-   * A source entry only reaches this row when the page could not keep a handle for it, which is what
-   * makes it unrecoverable in the first place, so the only honest thing to offer is removal. See
-   * `waitsForItsSource` in use-torrents.ts.
-   */
+  // a created source has no other seed to download from, and its `/source/<hash>` path answers no read without the handle
+  // the page held, so it can only be removed; see `waitsForItsSource` in use-torrents.ts
   if (isGhost(t) && t.saveTo !== 'source') {
     actions.push({
       kind: 'action',
@@ -286,7 +189,6 @@ export const buildTorrentOptions = (
     actions.push({
       kind: 'action',
       id: 'embed',
-      // a magnet is the whole of a share link, so this needs no metadata and no bytes on disk
       label: intl.formatMessage({ id: 'Get a share link', defaultMessage: 'Get a share link' }),
       run: a.embed,
     })
@@ -313,7 +215,6 @@ export const buildTorrentOptions = (
     actions.push({
       kind: 'action',
       id: 'copy-magnet',
-      // the magnet IS the torrent's name, so this asks nothing of the engine and works on a ghost
       label: intl.formatMessage({ id: 'Copy magnet', defaultMessage: 'Copy magnet' }),
       run: a.copyMagnet,
     })
@@ -321,14 +222,7 @@ export const buildTorrentOptions = (
       kind: 'action',
       id: 'save-torrent-file',
       label: intl.formatMessage({ id: 'Save .torrent', defaultMessage: 'Save .torrent' }),
-      /*
-       * Needs the METADATA, which is a different question from having bytes on disk.
-       *
-       * There is no copy of it to hand back: a magnet carries an infohash and the engine fetches the
-       * rest from the swarm, after which the info dictionary lives only in the resume blob. A torrent
-       * whose swarm has not answered yet has no blob to read, and one this device is not running
-       * cannot be asked to write one.
-       */
+      // rebuilt from the resume data, which has no info dictionary before the swarm has sent one
       disabled: !t.files?.length
         ? (isGhost(t) ? intl.formatMessage({ id: 'Not on this device', defaultMessage: 'Not on this device' }) : intl.formatMessage({ id: 'Waiting for metadata', defaultMessage: 'Waiting for metadata' }))
         : undefined,
@@ -337,9 +231,6 @@ export const buildTorrentOptions = (
   }
 
   const groups: OptionGroup[] = []
-  // Named apart from the 'manage' group below, which was also "This torrent" and made the menu read
-  // as though it repeated itself. This one is what you do WITH the content; that one is what you do
-  // TO the torrent.
   if (actions.length) groups.push({ id: 'actions', label: intl.formatMessage({ id: 'Actions', defaultMessage: 'Actions' }), items: actions })
 
   const maintenance: OptionItem[] = [
@@ -370,8 +261,7 @@ export const buildTorrentOptions = (
     },
   ]
 
-  // A stalled torrent is waiting out a backoff rather than paused, so "resume" would do nothing for
-  // it. This is the item that actually shortens the wait.
+  // a stalled torrent waits out a backoff and is not paused, so a resume does nothing for it
   if (t.state === 'retrying') {
     maintenance.splice(1, 0, {
       kind: 'action',
@@ -381,17 +271,9 @@ export const buildTorrentOptions = (
     })
   }
 
-  /**
-   * Which removals are real for this torrent.
-   *
-   * Removing deletes only Ripple's own copy. A ghost has none here, nor has a torrent moved into
-   * the person's folder, since the move deleted it, nor one made in place from the person's own
-   * files, so forgetting the entry is the only thing removal can mean for those. A torrent living
-   * only in OPFS cannot have its files "kept", because there is nowhere for them to be kept:
-   * offering it would promise something the storage cannot deliver. Only once a whole copy is also
-   * in the user's own folder do both readings exist, and only then are both offered. One made from
-   * the person's own files and copied into browser storage deletes only that copy.
-   */
+  // A removal deletes only Ripple's own copy. A ghost has none, a move to the folder deleted it, and a source torrent
+  // reads the person's own files. "Remove from the library" next to a copy is offered only when the folder has a whole
+  // one too, since files left in browser storage could never be opened.
   const ripplesCopy = !isGhost(t) && t.saveTo !== 'source' && context.current !== 'folder'
   if (ripplesCopy && !hasNoHandle(t) && t.ephemeral !== true) {
     maintenance.push({
@@ -426,17 +308,6 @@ export const buildTorrentOptions = (
 
   groups.push({ id: 'maintenance', label: intl.formatMessage({ id: 'Manage', defaultMessage: 'Manage' }), items: maintenance })
 
-  /**
-   * Where this torrent's files belong.
-   *
-   * Two radios rather than a path field, because there are exactly two places a browser can put
-   * them and neither is a path the user types. Offered only when a folder is actually usable: with
-   * no grant there is one option, which is not a choice.
-   *
-   * The hint carries the pending state rather than a separate row, since choosing a folder for
-   * something still downloading is a reasonable thing to ask for and the honest answer is "when it
-   * finishes" rather than a refusal.
-   */
   if (context.folderReady && !hasNoHandle(t)) {
     const intended = context.intended ?? 'browser'
     const current = context.current ?? 'browser'
@@ -469,8 +340,7 @@ export const buildTorrentOptions = (
           kind: 'action',
           id: 'pick-folder',
           label: intl.formatMessage({ id: 'Choose another folder...', defaultMessage: 'Choose another folder...' }),
-          // Ripple saves to ONE granted directory, so this changes it for everything rather than for
-          // this torrent alone, which a per-torrent menu would otherwise imply
+          // Ripple saves to ONE granted folder, so this changes it for every torrent
           hint: intl.formatMessage({ id: 'Applies to every torrent', defaultMessage: 'Applies to every torrent' }),
           run: a.pickFolder,
         },
@@ -478,17 +348,7 @@ export const buildTorrentOptions = (
     })
   }
 
-  /**
-   * Whether this download survives, worded as KEEPING rather than as its opposite.
-   *
-   * Positive direction on purpose: promoting is the safe, common action and reads as switching
-   * something on. The off direction is the one that can lose data, and it loses it LATER, silently,
-   * with no further interaction, so the caller confirms it where Ripple may delete the files.
-   *
-   * Shown for every torrent, not only temporary ones. A control that appears the moment a torrent
-   * becomes deletable would be a control nobody ever finds, and the state it reports is worth
-   * reading in both positions.
-   */
+  // For every torrent, not only temporary ones, so the control can be found before it is needed.
   groups.push({
     id: 'keep',
     label: intl.formatMessage({ id: 'Storage', defaultMessage: 'Storage' }),
@@ -498,8 +358,7 @@ export const buildTorrentOptions = (
         id: 'keep',
         label: intl.formatMessage({ id: 'Keep this download', defaultMessage: 'Keep this download' }),
         checked: t.ephemeral !== true,
-        // keyed by infohash rather than handle, like the location controls, so it works on a torrent
-        // this device is not running. Without one there is nothing to name in the message.
+        // keyed by infohash, not handle, so it works on a torrent this device does not run
         disabled: t.infoHash ? undefined : intl.formatMessage({ id: 'Waiting for the info hash', defaultMessage: 'Waiting for the info hash' }),
         apply: (on) => a.setKept(on),
       },
@@ -517,9 +376,7 @@ export const buildTorrentOptions = (
           group: 'order',
           label: intl.formatMessage({ id: 'Rarest first', defaultMessage: 'Rarest first' }),
           selected: !sequential,
-          // Rarest first is not a flag of its own: it is libtorrent's default picker, and what
-          // `sequential_download` replaces. So choosing it means clearing that flag, and there is
-          // no state in which both or neither is true.
+          // libtorrent's default picker, which has no flag: it is what `sequentialDownload` replaces
           disabled: ghost ?? (complete ? intl.formatMessage({ id: 'Already downloaded', defaultMessage: 'Already downloaded' }) : undefined),
           apply: () => a.setFlags(0, TORRENT_FLAG.sequentialDownload),
         },
@@ -537,29 +394,14 @@ export const buildTorrentOptions = (
           id: 'first-last',
           label: intl.formatMessage({ id: 'Download first and last pieces first', defaultMessage: 'Download first and last pieces first' }),
           checked: t.firstLast === true,
-          // it composes with the piece order rather than replacing it, exactly as in qBittorrent,
-          // which is why it is a checkbox beside the pair rather than a third choice within it
+          // composes with the piece order, as in qBittorrent, so it is no third radio
           disabled: ghost ?? (complete ? intl.formatMessage({ id: 'Already downloaded', defaultMessage: 'Already downloaded' }) : undefined),
           apply: (on) => a.setFirstLast(on),
         },
       ],
     },
-    /**
-     * The two speed ceilings, as ACTIONS that open a small editor rather than as a control drawn
-     * inline.
-     *
-     * That is qBittorrent's own shape, and it is also the only one this list can express: an option
-     * item is a toggle, a radio or an action, and none of the three carries a number. Adding a
-     * fourth kind would mean teaching both renderers about a text field, its validation and its
-     * commit, for a control most people never touch. The trailing dots are this file's existing mark
-     * for an item that opens something.
-     *
-     * The label carries the value, which is the one place this file's "show the ENGINE's state"
-     * rule is deliberately relaxed. There is nothing to read back: the engine's limit getters are
-     * sync calls into a context that only runs inside a tick, so asking would hang it. What is shown
-     * is what was last asked for, kept in the library entry so it survives a reload, and the label
-     * also names the session limit whenever that is the one really binding.
-     */
+    // The hint shows the limit last asked for, not the engine's: its getters are sync calls that only run inside a tick,
+    // and would hang here. It names the session's limit where that one is lower.
     {
       id: 'speed',
       label: intl.formatMessage({ id: 'Speed', defaultMessage: 'Speed' }),
@@ -570,7 +412,6 @@ export const buildTorrentOptions = (
         kind: 'action' as const,
         id,
         label,
-        // the value lives in the hint rather than the label, so the label stays qBittorrent's
         hint: limitLabel(own, global, intl),
         disabled: ghost,
         run: () => a.limitRate(direction),
@@ -580,9 +421,7 @@ export const buildTorrentOptions = (
       id: 'peers',
       label: intl.formatMessage({ id: 'Finding peers', defaultMessage: 'Finding peers' }),
       items: [
-        // Phrased in the negative, which is both qBittorrent's wording and libtorrent's own storage.
-        // The control used to read "Use the DHT" and invert on the way in and out, which was a
-        // needless place to get a switch backwards: the flag IS the disable, so this now says so.
+        // phrased as "Disable", like libtorrent's own flags, so nothing is inverted on the way in or out
         {
           kind: 'toggle',
           id: 'dht',
@@ -599,7 +438,7 @@ export const buildTorrentOptions = (
           disabled: ghost,
           apply: (on) => a.setFlags(on ? TORRENT_FLAG.disablePex : 0, TORRENT_FLAG.disablePex),
         },
-        // with the VPN off only WebSocket trackers are in reach, and nothing can ask one of those before its time
+        // with the VPN off only WebSocket trackers are in reach, and none of those can be asked before its time
         ...(context.transport === 'direct' ? [] : [{
           kind: 'action' as const,
           id: 'reannounce',
@@ -626,8 +465,7 @@ export const buildTorrentOptions = (
           id: 'super-seed',
           label: intl.formatMessage({ id: 'Super seeding mode', defaultMessage: 'Super seeding mode' }),
           checked: has(t, TORRENT_FLAG.superSeeding),
-          // libtorrent ignores it while anything is still missing, so offering it then would be a
-          // switch that flips back on its own
+          // libtorrent ignores it while anything is missing
           disabled: ghost ?? (complete ? undefined : intl.formatMessage({ id: 'Available once downloaded', defaultMessage: 'Available once downloaded' })),
           apply: (on) => a.setFlags(on ? TORRENT_FLAG.superSeeding : 0, TORRENT_FLAG.superSeeding),
         },
@@ -635,8 +473,7 @@ export const buildTorrentOptions = (
     },
   )
 
-  // Only auto-managed torrents have a position at all; for everything else it is -1 and every move
-  // would be a no-op the user could keep clicking.
+  // only an auto-managed torrent has a position, and any other reports -1
   if (t.queuePosition >= 0 && !isGhost(t)) {
     groups.push({
       id: 'queue',
@@ -655,7 +492,7 @@ export const buildTorrentOptions = (
     })
   }
 
-  // last, so however many groups there are, none pushes another part down; a group holds torrents by info hash
+  // last, so that a long list of groups pushes no other part down; a group holds torrents by info hash
   if (context.groups && t.infoHash) {
     groups.push({
       id: 'groups',
@@ -680,11 +517,9 @@ export const buildTorrentOptions = (
 }
 
 /**
- * What the confirmation of a removal says, `rows` being the torrents of it that are on this device. With none, nothing
- * is deleted here, and the library loses them on every device. Removing never deletes from the person's folder, nor the
- * files a torrent made in place reads, so only the bytes of the other rows are named as deleted, and with none of those
- * it says the files stay. Only the deleting words carry `rememberKey`: a "Don't ask again" ticked under any others must
- * never skip a later deletion.
+ * What the confirmation of a removal says, `rows` being the torrents of it that are on this device: with none, the
+ * library loses them on every device. Only the deleting words carry `rememberKey`, since a "Don't ask again" ticked
+ * under any others must never skip a later deletion.
  */
 export const removalWords = (rows: readonly Torrent[], inFolder: (t: Torrent) => boolean): { body: string, confirmLabel: string, rememberKey?: string } => {
   if (!rows.length) {

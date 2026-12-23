@@ -1,4 +1,4 @@
-// src/sw.js is the other half. The two files cannot import from each other, so the prefix and the message names are duplicated deliberately.
+// src/sw.js is the other half. The two cannot import from each other, so the url prefix and the message names are in both.
 
 import { intl } from '../i18n'
 import { STREAM_PREFIX } from '../stream-guard'
@@ -11,16 +11,8 @@ const FIRST_PULL_MS = 15_000
 const PING_MS = 10_000
 const MISSED_PONGS = 3
 /**
- * How long the frame and the port outlive the last byte.
- *
- * Posting `end` does not mean the browser has committed the response as a download yet, and removing
- * the frame destroys the browsing context that owns it, which cancels it. Measured as a four-way A/B
- * against the real worker with the same 1652 bytes under the same name: torn down immediately the
- * download NEVER appeared, with a declared Content-Length and without; given a few seconds it
- * appeared every time in both. The page still reported success either way, so the failure is silent.
- *
- * A big file hides this because the writes themselves take longer than the commit does; it is the
- * small ones, a subtitle track or a short archive, that lose the race.
+ * How long the frame and the port outlive the last byte. Removing the frame before the browser has committed the response
+ * as a download cancels it silently: a small one (1652 bytes) never appeared, and given a few seconds it always did.
  */
 const CLOSE_GRACE_MS = 10_000
 
@@ -32,9 +24,9 @@ export type Sink = {
   abort: () => Promise<void>
 }
 
-// A hidden iframe navigated at the URL, NOT an <a download> click: Chromium runs a download started by the download attribute outside the service worker entirely.
-// allow-scripts because WebKit sends a sandboxed frame to the service worker only when its sandbox allows scripts and same-origin (DocumentLoader.cpp, bug 239379), so Safari's saves fell back to memory. A URL the worker fails to claim loads the app, which refuses to start there (stream-guard.ts).
-// allow-same-origin is not optional: without it the frame gets an opaque origin, which no service worker controls, so the request would skip the worker.
+// Not an <a download> click, which Chromium runs outside the service worker. allow-same-origin, or the frame's opaque
+// origin has no service worker. allow-scripts, since WebKit sends a sandboxed frame to one only with both (bug 239379).
+// A URL the worker fails to claim loads the app, which refuses to start there (stream-guard.ts).
 const openDownloadFrame = (url: string): HTMLIFrameElement => {
   const frame = document.createElement('iframe')
   frame.hidden = true
@@ -46,7 +38,7 @@ const openDownloadFrame = (url: string): HTMLIFrameElement => {
 
 const aborted = (message: string) => {
   const error = new Error(message)
-  // The name the save handlers already recognise as "the user changed their mind" (home.tsx isSaveCancelled), so no failure toast; covers closing the save dialog and cancelling in the browser's own download UI (sw.js cancel()).
+  // the save handlers read this name as the user's own cancel, and show no failure toast
   error.name = 'AbortError'
   return error
 }
@@ -59,11 +51,11 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
     promise.then((v) => { clearTimeout(timer); resolve(v) }, () => { clearTimeout(timer); resolve(null) })
   })
 
-// May transfer only when the view owns its whole buffer, which holds for both producers here (reads come back as fresh structured clones, zip headers are freshly allocated); anything else must be copied, because transferring a shared buffer detaches bytes the caller still owns.
+// Transferring a buffer the view does not own whole would detach bytes the caller still has, so such a chunk is copied.
 const detachable = (chunk: Uint8Array) =>
   chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength
 
-/** `onFailure` hears at once that the browser ended the download, as its own list of downloads can. A write hears it too, but a save can wait hours for its next one. */
+/** `onFailure` hears at once that the browser ended the download. A write does too, but the next may be hours away. */
 export const openStreamSink = async (name: string, size = 0, onFailure: (error: Error) => void = () => {}): Promise<Sink | null> => {
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return null
 
@@ -100,21 +92,18 @@ export const openStreamSink = async (name: string, size = 0, onFailure: (error: 
         return
       }
       if (msg.type === 'cancel') fail(aborted('The download was cancelled'))
-      // the worker could not answer the frame, so no bytes will ever be asked for
       if (msg.type === 'error') { fail(interrupted()); resolve() }
     }
   })
 
   worker.postMessage({ type: 'stream-open', id, name, size }, [channel.port2])
-  // The frame's fetch and this message reach the worker by separate routes, and a fetch that lands first is answered 404 "Unknown download". Bounded by READY_MS so a worker that never answers still leaves the fallback its click.
+  // The frame's fetch and this message travel separately, and a fetch that lands first is answered 404.
   if (!await withTimeout(opened, READY_MS)) { port.onmessage = null; port.close(); return null }
 
   const frame = openDownloadFrame(STREAM_PREFIX + id + '/' + encodeURIComponent(name))
 
   let missed = 0
-  // Set once `end` has been posted. Past that the worker has nothing left to do for this download
-  // and a missed pong says nothing, so the heartbeat must stop escalating while the grace window
-  // below keeps everything else alive.
+  // past `end` the worker has nothing left to do for this download, so a missed pong says nothing
   let ended = false
   const heartbeat = setInterval(() => {
     if (ended) return
@@ -138,10 +127,9 @@ export const openStreamSink = async (name: string, size = 0, onFailure: (error: 
     try { port.postMessage({ type: 'abort', reason: 'cancelled' }) } catch { /* already gone */ }
     teardown()
   }
-  // A page that goes away mid-save otherwise leaves Chrome's download in progress forever and Firefox's short but
-  // listed as finished; aborted, both show it failed. Chrome does keep a page mid-save in its back-forward cache, and
-  // brought back it carries the save on to the end, so that one is left alone (all measured), and sw.js fails it if it
-  // never comes back. Firefox 157 never caches a page that holds a Web Lock, which every save does (pageWork).
+  // Left mid-save, Chrome's download stays in progress forever and Firefox's is listed as finished but short: aborted,
+  // both show it failed. A page in Chrome's back-forward cache carries on when brought back, so it is left alone (all
+  // measured), and sw.js fails it if it never is. Firefox 157 never caches a page with a Web Lock, as every save has.
   const onPageHide = (event: PageTransitionEvent) => { if (!event.persisted) abort() }
   window.addEventListener('pagehide', onPageHide)
 
@@ -165,10 +153,8 @@ export const openStreamSink = async (name: string, size = 0, onFailure: (error: 
       if (failure) { teardown(); throw failure }
       ended = true
       port.postMessage({ type: 'end' })
-      // Deliberately NOT torn down here: see CLOSE_GRACE_MS. The frame has to outlive the commit or
-      // the download is cancelled before it exists, silently, and this resolves as a success anyway.
-      // Updates wait for it as well: the worker still holds the last chunks, and Firefox ends its
-      // streams the moment a new worker takes over (a 512 MB save ended 11 MB short, measured).
+      // Not torn down yet, see CLOSE_GRACE_MS. Updates wait for it too: the worker still holds the last chunks, and
+      // Firefox ends its streams the moment a new worker takes over (a 512 MB save ended 11 MB short).
       void pageWork(() => grace(teardown))
     },
     abort: async () => abort(),

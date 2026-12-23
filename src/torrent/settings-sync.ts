@@ -76,7 +76,7 @@ export type SyncedEntries = { [K in SettingKey]?: SyncedEntry<SettingsValues[K]>
 export type PendingVpnOff = { account: string, updatedAt: number }
 export type StoredSettingsSync = {
   account: string | null
-  /** FKN's ID for that account, once FKN gave one. */
+  /** FKN's id for that account, once FKN gave one. */
   id?: string
   entries: SyncedEntries
   declinedVpnOffAt?: number
@@ -138,7 +138,6 @@ const parseSeedingPolicyStrict = (raw: unknown): SeedingPolicy | undefined => {
   return ratio === null && minutes === null ? DEFAULT_SEEDING_POLICY : { ratio, minutes }
 }
 
-/** Clamps a detail dock height into its allowed `[MIN_DOCK_HEIGHT, MAX_DOCK_HEIGHT]` range. */
 export const clampDockHeight = (value: number): number =>
   Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, Math.round(value)))
 
@@ -159,8 +158,8 @@ const clientApi: {
   runningTorrentClient?: typeof clientModule.runningTorrentClient
 } = clientModule
 
-// Tracks the latest rate-limit write (local or remote) while an engine worker commits RATE_LIMITS_KEY on its serialized lane;
-// cleared once IDB matches, sync IDB is reset/replaced, a non-worker write runs, or the account switches.
+// The latest limits given to a running engine worker, until RATE_LIMITS_KEY shows them: only that worker writes the key,
+// later and in its own order.
 let pendingWorkerRateLimits: RateLimits | null = null
 
 const readLocalPlayerVolume = (): PlayerVolume => {
@@ -278,7 +277,7 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
       const normalized = normalizeLimits(val)
       const client = clientApi.runningTorrentClient?.()
       if (client) client.setSessionLimits(normalized)
-      // Worker is the sole IDB writer of RATE_LIMITS_KEY while an engine session is running.
+      // while an engine session runs, its worker is the only writer of RATE_LIMITS_KEY
       const startedFn = client ? Reflect.get(client, 'started') : undefined
       if (typeof startedFn === 'function' && Boolean((startedFn as () => boolean).call(client))) {
         pendingWorkerRateLimits = normalized
@@ -454,10 +453,7 @@ const isKnownKey = (key: string): key is SettingKey => key in SETTINGS_SPEC
 export const equalSetting = <K extends SettingKey>(key: K, a: SettingsValues[K], b: SettingsValues[K]): boolean =>
   SETTINGS_SPEC[key].equal(a, b)
 
-/**
- * Parses a cloud `ripple/settings.json` payload. Unparseable known keys with valid `updatedAt` timestamps
- * stay inside `extra` so older clients never overwrite newer enum, filter, or schema additions on `cloud.fs`.
- */
+/** A known key whose value does not parse stays in `extra`, so an older client never overwrites what a newer one wrote. */
 export const parseSettingsSync = (raw: unknown): ParsedSettingsSync | null => {
   if (!isRecord(raw)) return null
   const entries: SyncedEntries = {}
@@ -491,9 +487,9 @@ const sameStored = (a: StoredSettingsSync | undefined, b: StoredSettingsSync | u
 }
 
 /**
- * Reconciles every portable setting between local storage (`local`, `stored`) and `cloud.fs`
- * (`remote`, `extra`) per key using LWW timestamps, discarding prior-account state on switch,
- * preserving unrecognized future values in `extra`, and requiring local confirmation for `vpn: false`.
+ * Reconciles the settings kept here with the account's, per key, the later one winning. After a change of account the
+ * former one's values are dropped. A `vpn: false` from the account is never applied here: it comes back as
+ * `pendingVpnOffAt`, for the person to confirm.
  */
 export const resolveSettingsSync = ({
   account: accountTag,
@@ -508,7 +504,7 @@ export const resolveSettingsSync = ({
 }: {
   /** The tag of the account's name, which can change and which two accounts can share. */
   account: string
-  /** FKN's ID for the account, which tells for certain. Null when FKN does not say, never that it is another account. */
+  /** FKN's id for the account, which tells for certain. Null when FKN does not say, not that it is another account. */
   id?: string | null
   local: SettingsValues
   stored: StoredSettingsSync | undefined
@@ -538,7 +534,7 @@ export const resolveSettingsSync = ({
   const handleRemoteVpnOff = (r: SyncedEntry<boolean>, localVpn: boolean, storedVpn: SyncedEntry<boolean> | undefined) => {
     if (localVpn) {
       if (nextDeclinedVpnOffAt !== r.updatedAt) pendingVpnOffAt = r.updatedAt
-      // Preserve cloud's vpn: false across unrelated writes without marking this device locally false.
+      // keeps the account's vpn: false across unrelated writes, without marking it false here
       cloudVpnOverride = r
       if (storedVpn && !storedVpn.signedOut && !signedOutCarryover) setNext('vpn', storedVpn)
     } else {
@@ -558,8 +554,7 @@ export const resolveSettingsSync = ({
     const remoteExtra = nextExtra[key]
     const s = stored?.entries[key]
 
-    // Switching accounts OR signing in with a prior or unrecorded signed-out vpn=false choice:
-    // never push signed-out vpn=false to cloud.fs or apply remote vpn=false without local confirmation.
+    // a VPN turned off while signed out, or under another account, is not pushed to this account
     const isSignedOutVpnOff = key === 'vpn' && !preserveLocalKeys?.has('vpn') && (
       s?.signedOut === true
       || (!s && localVal === false)
@@ -729,11 +724,7 @@ const highestRemoteAt = (entries: SyncedEntries): number => {
   return maxAt
 }
 
-/**
- * Serialized multi-setting sync controller tying per-key IDB timestamps (`ripple:settings-sync`)
- * to encrypted `cloud.fs` (`ripple/settings.json`), preventing mid-flight clobbers, account-switch leaks,
- * and unconfirmed remote VPN-off changes.
- */
+/** Runs one sync at a time, and again when a choice made here or a write of another tab overtook it. */
 export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
   let accountGen = 0
   let choiceSeq = 0
@@ -797,7 +788,7 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
       return 'stale'
     }
 
-    // Re-stamp any setting changed while this cloud read was in flight so a skewed remote clock cannot undo it.
+    // a setting changed during the read gets a later stamp, so an account copy from a fast clock cannot undo it
     if (changedDuringRead.length > 0 && stored && remote) {
       const nextEntries: SyncedEntries = { ...stored.entries }
       let bumpAt = lastSeenRemoteAt
@@ -1007,7 +998,7 @@ const notifyApplied = <K extends SettingKey>(key: K, value: SettingsValues[K]) =
   for (const listener of setForKey) listener(value)
 }
 
-/** Subscribes to remote setting changes applied by cloud sync for `key`. */
+/** Hears the values a sync applied here, not the choices made in this tab. */
 export const onSettingApplied = <K extends SettingKey>(
   key: K,
   listener: (value: SettingsValues[K]) => void,
@@ -1082,22 +1073,19 @@ const defaultController = createSettingsSyncController({
   now: () => Date.now(),
 })
 
-/** Records a user-initiated setting update locally (without touching localStorage/worker) and syncs it to `cloud.fs`. */
+/** For a value already stored or given to the engine: notes when it was chosen, and syncs it. */
 export const recordSetting = <K extends SettingKey>(key: K, value: SettingsValues[K]): Promise<SettingsSyncOutcome> => {
   if (key === 'rateLimits') pendingWorkerRateLimits = normalizeLimits(value)
   return defaultController.recordChoice(key, value)
 }
 
-/**
- * Applies a user-initiated setting update to local storage/runtime through {@link SETTINGS_SPEC} and records
- * it for cloud sync. Synchronous `localStorage` keys flush before the returned Promise resolves.
- */
+/** Stores the value, gives it to what runs, and syncs it. */
 export const setSetting = async <K extends SettingKey>(key: K, value: SettingsValues[K]): Promise<SettingsSyncOutcome> => {
   const written = await (SETTINGS_SPEC[key] as SettingSpec<K>).write(value)
   return recordSetting(key, written)
 }
 
-/** Merges a partial session speed limit update with active ceilings and records it for cloud sync. */
+/** Fills the direction `patch` leaves out from the limits in force. */
 export const recordRateLimitsPatch = async (
   patch: { down?: number, up?: number },
   fallback?: RateLimits | null,
@@ -1125,10 +1113,9 @@ export const recordRateLimitsPatch = async (
   }))
 }
 
-/** Runs one signed-in settings sync pass against `cloud.fs`. */
 export const syncSettings = (): Promise<SettingsSyncOutcome> => defaultController.sync()
 
-/** Keeps every Ripple partition (top-level or embedded) synced with the signed-in account's settings. */
+/** Returns the account's `vpn: false` that waits for the person to confirm it here. */
 export const useSettingsCloudSync = (): PendingVpnOff | null => {
   const [pendingVpnOff, setPendingVpnOff] = useState<PendingVpnOff | null>(null)
 

@@ -14,10 +14,9 @@ import wasmUrl from 'libtorrent-wasm/webrtc.wasm?url&no-inline'
 import { RIG_TRACKER, TRACKERS } from './vpn-config'
 
 /**
- * The engine's WebRTC half. `refresh` goes after the pump of each state pass, so the swarm acts on what it left.
- * `trackers` is the WebSocket trackers a running torrent is announced to, in the shape of the engine's own
- * tracker rows, which never list them. `close` is for a worker about to be ended: every tracker is told
- * `stopped`, every connection and tracker socket is closed, and nothing is made again.
+ * `refresh` goes after the pump of each state pass, so the swarm acts on what it left. `trackers` is the WebSocket
+ * trackers, which the engine's own tracker rows never list. `close` is for a worker about to end: it tells every tracker
+ * `stopped`, and nothing is made again.
  */
 export type WebrtcPeers = { refresh: () => void, trackers: (handle: number) => TrackerInfo[], close: () => void }
 
@@ -26,7 +25,7 @@ const trackerRows = (peers: WebtorrentPeers | null, handle: number): TrackerInfo
     url: tracker.url,
     message: tracker.failure ?? '',
     tier: 0,
-    // never contacted is not zero failures: a tracker that has not answered yet says so
+    // -1 for a tracker that has not answered yet, which is not zero failures
     fails: tracker.failure ? 1 : tracker.answeredAt === null ? -1 : 0,
     updating: false,
     verified: tracker.answeredAt !== null,
@@ -37,9 +36,8 @@ const trackerRows = (peers: WebtorrentPeers | null, handle: number): TrackerInfo
   }))
 
 /**
- * WebRTC peers for a session with no relay behind it. The page that owns the worker makes the connections, a worker
- * having no RTCPeerConnection: it is handed the other end of `post`'s port, and the STUN host is its to pass.
- * The trackers are opened from here, with the browser's own WebSocket.
+ * WebRTC peers for a session with no relay. The page that owns the worker makes the connections, since a worker has no
+ * RTCPeerConnection, and passes the STUN host. The trackers are opened from here.
  */
 export const directPeers = (session: Session, post: (message: unknown, transfer: Transferable[]) => void): WebrtcPeers => {
   const { port1, port2 } = new MessageChannel()
@@ -56,12 +54,9 @@ const RETRY_MAX_MS = 30_000
 const ADDRESS_TIMEOUT_MS = 10_000
 
 /**
- * WebRTC peers beside the session's ordinary ones, every packet through the relay: the engine's own WebRTC stack
- * over one more UDP socket, the trackers through the relay's WebSocket, and no STUN host, the relay's address and
- * the socket's port being the one candidate.
- *
- * The stack ends with its socket, so each time the relay goes away it is made again on a new socket, with the
- * address read again: after a failover it is another relay's.
+ * WebRTC peers through the relay: the engine's own stack over one more UDP socket, with no STUN host, since the relay's
+ * address is the one candidate. The stack ends with its socket, so each time the relay goes away it is made again, with
+ * the address read again: after a failover it is another relay's.
  */
 export const relayPeers = (session: Session, { net, dgram }: Pick<RelaySockets, 'net' | 'dgram'>): WebrtcPeers => {
   let peers: WebtorrentPeers | null = null
@@ -76,10 +71,6 @@ export const relayPeers = (session: Session, { net, dgram }: Pick<RelaySockets, 
     socket.bind(0)
   })
 
-  /**
-   * The address a TCP socket connected through the relay to a tracker left from, which is the relay's public IPv4
-   * address. The socket is closed again with nothing sent.
-   */
   const addressSeenFrom = (tracker: string) => new Promise<string>((resolve, reject) => {
     const { hostname, port, protocol } = new URL(tracker)
     const socket = net.connect({ host: hostname, port: Number(port) || (protocol === 'wss:' ? 443 : 80) })
@@ -95,11 +86,8 @@ export const relayPeers = (session: Session, { net, dgram }: Pick<RelaySockets, 
     socket.once('close', () => end())
   })
 
-  /**
-   * The relay's public IPv4 address, which nothing FKN answers names: a UDP socket and a listener answer the
-   * wildcard they bound, and FKN looks up no name of its own for an app, the relay's included. So it is read off
-   * a connection to a tracker's host, each tried in turn, since those hosts hear from the relay anyway.
-   */
+  // The relay's public IPv4 address, read off a TCP connection to a tracker's host, with nothing sent. Nothing FKN answers
+  // names it: a bound socket reports the wildcard, and FKN looks up no name of its own for an app.
   const relayAddress = async () => {
     for (const tracker of TRACKERS) {
       const address = await addressSeenFrom(tracker).catch(() => null)
@@ -111,7 +99,7 @@ export const relayPeers = (session: Session, { net, dgram }: Pick<RelaySockets, 
   const run = async () => {
     let wait = RETRY_MIN_MS
     while (!closed) {
-      // the stack's own file first: one that cannot start binds nothing, and no tracker's host hears from the relay
+      // the stack's file first: if it cannot start, nothing is bound and no tracker's host hears from the relay
       wasm ??= await fetch(wasmUrl).then((file) => file.arrayBuffer()).then((bytes) => WebAssembly.compile(bytes)).catch(() => undefined)
       const socket = wasm && await bound().catch(() => null)
       if (socket) {
@@ -142,7 +130,6 @@ export const relayPeers = (session: Session, { net, dgram }: Pick<RelaySockets, 
         try { socket.close() } catch { /* it closed by itself */ }
       }
       await new Promise((resolve) => setTimeout(resolve, wait))
-      // a bind the relay refused is asked again as soon as the engine's own; the rest is not back within moments
       wait = Math.min(wait * 2, wasm && !socket ? BIND_RETRY_MAX_MS : RETRY_MAX_MS)
     }
   }

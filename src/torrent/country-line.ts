@@ -7,11 +7,10 @@ export const COUNTRY_LINE = defineMessage({
 })
 
 /**
- * The countries where the warning shown when the VPN is switched off adds its second sentence, by ISO 3166 code, each
- * with the ids the tz database's zone.tab gives it (release 2026f): a country's own ids, never the ids of a zone it
- * shares a clock with, so Europe/Stockholm is Sweden although the tz database links it to Europe/Berlin. A country
- * is listed where a home subscriber found by their address in a BitTorrent swarm can today be asked for money, with
- * evidence dated 2023-11 or later. Checked 2026-11-14.
+ * The countries whose warning gets the second sentence, by ISO 3166 code, each with the ids the tz database's zone.tab
+ * gives it (release 2026f) and never those of a zone it shares a clock with: Europe/Stockholm links to Europe/Berlin. A
+ * country is listed where a home subscriber found in a BitTorrent swarm can today be asked for money, with evidence
+ * dated 2023-11 or later. Checked 2026-11-14.
  */
 export const LISTED_ZONES: Readonly<Record<string, readonly string[]>> = {
   DE: ['Europe/Berlin', 'Europe/Busingen'],
@@ -59,9 +58,8 @@ const ICU_NAMES: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * Whether the warning shown when the VPN is switched off adds its second sentence: whether `timeZone`, by default this
- * device's, is in a listed country. An unknown id, UTC, and Atlantic/Reykjavik, which Firefox reports while it hides
- * the zone, answer no. The zone is read on each call and kept nowhere.
+ * Whether `timeZone` is in a listed country. An unknown id, UTC, and Atlantic/Reykjavik, which Firefox reports while it
+ * hides the zone, answer no. The zone is read on each call and kept nowhere.
  */
 export const inListedCountry = (timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone): boolean =>
   LISTED.has(ICU_NAMES.get(timeZone) ?? timeZone)

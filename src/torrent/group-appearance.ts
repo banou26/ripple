@@ -69,7 +69,6 @@ const later = (a: GroupAppearance, b: GroupAppearance): GroupAppearance => {
   return JSON.stringify(a.icon) > JSON.stringify(b.icon) ? a : b
 }
 
-/** Combines local, other-tab, and cloud copies by latest `updatedAt` per group id. */
 export const mergeAppearance = (...sources: unknown[]): GroupAppearance[] => {
   const byId = new Map<string, GroupAppearance>()
   for (const source of sources) {
@@ -130,7 +129,7 @@ export const currentGroupAppearances = (): readonly GroupAppearance[] => shownIt
 export const useGroupAppearance = (): ReadonlyMap<string, GroupIcon> =>
   useSyncExternalStore(subscribeGroupAppearance, currentGroupAppearance)
 
-/** Merges cloud appearance records under `tag`, drops local blobs replaced by newer icons, and returns merged items. */
+/** Merges the account's copy in under `tag`, and forgets the pictures no group shows any more. */
 export const takeGroupAppearance = async (tag: string | null, incoming: unknown, fresh = false): Promise<GroupAppearance[]> => {
   let items: GroupAppearance[] = []
   let changed = false
@@ -157,9 +156,8 @@ export const takeGroupAppearance = async (tag: string | null, incoming: unknown,
 }
 
 /**
- * Updates one group's icon and forgets any replaced local custom image, returning its cache key for cloud cleanup. A
- * group with no record here shows the default icon, so asking for that one records nothing: a record would beat the
- * icon another device chose and this one has not received.
+ * Resolves to the key of the picture it replaced, for the account's copy. A group with no record shows the default icon,
+ * so asking for that one records nothing: a record would beat an icon another device chose and this one has not received.
  */
 export const setGroupIcon = async (id: string, icon: GroupIcon): Promise<string | null> => {
   const tag = await syncedTag()
@@ -187,7 +185,6 @@ const imageHash = async (blob: Blob): Promise<string> => {
   return [...digest].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** Shrinks `file` to thumbnail bounds, persists it under a content-addressed key, and updates group `id`. */
 export const saveGroupImage = async (id: string, file: Blob): Promise<{ hash: string, previousKey: string | null }> => {
   const { shrinkThumbnail } = await import('./thumbnail-store')
   const shrunk = await shrinkThumbnail(file)
@@ -197,11 +194,10 @@ export const saveGroupImage = async (id: string, file: Blob): Promise<{ hash: st
   return { hash, previousKey }
 }
 
-/** Resets group `id` to the default icon, forgetting any stored custom image key. */
 export const clearGroupAppearance = (id: string): Promise<string | null> =>
   setGroupIcon(id, DEFAULT_ICON)
 
-/** Up to 4 cached member thumbnail URLs for a group's default 2x2 folder collage, referentially stable when unchanged. */
+/** Up to 4, the same array while they do not change, as `useSyncExternalStore` needs. */
 export const useGroupPreviewThumbnails = (infoHashes: readonly string[]): string[] => {
   const cached = useRef<{ sig: string, urls: string[] }>({ sig: '', urls: [] })
   return useSyncExternalStore(subscribeThumbnails, () => {

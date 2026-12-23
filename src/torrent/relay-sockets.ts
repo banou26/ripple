@@ -2,25 +2,19 @@ import * as fknNet from '@fkn/lib/net'
 import * as fknDgram from '@fkn/lib/dgram'
 import { offlineHost } from 'libtorrent-wasm'
 
-// how long the relay gets to answer each close, and each bind still on its way, before the worker is ended anyway
 const CLOSE_MS = 1_000
 
 /** Any of FKN's servers. In FKN Desktop, a call that names none may leave over the person's own connection. */
 export const FKN_SERVERS = { relay: {} }
 
-// `on` alone, which is all the engine asks of a host's sockets
 type Emitter = { on: (event: string, listener: (...args: any[]) => void) => unknown }
 type Connection = Emitter & { destroy: () => unknown }
 
 /**
- * FKN's `net` and `dgram` for one engine worker, with a way to hand back all of it.
- *
- * The relay keeps a socket until it is closed, and a worker that is ended closes none: its listener, its UDP
- * sockets and its connections stayed at the relay, took peers and were counted for as long as the page was open.
- * So a worker is asked to `close` before it is ended. That closes every listener, socket and connection opened
- * through this, one whose bind has not been answered yet as soon as it is, and resolves once the relay has let
- * each go, or after a second. Whatever is asked for afterwards carries nothing, since an engine opens a socket
- * again when one closes under it.
+ * FKN's `net` and `dgram` for one engine worker. The relay keeps a socket until it is closed, also when its worker is
+ * ended, so `close` comes first: it closes all that was opened here, a pending bind once it is answered, and resolves
+ * when the relay has let go, or after a second. Sockets asked for afterwards carry nothing, since the engine reopens one
+ * that closes under it.
  */
 export const relaySockets = ({ net, dgram }: { net: any, dgram: any } = { net: fknNet, dgram: fknDgram }) => {
   const held = new Map<Promise<void>, () => void>()
@@ -30,10 +24,7 @@ export const relaySockets = ({ net, dgram }: { net: any, dgram: any } = { net: f
     held.set(gone, close)
     void gone.then(() => held.delete(gone))
   }
-  /**
-   * A UDP socket or a listener, held from the moment its bind is asked: the engine makes sockets it never binds,
-   * which hold nothing at the relay and never say anything, and waiting for one would be waiting the whole second.
-   */
+  /** Held from the bind on: the engine makes sockets it never binds, which would never say they closed. */
   const bound = (socket: any, bind: 'bind' | 'listen') => {
     const ask = socket[bind]
     socket[bind] = (...args: unknown[]) => {

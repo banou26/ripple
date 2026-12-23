@@ -37,7 +37,7 @@ export const createChannelTransport = (host: TransportHost, clientId: string): T
     for (const held of pending) say(held)
   }
 
-  // `ready` is sent once and never again, so any of these three proves what ready proves.
+  // `ready` is sent once, so a tab that came later has to take any of these for it
   const PROVES_READY = new Set(['ready', 'state', 'list'])
 
   const observe = (envelopeGen: Generation, msg: any) => {
@@ -52,7 +52,7 @@ export const createChannelTransport = (host: TransportHost, clientId: string): T
 
   const onControl = ({ data }: MessageEvent) => {
     const env = data as { to?: string, gen?: Generation, msg?: any }
-    // BroadcastChannel never delivers to the poster, so this only ever sees leader broadcasts.
+    // a BroadcastChannel never delivers to its poster, so these are the leader's
     if (env?.to !== 'all' || !env.msg || !env.gen) return
     observe(env.gen, env.msg)
   }
@@ -72,13 +72,11 @@ export const createChannelTransport = (host: TransportHost, clientId: string): T
   globalThis.addEventListener?.('pagehide', onPageHide)
 
   return {
-    // The transfer list is dropped: BroadcastChannel takes none at all, so the payload is copied.
+    // BroadcastChannel takes no transfer list, so the payload is copied
     post: (msg) => {
       if (!leaderUp) { queued.push(msg); return }
       say(msg)
     },
-    // handed to whatever transport replaces this one, so a command held while no leader had spoken is
-    // re-issued rather than dropped. Cleared as it is taken: it must never be delivered twice.
     pending: () => {
       const held = queued
       queued = []
@@ -108,7 +106,7 @@ export const serveFollowers = (client: EngineClient): () => void => {
   }
 
   const reply = (clientId: string, msg: any) => {
-    // A lookup, never a create: a read finishing after its follower said goodbye would reopen the channel.
+    // never created here: a read that ends after its follower left would open the channel again
     const channel = followers.get(clientId)
     if (!channel) return
     try { channel.postMessage({ gen, msg }) } catch { /* follower went away */ }
@@ -137,30 +135,26 @@ export const serveFollowers = (client: EngineClient): () => void => {
 
     if (msg.type === 'bye') {
       drop(from)
-      // The viewer ids that tab handed out are prefixed with the id it is saying goodbye under.
+      // that tab's viewer ids start with its client id
       client.sendRaw({ type: 'unwatch-owner', owner: from })
       return
     }
 
-    // Any message, not hello alone: a follower says hello once, to whichever engine was serving then, and this one
-    // may have started since, in this page or another.
+    // on any message: a follower says hello once, and this engine may have started since
     if (!followers.has(from)) followers.set(from, new BroadcastChannel(replyChannel(from)))
 
     if (msg.type === 'hello') {
       // an engine that ended told the tabs of that moment and says nothing more, while this page keeps its lock
       const ended = client.ended()
       if (ended) { reply(from, ended); return }
-      // A follower has no generation yet, so hello is the one message accepted without one.
-      // Saying ready before the session exists would release held commands into a worker that drops them.
+      // Hello comes without a generation. No ready before the session exists: it would release held commands into a
+      // worker that drops them.
       if (!client.started()) return
       reply(from, { type: 'ready' })
       const list = client.latestList()
       if (list) reply(from, { type: 'list', list })
       const state = client.latestState()
-      // reachable and the session rate limits both ride the state message, so a follower that only
-      // ever sees this replay would otherwise report no port at all rather than the leader's, and
-      // draw its speed settings as unlimited while a limit is in force. This is SYNTHESIZED rather
-      // than a replay of the real message, so every field the state carries has to be named here.
+      // built here and not a replay, so every field the state carries has to be named
       if (state) {
         reply(from, {
           type: 'state',
@@ -224,7 +218,6 @@ export const serveFollowers = (client: EngineClient): () => void => {
     if (msg?.type && BROADCAST_TYPES.has(msg.type)) broadcast(msg)
   })
 
-  // Tells tabs that were talking to a previous engine that it is gone, before this one says anything.
   broadcast({ type: ENGINE_RESET })
 
   return () => {

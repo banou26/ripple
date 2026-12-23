@@ -6,13 +6,8 @@ import { rowKey } from './group-rows'
 import { magnetToCopy } from './torrent-export'
 
 /**
- * `t`'s magnet to copy, `magnet: null` when it is known to be private, as `useShareableMagnets` leaves it out; null
- * while it is still being read.
- *
- * Read BEFORE the click that copies it, because the copy has to call `clipboard.writeText` inside
- * that click: WebKit 26 refuses a write that awaited IndexedDB first (NotAllowedError), where
- * Chromium 153 and Firefox 146 accept it (measured 2026-10-09). So a menu offering Copy magnet opens
- * once this answers, one read later, and the click writes a string it already holds.
+ * Null while it is read, `magnet: null` for a private torrent. Read before the click that copies it: WebKit 26 refuses a
+ * `clipboard.writeText` that awaited IndexedDB first (NotAllowedError), where Chromium 153 and Firefox 146 accept it.
  */
 export const useShareableMagnet = (t: Torrent | undefined): { magnet: string | undefined | null } | null => {
   const [read, setRead] = useState<{ key: string, from: string | undefined, isPrivate: boolean, magnet: string | undefined | null } | null>(null)
@@ -31,11 +26,8 @@ export const useShareableMagnet = (t: Torrent | undefined): { magnet: string | u
 
 export type ShareableMagnets = { magnets: string[], left: number }
 
-/**
- * Each torrent's magnet to copy, or null for one known to be private, by `[infoHash, magnet, addedAt]`. Kept for the
- * page once a file kept here answered it: that file does not change while the torrent is listed, and one removed and
- * added again has another `addedAt`. A torrent with no file here yet is read again each time.
- */
+// By `[infoHash, magnet, addedAt, private]`. Kept once a file kept here answered, which does not change while the torrent
+// is listed: one removed and added again has another `addedAt`.
 const copies = new Map<string, Promise<string | undefined | null>>()
 
 const copyOf = (row: string): Promise<string | undefined | null> => {
@@ -51,11 +43,7 @@ const copyOf = (row: string): Promise<string | undefined | null> => {
   return copy
 }
 
-/**
- * The shareable magnets of `rows`, in their order, less those of torrents known to be private, which `left` counts as a
- * share link leaves them out; null while they are being read. Read before the click that copies them, for the reason
- * `useShareableMagnet` gives.
- */
+/** In the order of `rows`, `left` counting the private ones it leaves out. Read early, as `useShareableMagnet` is. */
 export const useShareableMagnets = (rows: readonly Torrent[]): ShareableMagnets | null => {
   const key = rows.map((t) => JSON.stringify([t.infoHash ?? null, t.magnet ?? null, t.addedAt ?? null, t.private === true])).join('\n')
   const [read, setRead] = useState<ShareableMagnets & { key: string } | null>(null)

@@ -6,17 +6,16 @@ export type Places = Record<number, FileSystemFileHandle>
 
 type FilmFile = { path: string, size: number }
 
-// a directory of the name says as much of a file as nothing there does
+// a directory of that name says as much of the file as nothing there does
 export const isGone = (error: unknown): boolean =>
   ['NotFoundError', 'TypeMismatchError'].includes((error as Error | undefined)?.name ?? '')
 
-// a folder that is itself gone answers NotFoundError for each file in it too (Chromium 156), and only listing the
-// folder tells that apart from files taken out of it
+// a folder that is itself gone also answers NotFoundError for each file in it (Chromium 156), and only listing it tells
 const listable = (root: FileSystemDirectoryHandle) => (root as unknown as { keys: () => AsyncIterator<string> }).keys().next()
 
 /**
- * Where a torrent's file is: its place, when that file is still there and long enough, else its path in the first folder
- * that has it. Null when none has it. Rejects when none has it and one refused the read, which says nothing about the file.
+ * The file at its place, when still there and long enough, else at its path in the first folder that has it. Null when
+ * none has it. Rejects when a folder refused the read, which says nothing about the file.
  */
 export const locate = async (
   folders: readonly FileSystemDirectoryHandle[],
@@ -39,7 +38,7 @@ export const locate = async (
 
 type Entries = { values: () => AsyncIterable<FileSystemDirectoryHandle | FileSystemFileHandle> }
 
-/** Every file under a folder but the ones Chrome writes to. What cannot be read is skipped, as nothing is shared from it. */
+/** Leaves out the files Chrome writes to, and what cannot be read. */
 async function* filesUnder (folder: FileSystemDirectoryHandle, depth = 0): AsyncGenerator<FileSystemFileHandle> {
   if (depth > MAX_DEPTH) return
   try {
@@ -50,10 +49,10 @@ async function* filesUnder (folder: FileSystemDirectoryHandle, depth = 0): Async
   } catch { /* the folder itself is asked again once the walk is over */ }
 }
 
-// a walk goes through every file of the folders, which may take minutes, so there is one at a time
+// one walk at a time, since it goes through every file of the folders and may take minutes
 let walk = Promise.resolve(true)
 
-/** Adds the files under the folders to the sizes looked for, and says whether every folder could be read. */
+/** Fills in the sizes `bySize` holds, and says whether every folder could be read. */
 const gather = async (folders: readonly FileSystemDirectoryHandle[], bySize: Map<number, FileSystemFileHandle[]>): Promise<boolean> => {
   let read = true
   for (const folder of folders) {
@@ -66,15 +65,13 @@ const gather = async (folders: readonly FileSystemDirectoryHandle[], bySize: Map
   return read
 }
 
-/** The files of a torrent to look for, by the engine's file index, and where some were found before. */
+/** By the engine's file index, with where some were found before. */
 export type Film = { files: readonly (FilmFile & { index: number })[], places?: Places }
 
 /**
- * Where the files of each of these torrents are now: those that are not where they were, at their place or else at their
- * path, `missing` when one is in none of the folders, `unknown` when one is not found and a folder refused a read.
- *
- * All of them are searched for in one walk, by exact size: a file of the right name wins, else the first of that size, and
- * only the engine's check says whether it is the right one. No file is given twice to one torrent.
+ * Where the files of each torrent are now, only those that moved: `missing` when a file is in none of the folders,
+ * `unknown` when a folder refused a read. One walk finds them all by exact size, a file of the right name first, and only
+ * the engine's check says whether it is the right one. No file is given twice to one torrent.
  */
 export const findFilms = async (
   folders: readonly FileSystemDirectoryHandle[],

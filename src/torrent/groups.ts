@@ -3,36 +3,31 @@ import { get, update } from 'idb-keyval'
 
 import { SYNC_ACCOUNT_KEY } from './constants'
 
-/** A torrent's place in a group: in, or taken out, as of `at` (ms since epoch). The later change wins. */
+/** `at` is in ms since epoch. The later change wins. */
 export type Member = { infoHash: string, at: number, out?: true }
 
 /**
- * A named set of torrents, by info hash. A torrent can be in several groups.
+ * `members` keeps every torrent ever put in or taken out, and a deleted group keeps its id and `deletedAt`, so that
+ * changes on two devices both survive a merge. `torrentsIn` gives what the group holds.
  *
- * `members` keeps every torrent ever put in or taken out, so a change on one device and another on a
- * second device both survive a merge; the group holds those without `out` (`torrentsIn`). A deleted
- * group keeps only its id and `deletedAt`, so the deletion reaches every copy. Ids are 96 random bits,
- * minted on creation and never reused.
- *
- * The shape is fixed for good: `mergeGroups` drops any field it does not know, so every version strips a
- * field a later one added each time it writes. A change of shape takes a new key and a new file name.
+ * The shape is fixed: `mergeGroups` drops any field it does not know, so an older version strips a field a later one
+ * added. A change of shape takes a new key and a new file name.
  */
 export type TorrentGroup = {
   id: string
   name: string
-  /** When the name was last set. The later name wins. */
   namedAt: number
   members: Member[]
   deletedAt?: number
 }
 
-/** What this browser keeps: the groups, and the `accountTag` of the account they belong to (null before any sign-in). */
+/** `account` is the `accountTag` of the account the groups belong to, null before any sign-in. */
 export type StoredGroups = { account: string | null, groups: TorrentGroup[] }
 
 export const GROUPS_KEY = 'ripple:groups'
 const CHANNEL = 'ripple:groups'
 
-/** An account's tag: a SHA-256 digest of its name, so the copy says which account it is without keeping the name again. */
+/** A digest, so the copy says which account it is without keeping the name again. */
 export const accountTag = async (name: string | null): Promise<string | null> => {
   if (!name) return null
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name)))
@@ -45,18 +40,15 @@ const syncedTag = () => {
   return accountTag(name)
 }
 
-/*
- * A copy tagged with another account holds none of this account's groups. That covers a ripple from before groups
- * handling an account switch: it clears the list and renames the synced account, and never touches this copy.
- * While either account is unknown (no sign-in yet, or no local storage) the copy is this browser's.
- */
+// A copy tagged with another account holds none of this one's groups. While either account is unknown (no sign-in yet,
+// or no local storage), the copy is this browser's.
 const heldFor = (stored: StoredGroups | undefined, tag: string | null) =>
   stored?.account && tag && stored.account !== tag ? [] : stored?.groups
 
 // past 2^53 a time + 1 is the same time, so an edit could never win over it
 const isTime = (value: unknown): value is number => Number.isSafeInteger(value)
 
-// code units rather than a locale, so every device puts the same copies in the same order
+// code units, not a locale, so every device puts the same copies in the same order
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 const tombstone = (id: string, deletedAt: number): TorrentGroup => ({ id, name: '', namedAt: 0, members: [], deletedAt })
@@ -92,13 +84,9 @@ const canonical = (g: TorrentGroup): TorrentGroup => {
 }
 
 /**
- * The one rule for combining copies of the groups, from this browser, other tabs and the account.
- *
- * Deleted wins, with the earliest `deletedAt`. The later name wins, and on a tie the larger string.
- * Per torrent, the later change wins, and on a tie taken out wins. The result is sorted (groups by
- * id, members by info hash), so the same copies merged in any order, grouping or number of times give
- * the same JSON. Each source is checked, since one is account JSON written by any version: a record
- * or entry that is malformed is dropped.
+ * Combines copies of the groups from this browser, other tabs and the account, whose JSON any version may have written:
+ * what is malformed is dropped. Deleted wins, with the earliest `deletedAt`, then the later name and the later change per
+ * torrent; on a tie the larger string, and taken out. The result is sorted, so any order of merging gives the same JSON.
  */
 export const mergeGroups = (...sources: unknown[]): TorrentGroup[] => {
   const byId = new Map<string, TorrentGroup>()
@@ -114,7 +102,6 @@ export const mergeGroups = (...sources: unknown[]): TorrentGroup[] => {
   return [...byId.values()].map(canonical).sort((a, b) => order(a.id, b.id))
 }
 
-/** The info hashes a group holds now. */
 export const torrentsIn = (group: TorrentGroup): Set<string> =>
   new Set(group.members.filter((m) => !m.out).map((m) => m.infoHash))
 
@@ -148,11 +135,7 @@ const announce = async (beforeNotify?: () => void) => {
   await reread(beforeNotify)
 }
 
-/**
- * Calls `listener` whenever the groups may have changed: an edit in this tab, or a notice from another.
- * A BroadcastChannel never delivers to the object that posted, so this tab's own edits are announced
- * here directly.
- */
+/** Hears an edit in this tab too, which `announce` tells directly: a BroadcastChannel never delivers to its poster. */
 export const subscribeGroups = (listener: () => void): (() => void) => {
   channelOf()
   listeners.add(listener)
@@ -160,15 +143,12 @@ export const subscribeGroups = (listener: () => void): (() => void) => {
   return () => { listeners.delete(listener) }
 }
 
-/** The groups that are not deleted, sorted by name; undefined until this browser's copy has been read. */
+/** Not the deleted ones, sorted by name. Undefined until this browser's copy has been read. */
 export const currentGroups = (): TorrentGroup[] | undefined => shown
 
 export const useGroups = (): TorrentGroup[] | undefined => useSyncExternalStore(subscribeGroups, currentGroups)
 
-/**
- * One edit: the changed record merged into what is stored, inside one readwrite transaction, so two
- * tabs editing at once cannot lose each other's change.
- */
+// one readwrite transaction, so two tabs editing at once cannot lose each other's change
 const write = async (change: (groups: TorrentGroup[]) => TorrentGroup | undefined, beforeAnnounce?: () => void): Promise<void> => {
   const tag = await syncedTag()
   let changed = false
@@ -185,10 +165,9 @@ const write = async (change: (groups: TorrentGroup[]) => TorrentGroup | undefine
 }
 
 /**
- * Makes this browser's copy the one of the account `tag` names, with `incoming` (the account's own copy, any
- * JSON) merged in, and resolves to the result. A copy tagged with another account counts as empty, and so does
- * any copy when `fresh` (the sync just switched accounts); a copy with no account yet is adopted. Every tab is
- * told when it changed. Nothing is written for a person with no groups, so no tag of their account is kept.
+ * Makes this browser's copy the one of the account `tag` names, with `incoming` (the account's own copy, any JSON)
+ * merged in. A copy of another account counts as empty, and so does any copy when `fresh` (the sync just switched
+ * accounts). Nothing is written for a person with no groups, so no tag of their account is kept.
  */
 export const takeGroups = async (tag: string | null, incoming: unknown, fresh = false): Promise<TorrentGroup[]> => {
   let groups: TorrentGroup[] = []
@@ -205,11 +184,8 @@ export const takeGroups = async (tag: string | null, incoming: unknown, fresh = 
 
 const latest = (g: TorrentGroup) => g.members.reduce((at, m) => Math.max(at, m.at), g.namedAt)
 
-/**
- * An edit of a group this browser holds and has not deleted; on any other id it does nothing, so a
- * tab still holding a record from before an account switch cannot write it back. Stamped after the
- * record's latest time, so a device whose clock is slow can still undo a change it has just seen.
- */
+// Does nothing on an id this browser does not hold, so a tab cannot write back a group from before an account switch.
+// Stamped after the group's latest time, so a device with a slow clock can undo a change it has just seen.
 const editGroup = (id: string, change: (group: TorrentGroup, at: number) => TorrentGroup | undefined) =>
   write((groups) => {
     const group = groups.find((g) => g.id === id && g.deletedAt === undefined)
@@ -219,13 +195,10 @@ const editGroup = (id: string, change: (group: TorrentGroup, at: number) => Torr
 const newId = () =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(12)))).replace(/\+/g, '-').replace(/\//g, '_')
 
-/**
- * A name as a group keeps it: trimmed, and cut to its first 200 code points, so a link someone sent cannot store a
- * name of megabytes. Empty for a name that is blank.
- */
+/** Cut to 200 code points, so a link someone sent cannot store a name of megabytes. Empty for a blank name. */
 export const groupName = (name: string): string => name.trim().replace(/^([\s\S]{200})[\s\S]+/u, '$1').trimEnd()
 
-/** Makes a group of these torrents. Resolves to its id once stored, or null for a name that is empty once trimmed. */
+/** Resolves to its id once stored, or null for a blank name. */
 export const createGroup = async (
   name: string,
   infoHashes: readonly string[],
@@ -242,7 +215,7 @@ export const createGroup = async (
   return id
 }
 
-/** A name that is empty once trimmed is not saved. */
+/** A blank name is not saved. */
 export const renameGroup = (id: string, name: string) => {
   const clean = groupName(name)
   return editGroup(id, (g, at) => (clean && clean !== g.name ? { ...g, name: clean, namedAt: at } : undefined))
