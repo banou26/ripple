@@ -4,33 +4,13 @@ import { css } from '@emotion/react'
 
 import { OVERLAY_BG } from '../theme'
 
-/**
- * Ripple's own modal shell, deliberately NOT `<dialog>.showModal()`.
- *
- * showModal moves an element into the TOP LAYER, which is a separate painting surface above the
- * whole z-index system. That is why it cannot be arranged around: `@fkn/lib` mounts its broker frame
- * at `z-index: 2147483647`, and while a top-layer dialog was open the frame was covered whatever
- * number it carried. Measured, along with everything else that does not work: a popover promoted
- * before the dialog still lost, re-promoting it still lost, and the frame was inert underneath even
- * when visible. Nothing outside a modal dialog can paint above one.
- *
- * So this stays in ordinary stacking, one step below the broker, and the frame renders over it. That
- * costs nothing in practice because the frame is clipped to its own surfaces: above a modal it
- * occupies only the few pixels FKN is actually drawing, and clicks pass through everywhere else.
- * What it buys is that an FKN consent prompt raised while a modal is open can still be answered,
- * which is the thing that matters and which the top layer made impossible.
- *
- * Everything showModal was doing for free is done here instead, because dropping the API is not a
- * reason to drop the behaviour: Esc, a backdrop, a focus trap, inertness behind, and focus restored
- * on close.
+/*
+ * Not `<dialog>.showModal()`: its top layer is above every z-index, so @fkn/lib's broker frame would be covered and
+ * inert, and an FKN prompt raised over a modal could not be answered. What showModal does by itself is done here: Esc,
+ * the backdrop, the focus trap, the inert page and the focus given back.
  */
 
-/**
- * One below `@fkn/lib`'s frame, which is the whole point of the number.
- *
- * Above everything ripple draws (the context menu is at 2000) and below the broker, so the only
- * thing that can cover a modal is the one surface that should be able to.
- */
+/** One below @fkn/lib's frame, at 2147483647, and above everything ripple draws. */
 export const MODAL_Z_INDEX = 2147483646
 
 const style = css`
@@ -43,18 +23,11 @@ const style = css`
   padding: 24px;
   box-sizing: border-box;
   outline: none;
-  /* The scrim is the entire separation from the page: this element draws no border and no shadow.
-     It used to be 62% over a 2px backdrop blur, and the blur was doing less than it looked, mostly
-     softening the hairlines of the torrent table underneath. OVERLAY_BG is 75% for that reason, and
-     alpha alone turns out to be enough to stop the list behind competing with the dialog. */
   background: ${OVERLAY_BG};
 `
 
-/*
- * Over the player it is rendered in rather than over the page: a player in fullscreen shows nothing outside
- * itself. One above the player's own layers, which sit at 2, its controls among them. The player hides the
- * pointer with its controls, and a card taller than a small player scrolls.
- */
+// In the player it is rendered in: a player in fullscreen shows nothing outside itself. `z-index: 3` is one above the
+// player's own layers. `cursor`, since the player hides the pointer with its controls.
 const inlineStyle = css`
   position: absolute;
   z-index: 3;
@@ -77,21 +50,11 @@ const focusable = (root: HTMLElement): HTMLElement[] =>
 
 type Layer = { root: HTMLElement, previous: HTMLElement | null }
 
-// Stacked non-inline modals, bottom to top, and the body children we ourselves marked inert.
+// `stack` runs bottom to top. `inerted` holds only what this module made inert, so a page's own `inert` stays
 const stack: Layer[] = []
 const inerted = new Set<HTMLElement>()
 
-/**
- * Make everything behind the topmost modal unreachable, the way showModal did, EXCEPT for the broker frame.
- *
- * Skipping that frame is the point of the exercise rather than an oversight. Inerting it would put
- * back exactly what the top layer was doing: FKN's prompt visible above the modal and impossible to
- * answer. `@fkn/lib` titles its iframe "FKN", which is the only handle it offers from out here.
- *
- * Tracks only elements this itself changed, so a page that had already marked something inert for
- * its own reasons keeps it, and stacked modals (such as the add dialog over a plugin page) keep
- * everything behind the topmost modal inert even if a lower modal closes first.
- */
+/** Leaves the broker's frame alone, so its prompts can be answered. Its title is the only handle @fkn/lib gives. */
 const syncInert = () => {
   const top = stack.at(-1)?.root
   if (!top) {
@@ -115,16 +78,12 @@ const syncInert = () => {
 export const Modal = ({
   labelledBy, onClose, children, initialFocus, inline = false,
 }: {
-  /** id of the element naming this modal, for screen readers */
   labelledBy?: string
   onClose: () => void
   children: React.ReactNode
-  /** what to focus on open. Point it at the SAFE control, never the destructive one. */
+  /** The safe control, never the destructive one. */
   initialFocus?: React.RefObject<HTMLElement | null>
-  /**
-   * Draws it where it is rendered, as the player's child and over all of it, in place of over the whole page.
-   * Nothing behind it is made inert, and no key or click in it reaches the player, which reads both.
-   */
+  /** Draws it over the player it is a child of, with nothing behind it inert and no key or click reaching the player. */
   inline?: boolean
 }) => {
   const overlay = useRef<HTMLDivElement>(null)
@@ -141,8 +100,6 @@ export const Modal = ({
     const last = items.at(-1)
     if (!first || !last) { event.preventDefault(); return }
     const active = document.activeElement
-    // wrapping by hand, because without it Tab walks out of the modal and into a page that looks
-    // interactive and is inert, which reads as the keyboard having stopped working
     if (event.shiftKey && (active === first || active === overlay.current || !overlay.current.contains(active))) {
       event.preventDefault(); last.focus()
     } else if (!event.shiftKey && active === last) {
@@ -171,14 +128,14 @@ export const Modal = ({
       const at = stack.lastIndexOf(layer)
       const wasTop = at === stack.length - 1
       if (at >= 0) {
-        // if a modal beneath another closes first, pass its return target up so the surviving modal does not restore to a detached node
+        // a lower modal closing first hands its return target up, or the one above would restore to a detached node
         const above = stack[at + 1]
         if (above && above.previous && root.contains(above.previous)) above.previous = layer.previous
         stack.splice(at, 1)
       }
       inerted.delete(root)
       syncInert()
-      // back where they were, only when no modal sits above this one; if the lower modal's focus target is gone, keep focus in it
+      // only when no modal sits above. With its target gone, the focus stays in the modal below
       if (wasTop) {
         layer.previous?.focus?.()
         const top = stack.at(-1)
@@ -199,7 +156,7 @@ export const Modal = ({
       tabIndex={-1}
       onKeyDown={trap}
       onClick={(event) => {
-        // a click on the picture pauses it, and a second one takes it fullscreen
+        // in the player a click pauses, and a second one toggles fullscreen
         if (inline) event.stopPropagation()
         if (event.target === overlay.current) onCloseRef.current()
       }}
@@ -208,9 +165,7 @@ export const Modal = ({
       {children}
     </div>
   )
-  // A portal to the body, not an inline render: a modal inside an ancestor with a transform, filter
-  // or opacity gets that ancestor as its containing block, so `position: fixed` stops meaning the
-  // viewport and the z-index stops competing with the page at all.
+  // to the body: an ancestor with a transform, a filter or an opacity would hold the z-index and `position: fixed`
   return inline ? shell : createPortal(shell, document.body)
 }
 

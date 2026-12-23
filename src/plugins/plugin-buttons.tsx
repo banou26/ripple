@@ -38,18 +38,13 @@ const letterStyle = css`
   line-height: 1;
 `
 
-/** A plugin's icon in the text colour, or its label's first letter. */
 export const PluginIcon = ({ button }: { button: Button }) => (button.icon
   ? <span css={iconStyle} className="plugin-icon" style={{ maskImage: maskOf(button.icon) }} data-mirror={button.mirror || undefined} aria-hidden="true"/>
   : <span css={letterStyle} className="plugin-letter" aria-hidden="true">{letterOf(button.label, shownLanguage())}</span>)
 
 const tried = new Set<string>()
 
-/**
- * The buttons the plugins keep for `place` in the language shown, in install order, once plugins are on here
- * (`pluginsHere`, host.ts). A plugin this device knows that kept none in this language is connected here, once per
- * language, to ask for them.
- */
+/** A plugin that kept no buttons in the language shown is connected here, once per language, to ask for them. */
 export const usePlaced = (place: ButtonPlace): Drawn[] => {
   useIntl()
   const kept = useKeptButtons()
@@ -71,7 +66,6 @@ export const usePlaced = (place: ButtonPlace): Drawn[] => {
 const press = ({ uri, name, button }: Drawn, context: ClickContext = {}) =>
   void clickButton(uri, name, button.id, context, button.page)
 
-/** A plugin's button in an inline place or on its Settings row: its icon, its label as tooltip and name. */
 export const PluginButton = ({
   drawn, className, context, onMouseDown,
 }: {
@@ -92,7 +86,6 @@ export const PluginButton = ({
   </button>
 )
 
-/** Each plugin's buttons as menu groups, under the plugin's name, each pressed with `context` when given. */
 export const pluginGroups = (drawn: readonly Drawn[], context: ClickContext = {}): OptionGroup[] => {
   const groups = new Map<string, OptionGroup>()
   for (const one of drawn) {
@@ -103,7 +96,6 @@ export const pluginGroups = (drawn: readonly Drawn[], context: ClickContext = {}
   return [...groups.values()]
 }
 
-/** The plugins' items in a torrent's menu, each pressed with that torrent's info hash. */
 export const rowMenuGroups = (drawn: readonly Drawn[], infoHash: string | undefined): OptionGroup[] =>
   infoHash ? pluginGroups(drawn, { infoHashes: [hexInfoHash(infoHash)] }) : []
 
@@ -140,7 +132,7 @@ const MoreButton = ({
       >
         <Ellipsis aria-hidden="true"/>
       </button>
-      {/* in the body, as the account's menu is, so none of the bar's rules for its children reach it */}
+      {/* in the body, so none of the bar's rules for its children reach it */}
       {open && createPortal(
         <MenuSurface placement={{ kind: 'under', of: more, align: 'end' }} label={label} onClose={() => setOpen(false)}>
           <MenuItems groups={pluginGroups(rest, context)} onChose={() => setOpen(false)}/>
@@ -158,10 +150,8 @@ const rowStyle = css`
 `
 
 /**
- * Marks the header `data-plugins-wrapped` while `group` does not fit beside its other items: they would reach past it,
- * or squeezed, one of them would wrap and the bar grow, or the add field's text be under {@link TEXT_FLOOR}. The
- * header's rule for that mark takes `group` out of its row, which is the row measured alone. Measured whenever `group`
- * or one of them changes size, and never while a search unfolds the field over them.
+ * Marks the header `data-plugins-wrapped` while `group` does not fit beside its other items. The rule for that mark takes
+ * `group` out of the row, so setting it measures the row alone. Never while a search unfolds the field over them.
  */
 const useOwnRowWhenFull = (group: HTMLElement | null) => useLayoutEffect(() => {
   const header = group?.parentElement
@@ -197,10 +187,6 @@ const useOwnRowWhenFull = (group: HTMLElement | null) => useLayoutEffect(() => {
   }
 }, [group])
 
-/**
- * The plugins' header buttons, before Create: the first {@link PLACE_INLINE.header} plugins' in install order, and the
- * rest in one More menu, on a row of their own when the header has no room for them.
- */
 export const HeaderButtons = () => {
   const drawn = usePlaced('header')
   const [group, setGroup] = useState<HTMLDivElement | null>(null)
@@ -216,11 +202,7 @@ export const HeaderButtons = () => {
   )
 }
 
-/**
- * The plugins' add-field buttons, before Open a .torrent file: 1 inline and the rest in More, pressed with `{ text }`.
- * When the pill is too narrow for two extra icons to leave the text at {@link TEXT_FLOOR}, every plugin folds into the
- * single More button so the input stays readable and every plugin stays reachable.
- */
+/** Where two icons would leave the text under {@link TEXT_FLOOR}, every plugin folds into the one More button. */
 export const AddFieldButtons = ({
   text, onMouseDown, onMenuOpenChange,
 }: {
@@ -262,7 +244,6 @@ export const AddFieldButtons = ({
   )
 }
 
-/** The plugins' bulk-bar buttons, before Remove: 2 inline and the rest in More, pressed with `{ infoHashes }`. */
 export const BulkBarButtons = ({ infoHashes }: { infoHashes: string[] }) => {
   const drawn = usePlaced('bulk-bar')
   if (!drawn.length) return null
@@ -277,7 +258,6 @@ export const BulkBarButtons = ({ infoHashes }: { infoHashes: string[] }) => {
   )
 }
 
-/** The plugins' details-header buttons, before Close: 2 inline and the rest in More, pressed with `{ infoHash, tab }`. */
 export const DetailButtons = ({ infoHash, tab }: { infoHash: string, tab: DetailTab }) => {
   const drawn = usePlaced('detail')
   if (!drawn.length) return null
@@ -292,7 +272,6 @@ export const DetailButtons = ({ infoHash, tab }: { infoHash: string, tab: Detail
   )
 }
 
-/** The plugins' file-row buttons, beside Save: 1 inline and the rest in More, pressed with `{ infoHash, file }`. */
 export const FileButtons = ({ infoHash, file }: { infoHash: string, file: number }) => {
   const drawn = usePlaced('file')
   if (!drawn.length) return null
@@ -309,10 +288,6 @@ export const FileButtons = ({ infoHash, file }: { infoHash: string, file: number
 
 const stopSpace = (e: KeyboardEvent) => { if (e.key === ' ') e.stopPropagation() }
 
-/**
- * The plugins' player buttons, beside Open in Ripple: 1 inline and the rest in More, drawn with `TooltipDisplay`
- * in the player's overlay and pressed with `{ infoHash, file, time }`.
- */
 export const PlayerButtons = ({ infoHash, file, getTime, container }: {
   infoHash: string
   file: number

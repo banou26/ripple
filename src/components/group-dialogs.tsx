@@ -22,7 +22,6 @@ const nameStyle = css`
     font-size: 0.82rem;
     color: ${TEXT_MUTED};
     cursor: default;
-    /* the card's label rule is for a checkbox, whose text is not for selecting; this one holds a field */
     user-select: auto;
   }
 
@@ -107,10 +106,6 @@ export type GroupSaveResult = {
   imageFile: File | null
 }
 
-/**
- * Creates or edits a group: name, optional built-in icon or custom image upload, or auto thumbnail collage.
- * Save is offered once the trimmed name is non-empty and either the name, icon, or uploaded file changed.
- */
 export const GroupNameDialog = ({
   title,
   groupId,
@@ -220,10 +215,7 @@ export const GroupNameDialog = ({
   )
 }
 
-/**
- * A group someone sent by link: its name, which a stranger chose, and how many torrents Add puts in the list. Cancel,
- * first, has the focus, as in the add dialog, since the proposal is someone else's.
- */
+/** Cancel, the first control, has the focus, since the proposal is a stranger's. */
 export const GroupLinkDialog = ({ name, count, onCancel, onAdd }: {
   name: string
   count: number

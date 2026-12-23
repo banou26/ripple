@@ -8,9 +8,10 @@ import { Modal } from '../components/modal'
 import { BORDER, BORDER_STRONG, CONTROL_BG, CONTROL_HOVER_BG, FOCUS_RING, SURFACE_BG, TEXT, TEXT_MUTED } from '../theme'
 import { closePage, mountPluginPage } from './host'
 
-/** The sandbox tokens every plugin popup page gets: scripts, own origin, forms and popups; no top navigation. */
+/** No top navigation, on purpose. */
 export const PAGE_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
 
+// `.focus-guard` keeps a Tab that leaves the cross-origin iframe in the modal, not in FKN's frame or the browser's bar
 const cardStyle = css`
   flex: none;
   box-sizing: border-box;
@@ -119,7 +120,6 @@ const cardStyle = css`
     font-size: 0.9rem;
   }
 
-  /* keeps Tab leaving the cross-origin iframe inside the modal rather than reaching FKN's frame or the browser bar */
   .focus-guard {
     position: fixed;
     width: 1px;
@@ -130,10 +130,6 @@ const cardStyle = css`
   }
 `
 
-/**
- * A plugin's own page, mounted through `packages.mount` into a sandboxed iframe inside Ripple's Modal so Ripple's own
- * dialogs (such as `suggest`'s add dialog) can stack above it and FKN's prompts stay above both.
- */
 export const PluginPage = ({ page, inline }: { page: OpenPage, inline?: boolean }) => {
   const intl = useIntl()
   const frameRef = useRef<HTMLIFrameElement>(null)

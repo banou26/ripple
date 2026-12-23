@@ -18,9 +18,8 @@ const style = css`
 `
 
 /**
- * In place of any page, where the browser lets Ripple keep nothing at all. Firefox with site data blocked throws a
- * SecurityError at the first BroadcastChannel, localStorage or IndexedDB (measured in 151), so no page gets as far as
- * the engine that would say so. Every other error goes on to the router.
+ * Firefox with site data blocked throws a SecurityError at the first BroadcastChannel, localStorage or IndexedDB
+ * (measured in 151), so no page gets as far as the engine that would say so. Every other error goes on to the router.
  */
 export const StorageRefused = () => {
   const intl = useIntl()

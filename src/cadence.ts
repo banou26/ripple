@@ -9,8 +9,5 @@ import graphUrl from '../vendor/flyhigh/graph.json?no-inline&url'
 
 const assets = { workerUrl, decoderUrl, flyHigh: { wasmUrl, weightsUrl, manifestUrl, graphUrl } }
 
-/**
- * Opt-in video enhancement layer for `/watch`, choosing Cadence for anime and FlyHigh Engine
- * for other video unless the viewer overrides Anime in Settings.
- */
+/** Video enhancement for `/watch`: Cadence for anime, FlyHigh Engine for other video. */
 export const useRippleCadence = (anime?: boolean) => useCadence(assets, anime)

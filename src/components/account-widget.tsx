@@ -18,43 +18,22 @@ import {
   TEXT_MUTED,
 } from '../theme'
 
-/**
- * The account tag in the header, and the menu it opens.
- *
- * It used to be the tag with a Disconnect button permanently beside it, which spends header width
- * on something almost nobody clicks and still offered no way to reach the account itself. It is now
- * a menu button: the tag states who you are, and pressing it offers the two things there are to do.
- */
-
-/**
- * Where the account itself lives.
- *
- * @fkn/lib exports no settings call and no settings URL: its whole account surface is
- * info | login | logout | onChange. fkn.app has no /settings route either, /account IS the settings
- * page, and the quota line in home.tsx already links exactly this. The two must not drift.
- */
+// @fkn/lib exports no settings URL: fkn.app/account is the settings page, which home.tsx links too
 const MANAGE_URL = 'https://fkn.app/account'
 
 /**
- * A cap on the busy label, because `logout()` cannot be waited on honestly.
- *
- * It awaits the broker handshake through a promise with no timeout, so a frame that never
- * establishes leaves the await pending forever and the row would read "Disconnecting..." until the
- * page is reloaded. It also cannot report failure, since the one error it raises is swallowed
- * inside @fkn/lib. So the promise is not the answer to "did this work"; `info` going null is, and
- * the effect below is what reads it.
- *
- * Exported so a test can drive the hang without waiting eight real seconds.
+ * Caps the busy label: `logout()` awaits the broker's handshake with no timeout and swallows its own error, so only
+ * `info` going null says that it worked. Exported for the tests.
  */
 export const LOGOUT_TIMEOUT = 8_000
 
+// `min-height`: this takes the place of the ConnectButton's 140x38 iframe, and the header must not change height.
+// `.who` at 100px on a phone keeps the tag narrower than Sign in to FKN, so the add field never folds as it appears.
 const triggerStyle = css`
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  /* the ConnectButton's iframe is a hardcoded 140x38 and this replaces it in place, so matching the
-     height is what keeps the header from changing height the moment the broker answers */
   min-height: 38px;
   padding-block: 4px;
   padding-inline: 12px 8px;
@@ -90,9 +69,6 @@ const triggerStyle = css`
     letter-spacing: 0.06em;
   }
 
-  /* Premium is a status and keeps its green. Free is not a status, it is the absence of one, so it
-     gets the muted text tier rather than a colour of its own. Muted, never faint: nothing below
-     TEXT_MUTED clears AA on a control fill, and this label sits on one. */
   .tier.premium { color: ${OK}; }
   .tier.free { color: ${TEXT_MUTED}; }
 
@@ -104,7 +80,6 @@ const triggerStyle = css`
     transition: transform 120ms ease;
   }
 
-  /* open reads as pressed, and the aria attribute is what says so rather than a second class */
   &:hover,
   &[aria-expanded='true'] {
     background: ${CONTROL_HOVER_BG};
@@ -113,8 +88,6 @@ const triggerStyle = css`
 
   &[aria-expanded='true'] .chevron { transform: rotate(180deg); }
 
-  /* A phone's header is one row, so the name gives way first, to an ellipsis. Cut at 100 px, it keeps the tag narrower
-     than Sign in to FKN, whose room is held until the broker answers, so the add field never folds when it does. */
   @media (max-width: 700px) {
     flex: 0 1 auto;
     min-width: 0;
@@ -126,9 +99,6 @@ const triggerStyle = css`
     .name { max-width: 100%; }
   }
 
-  /* An OUTER ring, where a menu row takes an inset one: this button belongs to the header row, not
-     to the list it opens. outline: none above means this box-shadow is the only focus indicator the
-     tag has. */
   &:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px ${FOCUS_RING};
@@ -157,9 +127,6 @@ const rowStyle = css`
     outline: none;
   }
 
-  /* Inset, and load bearing twice over: outline: none sits right above, and hover and focus share
-     the fill on the rule above, so this ring is the only thing telling a keyboard user apart from
-     a mouse. */
   &:focus-visible { box-shadow: inset 0 0 0 2px ${FOCUS_RING}; }
 
   &:disabled {
@@ -182,30 +149,14 @@ export const AccountWidget = ({ onToast, account }: { onToast: (message: string)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  /**
-   * WHEN a disconnect was started here, so the next `info` going null can be recognised as ours.
-   *
-   * A timestamp rather than a flag, because a flag has no way to expire. `logout()` can fail to
-   * take without saying so, either by hanging past the cap below or by rejecting into the swallow
-   * in use-account.ts, and in both cases the session survives and no null ever arrives to clear it.
-   * The flag would then sit armed for the life of the page and hand its credit to some later,
-   * unrelated null: a "Disconnected" toast for a broker hiccup, with the account tag still on
-   * screen. Measured, not imagined.
-   */
+  // a time and not a flag: a logout that failed says nothing, and a flag left set would take a later, unrelated null
+  // for its own and say Disconnected
   const disconnectingSince = useRef(0)
 
   const close = useCallback(() => setOpen(false), [])
 
-  /**
-   * The menu belongs to a signed-in account and cannot outlive one.
-   *
-   * This covers every path the click handler never sees: the thirty second poll finding no account,
-   * a logout in another tab, and a switch to another account, which drops the old one at once. Left
-   * set, `open` survives the swap to the ConnectButton and the menu is already showing when an
-   * account reconnects.
-   *
-   * The toast is gated on the window above, so a logout somewhere else cannot claim credit here.
-   */
+  // Also for a logout in another tab and a switch of account: left set, `open` would show the menu again as soon as an
+  // account connects.
   useEffect(() => {
     if (info) return
     setOpen(false)
@@ -222,14 +173,11 @@ export const AccountWidget = ({ onToast, account }: { onToast: (message: string)
     try {
       await Promise.race([logout(), new Promise((resolve) => setTimeout(resolve, LOGOUT_TIMEOUT))])
     } finally {
-      // after the call settles, never optimistically: while it is in flight this row is the only
-      // place the user is told anything is happening at all
       setBusy(false)
       setOpen(false)
     }
   }
 
-  // every hook is above these returns: the widget has three shapes and only one of them has a menu
   if (!ready) return <span className="account-pending" style={{ flex: 'none', width: 140, height: 38 }}/>
   if (!info) return <ConnectButton style={{ flex: 'none', width: 140, height: 38 }}/>
 
@@ -245,8 +193,7 @@ export const AccountWidget = ({ onToast, account }: { onToast: (message: string)
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
-        // the tier is in here as well as on screen: an aria-label REPLACES the content, so leaving
-        // it out would hide one of the two things this tag exists to say
+        // an aria-label replaces the content, so the tier has to be in it
         aria-label={intl.formatMessage({ id: 'FKN account: {name}, {tier}', defaultMessage: 'FKN account: {name}, {tier}' }, { name, tier })}
         onClick={() => setOpen((was) => !was)}
       >
@@ -256,17 +203,11 @@ export const AccountWidget = ({ onToast, account }: { onToast: (message: string)
         </span>
         <ChevronDown className="chevron" aria-hidden="true"/>
       </button>
-      {/* To the body, not into the header. `place()` measures the trigger with
-          getBoundingClientRect and clamps against window.innerWidth, so the numbers it returns are
-          viewport coordinates, and MenuSurface writes them straight onto a `position: fixed` box.
-          That only lands where it was told while the containing block IS the viewport: an ancestor
-          that takes a transform, a filter or containment becomes the containing block instead, and
-          the menu then resolves against the header's box with nothing in the arithmetic to notice.
-          Out here no ancestor can do that to it. Same reason and same answer as modal.tsx. */}
+      {/* in the body: MenuSurface is fixed at viewport coordinates, and an ancestor with a transform, a filter or
+          containment would become its containing block */}
       {open && createPortal(
         <MenuSurface placement={{ kind: 'under', of: trigger }} label={intl.formatMessage({ id: 'Account: {name}', defaultMessage: 'Account: {name}' }, { name })} onClose={close}>
-          {/* an anchor, not a button calling window.open: it keeps middle-click, ctrl-click, open
-              in new tab, and the status bar preview of where it actually goes */}
+          {/* an anchor, so it keeps middle click and shows its address in the status bar */}
           <a
             css={rowStyle}
             role="menuitem"
@@ -279,9 +220,7 @@ export const AccountWidget = ({ onToast, account }: { onToast: (message: string)
             <ExternalLink aria-hidden="true"/>
             <span className="text">{intl.formatMessage({ id: 'Manage account', defaultMessage: 'Manage account' })}</span>
           </a>
-          {/* "Disconnect" rather than "Log out", which is what it does: this clears the connect
-              token for THIS site, and the fkn.app session and every other connected site survive
-              it. "Log out" would promise a sign-out that does not happen. */}
+          {/* not "Log out": it clears the token of this site alone, and the fkn.app session stays */}
           <button
             css={rowStyle}
             type="button"

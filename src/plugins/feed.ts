@@ -13,12 +13,11 @@ import { keptOf, toPluginTorrent } from './project'
 export type FeedEvents = { changed: PluginTorrent[], added: PluginTorrent[], finished: PluginTorrent[], removed: string[] }
 
 export type Feed = {
-  /** The library's rows, temporary ones included, once its first list is in (or 10 s have passed without one). */
+  /** Temporary ones included, once the first list is in or 10 s have passed without one. */
   rows: () => Promise<Torrent[]>
-  /** The groups, once read. */
   groups: () => Promise<TorrentGroup[]>
   project: (t: Torrent & { infoHash: string }) => Promise<PluginTorrent>
-  /** Hears each second's events while anything listens. `added`, `finished` and `removed` only where the engine runs. */
+  /** `added`, `finished` and `removed` only come where the engine runs. */
   listen: (listener: (events: FeedEvents) => void) => () => void
   destroy: () => void
 }
@@ -32,9 +31,8 @@ const keptHashes = (list: Persisted[]) =>
   new Set(list.filter((e) => e.ephemeral !== true).map((e) => hexInfoHash(e.infoHash)))
 
 /**
- * The library as plugins see it, from `client`'s lists and states. The first list after a load, after the engine
- * behind this tab is replaced (which is also how this tab takes the engine or gives it up), and every list the
- * account's sync wrote, is a starting point for `added` and `removed` rather than a set of changes.
+ * The first list after a load or a replaced engine (which is also how this tab takes the engine or gives it up), and
+ * every list the account's sync wrote, is a starting point for `added` and `removed` rather than a set of changes.
  */
 export const createFeed = (client: TorrentClient): Feed => {
   let snaps: TorrentSnapshot[] = []

@@ -19,17 +19,12 @@ import { createFeed } from './feed'
 import { SERVE_MS, servePlugin } from './serve'
 import { answer, answeredUris, answersOf, anyPlugin, forget, keepButtons, keptButtons, OFFERED_SWITCHES } from './switches'
 
-/** The protocol tag ripple connects a plugin with. A breaking change is `ripple-plugin@2`. */
 export const PLUGIN_PROTOCOL = 'ripple-plugin@1'
-/** How long a plugin gets to connect before its row reads Not responding, as fkn.app's own limit. */
+// as fkn.app's own limit for a package to connect
 export const CONNECT_MS = 30_000
-/** How long a popup page gets to mount before its dialog reads Not responding. */
 export const MOUNT_MS = 30_000
-/** How long after a click on a plugin's button `ui.open`, `suggest`, `play` and `save` are allowed (also while its page is open). */
 export const GESTURE_MS = 10_000
-/** How many `suggest` proposals a plugin may make in one gesture window. */
 export const SUGGEST_LIMIT = 10
-/** How long after its frame closed a plugin is connected again, once FKN still lists it. */
 export const RECONNECT_MS = 3_000
 /** How many times in a row a plugin whose frame closes within {@link STEADY_MS} of connecting is connected again. */
 export const RECONNECTS = 3
@@ -53,20 +48,17 @@ type Live = {
   asks: Switch[] | null
   asksReady: Promise<Switch[]>
   remote: Remote | null
-  /** Its part as a peer, once it connected with one. */
   peer?: ReturnType<typeof servePlugin>
-  /** Settles once it connected or gave up. */
   ready: Promise<void>
   close: () => void
 }
 
 /**
- * The install sheet's question: which of the switches `asks` names to turn on. `asks` is null until it connects. On
- * a click (`onClick`), it asks only the switches never answered, and Cancel leaves the plugin as it was.
+ * `asks` is null until the plugin connects. With `onClick` it was a click that asked: only the switches never answered
+ * are asked, and Cancel leaves the plugin as it was.
  */
 export type Asking = { uri: string, name: string, asks: Switch[] | null, failed: boolean, onClick?: (done: boolean) => void }
 
-/** The popup page currently open in this tab, one per tab. */
 export type OpenPage = {
   key: number
   uri: string
@@ -77,14 +69,11 @@ export type OpenPage = {
 }
 
 export type PluginsView = {
-  /** FKN's install records for ripple, null until listed. */
   installed: InstalledPackage[] | null
   statuses: Readonly<Record<string, PluginStatus>>
-  /** What each connected plugin asks, of the switches ripple offers. */
   asks: Readonly<Record<string, Switch[]>>
   asking: Asking | null
   openPage: OpenPage | null
-  /** The name of a plugin a click is waiting on past {@link CLICK_MS}, for one short line. */
   unanswered: string | null
 }
 
@@ -125,7 +114,6 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener) }
 }
 
-/** The plugins as Settings, the install sheet and the popup page show them. */
 export const usePlugins = (): PluginsView => useSyncExternalStore(subscribe, () => view)
 
 // fkn.app's answer holds while the document lives
@@ -133,22 +121,20 @@ let here: boolean | null = isFramed() ? null : true
 let hereAsked: Promise<boolean> | undefined
 
 /**
- * Whether plugins connect and show in this page: where ripple is not framed, or in the frame fkn.app's `/app` page
- * mounted for ripple as its tab's own page. fkn.app is asked once, and answers false by its deadline.
+ * Whether plugins connect and show here: where ripple is not framed, or in the frame fkn.app's `/app` page mounted for it
+ * as its tab's own page.
  */
 export const pluginsHere = (): Promise<boolean> =>
   (hereAsked ??= here !== null ? Promise.resolve(here) : shell.isAppTab().then((yes) => { here = yes; if (yes) notify(); return yes }))
 
-/** {@link pluginsHere} as a component reads it, false until fkn.app answers. Asks nothing itself. */
+/** False until fkn.app answers. Asks nothing itself. */
 export const usePluginsHere = (): boolean => useSyncExternalStore(subscribe, () => here === true)
 
-/** Registers the library page's handler for `suggest`, returning its teardown. */
 export const registerSuggester = (handler: Suggester): (() => void) => {
   suggester = handler
   return () => { if (suggester === handler) suggester = null }
 }
 
-/** Registers the router's navigation handler for `play`, returning its teardown. */
 export const registerNavigator = (handler: Navigator): (() => void) => {
   navigatorFn = handler
   return () => { if (navigatorFn === handler) navigatorFn = null }
@@ -171,7 +157,7 @@ const changes = <T>(now: () => T, watch: (heard: () => void) => () => void) => (
 
 const quickCloses = new Map<string, number>()
 
-// counted at most once a second for each plugin, and the last call in a second is answered once it ends
+// the last call within a second is answered once it ends
 const onceASecond = (work: (uri: string) => void) => {
   const workedAt = new Map<string, number>()
   const waiting = new Set<string>()
@@ -211,7 +197,7 @@ const beginClosePage = (uri: string): number | null => {
   return openPage.key
 }
 
-/** Closes the open popup page (matching `byUri` and `byKey` when named) and ends its window so it cannot immediately reopen. */
+/** Ends the gesture window too, so that the page cannot open again at once. */
 export const closePage = (byUri?: string, byKey?: number) => {
   if (!openPage || (byUri && openPage.uri !== byUri) || (byKey !== undefined && openPage.key !== byKey)) return
   endGesture(openPage.uri)
@@ -272,7 +258,6 @@ const tab: PluginTab = {
 const within = <T>(work: Promise<T>, ms: number): Promise<T | undefined> =>
   Promise.race([work, new Promise<undefined>((resolve) => setTimeout(resolve, ms))]).catch(() => undefined)
 
-/** FKN's install records, kept for the view; undefined when FKN did not answer. */
 export const listPlugins = async (): Promise<InstalledPackage[] | undefined> => {
   const held = await within(packages.list(), LIST_MS)
   if (held) { installed = held; notify() }
@@ -285,10 +270,7 @@ const offered = (asks: unknown): Switch[] =>
 const nameOf = async (uri: string) =>
   (installed?.find((p) => p.uri === uri) ?? (await listPlugins())?.find((p) => p.uri === uri))
 
-/**
- * Asks `uri` for its buttons in the language shown, and keeps them for it, with every other language's dropped when
- * they are `stale`. An answer past {@link BUTTONS_MS} or a refusal leaves what was kept.
- */
+/** With `stale`, every other language's are dropped. An answer past {@link BUTTONS_MS} or a refusal leaves what was kept. */
 const askButtons = async (uri: string, stale = false) => {
   const live = lives.get(uri)
   if (live?.status !== 'connected') return
@@ -309,7 +291,6 @@ const askButtons = async (uri: string, stale = false) => {
   })
 }
 
-// a language shown that a connected plugin's kept buttons lack is asked for
 onLanguageShown(() => {
   for (const uri of lives.keys()) void keptButtons(uri).then((kept) => { if (!kept?.locales[localeNow().locale]) void askButtons(uri) })
 })
@@ -330,10 +311,6 @@ const disconnect = (uri: string) => {
   notify()
 }
 
-/**
- * Mounts `page` into `iframe` over `packages.mount`, under the plugin's same switches, with `remote.page` carrying the
- * page's id and context. Fails after {@link MOUNT_MS} or when the background connection is gone.
- */
 export const mountPluginPage = async (
   page: OpenPage,
   iframe: HTMLIFrameElement,
@@ -393,8 +370,8 @@ export const mountPluginPage = async (
 }
 
 /**
- * Connects `uri` in this tab, once, where {@link pluginsHere}. A plugin whose frame closes is forgotten once FKN lists it
- * no more, and otherwise connected again in the tab running the engine; another tab connects it on its next use.
+ * Once per tab. A plugin whose frame closes is forgotten once FKN lists it no more, and otherwise connected again in the
+ * tab running the engine; another tab connects it on its next use.
  */
 export const connectPlugin = async (uri: string): Promise<void> => {
   // in the same task once fkn.app answered, so a click finds the connection it started
@@ -452,13 +429,13 @@ export const connectPlugin = async (uri: string): Promise<void> => {
   if (asking?.uri === uri) { asking = { ...asking, asks: asking.onClick ? asking.asks : live.asks, failed: live.status === 'failed' }; notify() }
 }
 
-/** Connects every plugin FKN lists, where this device ever answered for one. For the tab running the engine. */
+/** For the tab running the engine. FKN is asked only where this device ever answered for a plugin. */
 export const connectInstalled = async (): Promise<void> => {
   if (!(await anyPlugin()) || !(await pluginsHere())) return
   for (const p of (await listPlugins()) ?? []) void connectPlugin(p.uri)
 }
 
-/** Connects each plugin answered for since, in another tab. For the tab running the engine. */
+/** For the tab running the engine: the plugins answered for in another one. */
 export const connectAnswered = async (): Promise<void> => {
   for (const uri of await answeredUris()) if (!lives.has(uri)) void connectPlugin(uri)
 }
@@ -482,7 +459,6 @@ const packageAt = (typed: string): string => {
   return host && path ? `https:${host}@${toBase64Url(new TextEncoder().encode(path))}` : typed
 }
 
-/** Adds the plugin at `address` behind FKN's confirm, then asks about its switches. False when FKN refused it. */
 export const addByAddress = async (address: string): Promise<boolean> => {
   if (!(await pluginsHere())) return false
   const pkg = await packages.install(packageAt(address.trim())).catch(() => undefined)
@@ -492,7 +468,6 @@ export const addByAddress = async (address: string): Promise<boolean> => {
   return true
 }
 
-/** FKN's picker over the published ripple plugins; each one picked that this device never answered for is asked about. */
 export const browsePlugins = async (): Promise<void> => {
   if (!(await pluginsHere())) return
   const picked = await packages.pick({ type: 'plugin', id: 'ripple' }, { multiple: true }).catch(() => [])
@@ -503,7 +478,6 @@ export const browsePlugins = async (): Promise<void> => {
   }
 }
 
-/** The sheet's Done, with the switches turned on: every switch it asked is answered. */
 export const finishAsking = async (on: readonly Switch[]): Promise<void> => {
   const shown = asking
   if (!shown) return
@@ -512,7 +486,7 @@ export const finishAsking = async (on: readonly Switch[]): Promise<void> => {
   shown.onClick?.(true)
 }
 
-/** The sheet's Cancel: the plugin is uninstalled, unless a click asked, which then goes no further. */
+/** Uninstalls the plugin, unless it was a click that asked, which then goes no further. */
 export const cancelAsking = async (): Promise<void> => {
   const shown = asking
   if (!shown) return
@@ -530,9 +504,8 @@ const sayUnanswered = (name: string) => {
 }
 
 /**
- * A press of `uri`'s button `id`: connects it here when it is not, asks about the switches it wants that this device
- * never answered, then opens its popup `page` or hands the click on. Starts a fresh gesture window for `uri`. Says
- * the plugin is not responding when it does not connect or answer in {@link CLICK_MS}. Only where {@link pluginsHere}.
+ * Connects the plugin when it is not, asks about the switches this device never answered, then opens its `page` or hands
+ * the click on, in a fresh gesture window.
  */
 export const clickButton = async (
   uri: string,
@@ -567,7 +540,6 @@ export const clickButton = async (
   if (!(await within(click(id, context).then(() => true, () => true), CLICK_MS))) sayUnanswered(name)
 }
 
-/** Uninstalls `uri` and deletes what ripple keeps for it. Its torrents stay. */
 export const removePlugin = async (uri: string): Promise<void> => {
   disconnect(uri)
   await packages.uninstall(uri).catch(() => {})
@@ -575,7 +547,6 @@ export const removePlugin = async (uri: string): Promise<void> => {
   await listPlugins()
 }
 
-/** Moves `uri` to its newest version: `current` when it was on it already, `failed` when fkn.app refused. */
 export const updatePlugin = async (uri: string): Promise<'updated' | 'current' | 'failed'> => {
   const before = installed?.find((p) => p.uri === uri)?.version
   const pkg = await packages.install(uri, { latest: true }).catch(() => null)

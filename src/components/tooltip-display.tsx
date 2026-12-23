@@ -4,22 +4,10 @@ import { PlacesType, Tooltip, TooltipRefProps } from 'react-tooltip'
 
 import { CONTROL_BG, TEXT } from '../theme'
 
+// react-tooltip's sheet lands after emotion's and wins every tie (hint.tsx), hence its variables and the !important. It
+// sets `width: max-content`, and the chip, drawn in place, inherits its row's nowrap, so `max-width` and `white-space`
+// are both needed. Sizes are in the player's unit, since rem belongs to the page embedding it.
 const style = css`
-  /*
-   * The chip's colours, set as react-tooltip's own variables rather than as background and color.
-   *
-   * react-tooltip paints the chip from these three, and injects the stylesheet carrying them from a
-   * passive effect on the first tooltip mount. Emotion inserts through useInsertionEffect, which
-   * runs earlier, so react-tooltip's sheet is the one that goes into <head> last, and its rules land
-   * at exactly the same specificity as the class emotion generates here. Later sheet wins the tie,
-   * which is the reason the padding below needs !important; assigning the variables on the element
-   * sidesteps the fight instead, because a custom property set on the element beats the :root
-   * definition every time.
-   *
-   * Left alone the defaults are a near-black chip in pure white at 0.9 opacity: the only pure white
-   * left in the app, with whatever is behind it bleeding through its own text. Over video, which is
-   * where this is actually used, the bleed is the one that hurts.
-   */
   --rt-color-dark: ${CONTROL_BG};
   --rt-color-white: ${TEXT};
   --rt-opacity: 1;
@@ -27,38 +15,16 @@ const style = css`
   display: flex;
   justify-content: flex-start;
 
-  /*
-   * Bounded, and allowed to wrap. Two rules, and BOTH are load bearing.
-   *
-   * react-tooltip's own chip rule carries width of max-content, so with nothing opposing it the chip
-   * grows to the widest UNWRAPPED line of its content: measured at 1884px for the VPN explainer, in
-   * a 1920px window, and at 1618px in a 720px one with 903px of it off screen. The chip is drawn in
-   * place rather than portaled, so it is a descendant of the overlay row and inherits that row's
-   * nowrap as well, which is why a bound on its own would only move the overflow inside a narrow
-   * box instead of wrapping in it.
-   */
   max-width: min(calc(32 * var(--mp-unit)), calc(100vw - calc(2.4 * var(--mp-unit))));
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: start;
 
-  /*
-   * The radius carries !important for exactly the reason the padding below does, and the note above
-   * explains: react-tooltip's sheet lands after emotion's at equal specificity, so its own 3px wins
-   * every tie and the chip was drawn square.
-   */
   border-radius: calc(0.6 * var(--mp-unit))!important;
   user-select: none;
 
   z-index: 3;
 
-  /*
-   * Sized in the player's own unit, not in rem.
-   *
-   * This chip only ever appears inside the player, whose whole chrome scales from that variable,
-   * while rem is root relative and belongs to whatever page is embedding this. At ripple's 16px root
-   * the rem version drew 22.4px of tooltip text against a row drawn at 14px.
-   */
   * {
     font-weight: 400;
     font-size: calc(1.2 * var(--mp-unit));
@@ -72,12 +38,6 @@ const style = css`
   padding: calc(0.6 * var(--mp-unit))!important;
 `
 
-/**
- * Where the pointer is, shared by every anchor rather than tracked once per tooltip.
- *
- * Installed on the first mount rather than at module scope, so importing this does nothing to the
- * document on its own.
- */
 const pointer = { x: -1, y: -1, anchors: 0 }
 const trackPointer = (event: PointerEvent) => { pointer.x = event.clientX; pointer.y = event.clientY }
 
@@ -97,9 +57,8 @@ interface TooltipDisplayProps {
   tooltipPlace?: PlacesType
   disabled?: boolean
   /**
-   * The chip's words as text, for an anchor holding no control. The anchor becomes a Tab stop, as the
-   * chip opens on the anchor's own focus, which a focused child does not fire, and a screen reader
-   * reads them as its description, as the chip is in the document only while it is open.
+   * The chip's words as text, for an anchor holding no control. It makes the anchor a Tab stop, since the chip opens on
+   * the anchor's own focus, and describes it, since the chip is in the document only while open.
    */
   description?: string
 }
@@ -115,22 +74,9 @@ export const TooltipDisplay = ({
   const anchor = useRef<HTMLDivElement>(null)
   const tooltip = useRef<TooltipRefProps>(null)
 
-  /**
-   * Close on a fullscreen transition, unless the pointer really is still on the anchor.
-   *
-   * Going fullscreen relays the whole row out from under a pointer that never moved, and the browser
-   * recomputes the hover chain for that silently: the hover flag flips a frame later, but no
-   * boundary event is dispatched at all. react-tooltip closes on mouseout and on nothing else, so it
-   * never learns the pointer left and the chip stays painted for the rest of the session, surviving
-   * both pointer movement and the player hiding its own controls.
-   *
-   * Tested against the anchor's rect rather than closed outright, because a player that already
-   * fills the window moves nothing, and the tooltip under the pointer is then legitimately open.
-   * The rect is already the post-transition one when fullscreenchange fires.
-   *
-   * The player carries the same fix for its own chips, in @banou/media-player's TooltipDisplay. This
-   * one is a separate component drawing the overlay row, so it needs its own.
-   */
+  // Going fullscreen moves the row out from under a pointer that never moved, and the browser fires no mouseout for it,
+  // which is all react-tooltip closes on, so the chip would stay. Tested against the anchor's rect (already the new one
+  // at fullscreenchange), since a player that fills the window moves nothing and its chip is rightly open.
   useEffect(() => {
     const untrack = watchPointer()
     const closeIfPointerLeft = () => {
@@ -168,7 +114,7 @@ export const TooltipDisplay = ({
             css={style}
             id={id}
             noArrow={true}
-            // replaces react-tooltip's own set, whose other members are all off for a chip that opens on hover or focus
+            // replaces react-tooltip's own set, whose others are all off for a chip that opens on hover or focus
             globalCloseEvents={{ escape: true }}
           >
             {toolTipText}

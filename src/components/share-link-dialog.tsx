@@ -30,23 +30,9 @@ import { canOfferWatch, pickVideoFile } from '../torrent/watch'
 import { getHumanReadableByteString } from '../utils/bytes'
 import { Modal } from './modal'
 
-/**
- * Make a link that opens one torrent on somebody else's device.
- *
- * A modal rather than a panel that appends itself to the library, which is what this replaced. The
- * old shape pushed the list down whenever it opened, and it carried a row of chips for every torrent
- * already in the library, which put two ways to do one thing on the screen at once: sharing
- * something you already have belongs on that row, in its own options menu, next to the other things
- * you can do to it.
- *
- * So this asks for exactly one thing, a torrent it does not have yet, in the two shapes a torrent
- * arrives in: a magnet link pasted in, or a .torrent dropped or picked. Opened from a row's options
- * instead, it is handed the torrent and goes straight to the link.
- *
- * It reads neither itself. Both go to the page, as a drop anywhere on it does, which hands back the
- * torrent to link and adds nothing to the library.
- */
-
+// `.file-button`'s input stays in the layout at 1px, since `display: none` would take it out of the tab order.
+// `[data-on]:hover` is spelled out because the generic `button:hover` ties with `[data-on]` and comes later, and
+// `.primary` sets its hover colours again because `button:hover:not(:disabled)` out-specifies it.
 const style = css`
   width: 100%;
   display: flex;
@@ -59,9 +45,6 @@ const style = css`
     display: flex;
     flex-direction: column;
     background: ${SURFACE_BG};
-    /* The strong border rather than the hairline the flat surfaces take. This card used to float on
-       a 64px drop shadow; with that gone the edge is the only thing left saying it sits above the
-       scrimmed library rather than in it. */
     border: 1px solid ${BORDER_STRONG};
     border-radius: 8px;
     color: ${TEXT};
@@ -87,7 +70,6 @@ const style = css`
     gap: 18px;
   }
 
-  /* the empty state: one field, one drop zone, nothing else to choose between */
   form.ask {
     display: flex;
     gap: 8px;
@@ -96,8 +78,6 @@ const style = css`
       flex: 1;
       min-width: 0;
       background: ${SUNKEN_BG};
-      /* The interactive outline, not the hairline: with no fill of its own to speak of against the
-         card, this border is the whole reason the field reads as a field. */
       border: 1px solid ${BORDER_INTERACTIVE};
       border-radius: 6px;
       padding: 9px 14px;
@@ -110,9 +90,6 @@ const style = css`
 
       &::placeholder { color: ${TEXT_MUTED}; }
 
-      /* The dialog opens with focus in here, so this is the first thing a keyboard user has to see,
-         and the outline: none above means it is the only thing there is to see. Full opacity, not a
-         wash: brightness is all that carries it now that the ring cannot be a colour. */
       &:focus {
         border-color: ${FOCUS_RING};
         box-shadow: 0 0 0 3px ${FOCUS_RING};
@@ -150,12 +127,6 @@ const style = css`
     text-align: center;
     transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
 
-    /*
-     * The drag-over state, and it is the only confirmation the app gives that the file about to be
-     * dropped will be taken (the zone deliberately has no drop handler of its own, see below). It
-     * used to be three amber declarations at once; it is three brightness steps at once now, all of
-     * them moving together so the shift stays unmistakable without a hue to shout with.
-     */
     &[data-drop] {
       border-color: ${EMPHASIS};
       background: ${HOVER_WASH};
@@ -163,11 +134,6 @@ const style = css`
     }
   }
 
-  /*
-   * A file input styled as a button, the same trick the library header uses. The input itself stays
-   * in the layout at 1px rather than being display:none, because a hidden input is not focusable and
-   * the control would fall out of the tab order.
-   */
   .file-button {
     position: relative;
     overflow: hidden;
@@ -210,7 +176,6 @@ const style = css`
     min-width: 0;
     max-width: 420px;
     background: ${SUNKEN_BG};
-    /* Same argument as the magnet field: the outline is the whole control. */
     border: 1px solid ${BORDER_INTERACTIVE};
     border-radius: 6px;
     padding: 7px 14px;
@@ -220,7 +185,6 @@ const style = css`
     outline: none;
     cursor: pointer;
 
-    /* outline: none above, so this ring is the only focus indicator this control has. */
     &:focus {
       border-color: ${FOCUS_RING};
       box-shadow: 0 0 0 3px ${FOCUS_RING};
@@ -233,7 +197,6 @@ const style = css`
     flex-wrap: wrap;
     gap: 8px 12px;
 
-    /* at least, so a longer word widens its row: Turkish's BAĞLANTI is 64 px in DejaVu Sans, which GitHub's runner draws */
     > label {
       flex: none;
       min-width: 62px;
@@ -264,13 +227,6 @@ const style = css`
 
       &:hover { color: ${TEXT}; }
 
-      /*
-       * Which mode the link is being built in, so the fill has to survive a hover on itself. It is
-       * written for the hovered case too because the generic button:hover rule further down ties the
-       * bare [data-on] on specificity and comes later in the sheet, so on its own it would paint
-       * CONTROL_HOVER_BG over the selected fill and leave the pair reading as neither one selected.
-       * Breaking that tie here keeps the fill as the whole state cue, with nothing stacked under it.
-       */
       &[data-on],
       &[data-on]:hover {
         background: ${CONTROL_ACTIVE_BG};
@@ -288,7 +244,6 @@ const style = css`
       font-size: 0.8rem;
       user-select: none;
       padding: 4px 0;
-      /* the only feedback the disclosure triangle gives, so it goes all the way to full text */
       &:hover { color: ${TEXT}; }
     }
 
@@ -309,12 +264,6 @@ const style = css`
 
       input {
         flex: none;
-        /*
-         * A LIGHT accent, deliberately. The UA paints the checked box in this colour and picks the
-         * tick's own colour for contrast against it, so a dark neutral here would give a dark box
-         * with a pale tick on a dark row, which is barely a checked state at all. This list decides
-         * which files the link covers, so reading it wrong changes the link silently.
-         */
         accent-color: ${EMPHASIS};
       }
 
@@ -353,7 +302,6 @@ const style = css`
       border: 1px solid ${BORDER};
       border-radius: 6px;
       padding: 8px 16px;
-      /* the link is the whole point of the dialog, so it is read at full text brightness */
       color: ${TEXT};
       font-size: 0.78rem;
     }
@@ -369,7 +317,6 @@ const style = css`
       background: ${CONTROL_BG};
       color: ${TEXT_MUTED};
 
-      /* fill and label together, the same two steps every other button here takes on hover */
       &:hover { background: ${CONTROL_HOVER_BG}; color: ${TEXT}; }
     }
   }
@@ -380,7 +327,6 @@ const style = css`
       color: ${TEXT_MUTED};
       font-size: 0.8rem;
       user-select: none;
-      /* as above: hover is the only sign this disclosure is a control */
       &:hover { color: ${TEXT}; }
     }
 
@@ -401,10 +347,6 @@ const style = css`
     }
   }
 
-  /*
-   * The two blocking conditions: no magnet to link, or no file picked. Warm is the one hue this
-   * design still spends, and it is spent here because these stand where the link does otherwise.
-   */
   .warn {
     font-size: 0.8rem;
     color: ${WARN};
@@ -431,24 +373,9 @@ const style = css`
     color: ${TEXT_MUTED};
     cursor: pointer;
 
-    /* Fill and label both lift. The border used to lift with them and no longer does: a button is
-       identified by its label, so its edge stays on the hairline in every state and the hover signal
-       is carried by the two things that can afford to be loud. */
     &:hover:not(:disabled) { background: ${CONTROL_HOVER_BG}; color: ${TEXT}; }
     &:disabled { opacity: 0.45; cursor: default; }
 
-    /*
-     * The emphasis button, inverted rather than coloured: a near-white fill with a dark label, which
-     * is the loudest thing this palette can make and keeps a primary and a default sitting next to
-     * each other (Copy beside Open) obviously different rather than differing by font-weight.
-     *
-     * Hover moves DOWN, because nothing in the palette sits above the emphasis fill. Which grey it
-     * moves to is not a choice made here: EMPHASIS_HOVER is calibrated to stay clear of what this
-     * fill composites to under the 45% opacity of the disabled rule above, so a hovered enabled
-     * button can never be mistaken for the disabled one it toggles into. The label colour is set
-     * again in the hover rule because the generic button:hover above out-specifies the plain
-     * .primary block, so without it the cursor would put that rule's light label on this light fill.
-     */
     &.primary {
       background: ${EMPHASIS};
       border-color: ${EMPHASIS};
@@ -469,15 +396,11 @@ const style = css`
 const leaf = (path: string) => path.split('/').pop() || path
 
 type Props = {
-  /** What to build a link for. Null asks for one, which is the state the header button opens. */
+  /** Null asks for one. */
   torrent: ShareSubject | null
-  /** True while a drag carrying something addable is over the window. */
   dragging: boolean
-  /** Make the link of a magnet, or say that this is not one. */
   onMagnet: (text: string) => void
-  /** Make the link of a .torrent, or say that it could not be read. */
   onFiles: (files: Iterable<File>) => void
-  /** Forget the current subject and ask for another. */
   onClear: () => void
   onClose: () => void
   onToast: (message: string) => void
@@ -485,69 +408,38 @@ type Props = {
 
 export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear, onClose, onToast }: Props) => {
   const intl = useIntl()
-  /**
-   * Download by default.
-   *
-   * Watch was the default because the player is the thing ripple is proudest of, which is not the
-   * same as being what somebody sending a link most often wants. A download link works for every
-   * torrent, including the ones with nothing playable in them.
-   */
+  // Download by default: it works for every torrent, also for one with nothing to play
   const [mode, setMode] = useState<EmbedMode>('download')
   const [input, setInput] = useState('')
   const fieldRef = useRef<HTMLInputElement>(null)
 
   const files = torrent?.files
-  /** The count a PERSON sees, which is what the summary line and the one-file branch are about. */
   const fileCount = files?.length ?? 0
-  /**
-   * The count an INDEX is bounded by, pads included.
-   *
-   * `compileFileSelection` drops any index at or above the count it is handed, so passing the content
-   * count would silently delete every engine index past it and narrow the link's selection.
-   */
+  // Pads included: `compileFileSelection` drops any index at or above this count, so the content count would silently
+  // narrow the link's selection.
   const engineFileCount = torrent?.fileCount ?? 0
 
-  /**
-   * Which files the link names, as engine indices.
-   *
-   * `null` is "everything", kept distinct from a checked set that happens to cover everything so the
-   * list does not have to be materialised before metadata lands, and so the link stays whole-torrent
-   * as files appear rather than freezing at whatever count was known first.
-   */
+  // Engine indices. Null is every file, so the link stays whole-torrent as files appear.
   const [picked, setPicked] = useState<number[] | null>(null)
   const [watchIndex, setWatchIndex] = useState<number | null>(null)
 
-  // a different torrent is a different file list, so nothing about the old selection survives
-  // keyed on the magnet, which is what identifies a subject now that it need not be in the library
   useEffect(() => { setPicked(null); setWatchIndex(null) }, [torrent?.magnet])
 
-  // the subject arrived, so the field has done its job and the empty state is behind us
   useEffect(() => { if (torrent) setInput('') }, [torrent])
 
-  // the player's own default, shown in the picker while nothing is chosen. The link leaves it to the
-  // player, which picks the same file, and does so even when the list here has not arrived yet.
-  // `pickVideoFile` answers with a position in the list it was given, and this one is pad-filtered,
-  // so it is translated back to the engine index.
+  // `pickVideoFile` answers with a position in this pad-filtered list, so it is translated back to the engine's index
   const defaultWatch = useMemo(
     () => (files?.length ? files[pickVideoFile(files)]?.index ?? 0 : 0),
     [files],
   )
   const fileIndex = watchIndex ?? defaultWatch
 
-  // every CONTENT file by its engine index, never 0..n-1: on a padded torrent those are not the same
-  // set, and the positions name other files
+  // by engine index, never 0..n-1: on a padded torrent those positions name other files
   const indices = useMemo(() => picked ?? (files?.map((f) => f.index) ?? []), [picked, files])
 
-  /**
-   * Whether Watch is on offer at all.
-   *
-   * Nothing playable means the player would open on a file it cannot play, so the choice is not
-   * offered rather than offered and broken. A magnet whose file list has not arrived keeps both,
-   * because "not known yet" is not "not video".
-   */
+  // a magnet whose file list has not arrived keeps Watch: not known yet is not the same as no video
   const watchable = canOfferWatch(files ?? undefined)
 
-  // a subject that turns out to hold nothing playable must not be left on a watch link
   useEffect(() => { if (!watchable) setMode('download') }, [watchable])
 
   const link = useMemo(
@@ -558,13 +450,11 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
   )
 
   const empty = mode === 'download' && fileCount > 0 && indices.length === 0
-  // null out of these means the magnet could not be encoded at all, which reads the same as having
-  // no magnet: say so, rather than offering a link that is not one
+  // null when the magnet cannot be encoded
   const url = (link && !empty ? embedUrl(link) : '') ?? ''
   const path = (link && !empty ? embedPath(link) : '') ?? ''
   const snippet = (link && !empty ? embedIframe(link) : '') ?? ''
 
-  // a refused clipboard is not a broken link, so the toast says which it was
   const copy = (text: string, copied: string, refused: string) => {
     navigator.clipboard.writeText(text)
       .then(() => onToast(copied))
@@ -626,9 +516,8 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
 
                   <div className="or">{intl.formatMessage({ id: 'or', defaultMessage: 'or' })}</div>
 
-                  {/* No drop handler of its own: the window listener already turns a drop anywhere
-                      into an add, and a second handler here would add the same file twice. This
-                      shows WHERE it lands and offers the picker for people who would rather click. */}
+                  {/* no drop handler of its own: the window's listener takes a drop anywhere, and a second one would
+                      add the file twice */}
                   <div className="drop" data-drop={dragging || undefined}>
                     <span>{intl.formatMessage({ id: 'Drop a .torrent file', defaultMessage: 'Drop a .torrent file' })}</span>
                     <label className="file-button">
@@ -665,17 +554,7 @@ export const ShareLinkDialog = ({ torrent, dragging, onMagnet, onFiles, onClear,
                     </div>
                   )}
 
-                  {/*
-                    * Nothing to choose between with a single file, or with a list that is not known, so
-                    * nothing is offered.
-                    *
-                    * The link is byte for byte the same either way, which is what makes this purely
-                    * a matter of not asking a question with one answer: `compileFileSelection`
-                    * returns null once the selection covers every file, and `fileIndex` is written
-                    * only for a file somebody chose, so a one-file torrent emits neither parameter
-                    * whether the controls are on screen or not. The subject line above already
-                    * says the name and "1 file".
-                    */}
+                  {/* a one-file link is the same either way: neither `files` nor `fileIndex` would be written */}
                   {fileCount < 2
                     ? null
                     : mode === 'watch'

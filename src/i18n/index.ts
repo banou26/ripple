@@ -1,8 +1,6 @@
-// Ripple's text in the viewer's language, through react-intl, as stub writes its own. Each message is written in the
-// code in English, its defaultMessage, with that English as its id (`formatjs/enforce-id` with `[content]`,
-// vite.config.ts, writes it), so English loads no catalogue; src/locales/<tag>.json holds each other language's text
-// by id, and `npm run i18n:check` keeps the two in step. A description is part of the id (`Play#verb`), which tells
-// apart two messages spelled alike. Components format with useIntl().formatMessage.
+// Each message is written in the code in English, with that English as its id, so English loads no catalogue.
+// src/locales/<tag>.json holds the other languages by id, and `npm run i18n:check` keeps the two in step. A description
+// is part of the id (`Play#verb`), which tells apart two messages spelled alike.
 
 import { parse, TYPE, type LiteralElement, type MessageFormatElement } from '@formatjs/icu-messageformat-parser'
 import { createElement, useSyncExternalStore, type ReactNode } from 'react'
@@ -15,7 +13,6 @@ import { formatLocale, isRightToLeft, keepPickedLanguage, setUnitLocale, uiLangu
 export { LANGUAGE_KEY, OFFERED, automaticLanguage, bestLanguage, formatLocale, isRightToLeft, latinDigits, readPickedLanguage, uiLanguage } from './languages'
 export type { Said } from './said'
 
-/** A language's text by message id. */
 export type Catalogue = Readonly<Record<string, string>>
 
 const cache = createIntlCache()
@@ -30,7 +27,7 @@ const glued = (element: MessageFormatElement | undefined, next: MessageFormatEle
 
 // U+2068 and U+2069 around each plain value, as <bdi> would: in a right to left sentence a Latin name otherwise takes the
 // punctuation beside it into its own order, and a size or a count opening on a digit joins the Latin word before it.
-// On the parsed message, the one place a value is told from a branch's text. Stub's own, as its catalogues are
+// On the parsed message, the one place a value is told from a branch's text.
 const isolated = (elements: MessageFormatElement[]): MessageFormatElement[] => elements.flatMap((element, i): MessageFormatElement[] =>
   element.type === TYPE.argument
     ? [{ type: TYPE.literal, value: glued(elements[i - 1], element) ? '\u2068:' : '\u2068' }, element, { type: TYPE.literal, value: '\u2069' }]
@@ -51,15 +48,14 @@ const intlOf = (language: string, locale: string, messages: Record<string, strin
   createIntl({ locale, defaultLocale: language === 'en' ? locale : 'en', messages: messages as Record<string, string> }, cache)
 
 /**
- * The page's react-intl object, which IntlRoot hands to every component's useIntl(), for text written outside a
- * component. startLanguage() replaces it, so read it where the text is shown, never at module scope.
+ * For text written outside a component. startLanguage() replaces it, so read it where the text is shown, never at module
+ * scope.
  */
 export let intl: IntlShape = intlOf('en', 'en', {})
 
 let shown = 'en'
 let starts = 0
 
-/** The language `intl` writes in: English until startLanguage() loads another, or when its catalogue failed to load. */
 export const shownLanguage = () => shown
 
 const listeners = new Set<() => void>()
@@ -68,18 +64,15 @@ const listen = (listener: () => void) => {
   return () => { listeners.delete(listener) }
 }
 
-/** Calls `listener` each time startLanguage() changes the language shown. Returns the function that stops it. */
 export const onLanguageShown = listen
 
-/** Gives every component under it the page's intl, and renders them again, in place, when startLanguage() changes it. */
 export const IntlRoot = ({ children }: { children?: ReactNode }) =>
   createElement(RawIntlProvider, { value: useSyncExternalStore(listen, () => intl) }, children)
 
-/** `said` in the language shown: one of ripple's messages with its values written in, or words shown as they came. */
 export const wordsOf = (said: Said): string => {
   if (typeof said === 'string') return said
-  // a descriptor the linter and `formatjs extract` leave alone, held in a variable: each message is read where
-  // forPage.formatMessage writes it, and its id is its English
+  // held in a variable, so the linter and `formatjs extract` leave it alone: they read the message where
+  // forPage.formatMessage writes it
   const descriptor = { id: said.message, defaultMessage: said.message }
   return intl.formatMessage(descriptor, said.values)
 }
@@ -89,16 +82,12 @@ export const wordsOf = (said: Said): string => {
 const CATALOGUES = import.meta.glob('../locales/*.json', { import: 'default' }) as Record<string, () => Promise<Catalogue>>
 
 /**
- * Shows `language` on this page from now on: loads its catalogue, makes `intl` write in it, with dates and numbers in
- * formatLocale(), marks `<html>` with its `lang` and, right to left, its `dir`, and renders IntlRoot's tree again. A
- * catalogue that fails to load, or takes over 3 seconds, leaves the page in English until the next start, and a start
- * a later one overtook changes nothing. Returns the new `intl`.
+ * Shows `language` on this page from now on. A catalogue that fails to load, or takes over 3 seconds, leaves the page in
+ * English until the next start, and a start that a later one overtook changes nothing.
  */
 export const startLanguage = async ({ language = uiLanguage(), languages, catalogues = CATALOGUES, html = globalThis.document?.documentElement }: {
   language?: string
-  /** The browser's languages, which formatLocale() reads. */
   languages?: readonly string[]
-  /** Each catalogue's loader by its path, `../locales/<tag>.json`. */
   catalogues?: Readonly<Record<string, () => Promise<Catalogue>>>
   html?: HTMLElement
 } = {}) => {
@@ -124,8 +113,8 @@ export const startLanguage = async ({ language = uiLanguage(), languages, catalo
 }
 
 /**
- * Keeps `language` picked on this device, or Automatic with undefined, and shows the page in uiLanguage()'s answer at
- * once, in place: no reload, so the engine and its peers carry on. Other tabs take it on their next load.
+ * Undefined is Automatic. In place, with no reload, so the engine and its peers carry on; other tabs take it on their
+ * next load.
  */
 export const pickLanguage = (language: string | undefined) => {
   keepPickedLanguage(language)

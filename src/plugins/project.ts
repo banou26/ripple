@@ -12,10 +12,7 @@ import { currentLocation } from '../torrent/save-location'
 import { readTorrentFile } from '../torrent/torrent-file'
 import { contentFiles } from '../torrent/types'
 
-/**
- * A tracker's address as its scheme, host and port alone. A private tracker puts the member's key in the path, the
- * query or the user part, so nothing past the host ever reaches a plugin. Null for anything that is no tracker url.
- */
+/** Never anything past the host: a private tracker puts the member's key in the path, the query or the user part. */
 export const trackerOrigin = (url: string): string | null => {
   try {
     const parsed = new URL(url)
@@ -26,15 +23,11 @@ export const trackerOrigin = (url: string): string | null => {
   }
 }
 
-/** What the .torrent this device keeps says: whether it is private, and its trackers. Null when none is kept. */
 export type Kept = { private: boolean, trackers: string[] } | null
 
 const kept = new Map<string, Exclude<Kept, null>>()
 
-/**
- * The kept .torrent's facts for `infoHash`. One kept for an info hash never changes, so a found one is remembered;
- * a miss is read again, since the metadata of a magnet add lands later.
- */
+/** Kept for good, as one info hash's never changes. A miss is read again: a magnet's metadata lands later. */
 export const keptOf = async (infoHash: string): Promise<Kept> => {
   const known = kept.get(infoHash)
   if (known) return known
@@ -46,7 +39,6 @@ export const keptOf = async (infoHash: string): Promise<Kept> => {
   return facts
 }
 
-/** The kept .torrent itself, only when it says it is not private. */
 export const publicTorrentFile = async (infoHash: string): Promise<Uint8Array | null> => {
   const facts = await keptOf(infoHash)
   if (facts?.private !== false) return null
@@ -69,8 +61,8 @@ const STATE: Record<TorrentState, PluginState> = {
 const unique = <T>(values: (T | null)[]) => [...new Set(values.filter((v): v is T => v !== null))]
 
 /**
- * `t` as a plugin sees it: a fixed list of fields copied, never the row, so a field added to a row reaches no plugin
- * until it is named here. Trackers cross as origins, and whole only in the magnet of a torrent known not to be private.
+ * A fixed list of fields and never the row, so a field added to a row reaches no plugin until it is named here. Trackers
+ * cross as origins, and whole only in the magnet of a torrent known not to be private.
  */
 export const toPluginTorrent = (t: Torrent & { infoHash: string }, groups: readonly TorrentGroup[], facts: Kept): PluginTorrent => {
   const known = facts?.private ?? null

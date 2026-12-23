@@ -4,19 +4,13 @@ import { useIntl } from 'react-intl'
 import { automaticLanguage, OFFERED, onLanguageShown, readPickedLanguage } from '../i18n'
 import { setSetting } from '../torrent/settings-sync'
 
-/**
- * `tag`'s name in `locale`, its own by default, as a menu row writes it: CLDR names a language as written mid-sentence
- * (`français`), and a menu starts it with a capital, as CLDR's uiListOrMenu context does for these languages.
- */
+// CLDR names a language as written mid-sentence (`français`), and a menu starts it with a capital, as CLDR's
+// uiListOrMenu context does for these languages
 export const languageName = (tag: string, locale = tag) => {
   const name = new Intl.DisplayNames([locale], { type: 'language' }).of(tag) ?? tag
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1)
 }
 
-/**
- * The language ripple's text is shown in, as stub's Settings offers it: Automatic, naming the language the browser's
- * give, then each offered one in its own name. A pick shows at once, in place.
- */
 export const LanguageSelect = () => {
   const intl = useIntl()
   const [picked, setPicked] = useState(() => readPickedLanguage() ?? '')

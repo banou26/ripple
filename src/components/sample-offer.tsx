@@ -6,17 +6,12 @@ import { getHumanReadableByteString } from '../utils/bytes'
 
 const SINTEL_BYTES = 129_000_000
 
-/**
- * The first-run offer of a sample torrent, drawn as a row of the list it would join.
- *
- * Deliberately NOT a `.torrent`: the end-to-end specs count and click rows by that class. Answered
- * once: the ref drops a second press landing before the re-render that takes the row away.
- */
+// not a `.torrent` row: the end-to-end specs count and click rows by that class
 export const SampleOffer = ({ onAnswer }: {
-  /** True adds the sample. */
   onAnswer: (add: boolean) => void
 }) => {
   const intl = useIntl()
+  // drops a second press that lands before the row goes
   const answered = useRef(false)
 
   const answer = (add: boolean) => {

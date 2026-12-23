@@ -10,54 +10,21 @@ import {
   BORDER, BORDER_STRONG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG, FOCUS_RING, TEXT, TEXT_MUTED,
 } from '../theme'
 
-/**
- * The menu pattern, and the two surfaces built on it.
- *
- * Built rather than borrowed because the route had no menu primitive at all, and a context menu
- * that only works with a mouse is not a menu, it is a trap: everything in it has to be reachable
- * some other way or the feature does not exist for anyone navigating by keyboard.
- *
- * So this implements the menu pattern properly. Roving focus with the arrow keys, Home and End,
- * Escape to close and return focus to whatever opened it, and `menuitemcheckbox` /
- * `menuitemradio` with real `aria-checked` rather than a tick drawn in a span.
- *
- * `MenuSurface` is that behaviour with nothing in it. `ContextMenu` is the right-click menu, which
- * is what the file was originally, and its shape is deliberately unchanged.
- */
-
 export type MenuPosition = { x: number, y: number }
 
 /**
- * Where a menu goes, and it is not one question.
- *
- * A POINTER menu is pinned to a coordinate the page can move out from under, so it flips at an edge
- * rather than clamping (clamping slides it under the cursor that is about to be released) and it
- * closes when anything scrolls.
- *
- * A menu UNDER a control is pinned to the control: it end-aligns with it (or start-aligns, for a
- * control on the left of its row), flips across it rather than over it, slides sideways to stay on
- * screen, and repositions rather than closing, because there is no pointer for it to land under.
+ * A pointer menu flips at an edge, since clamped it would slide under the cursor, and closes when anything scrolls. A
+ * menu under a control lines up with it, flips across it, slides to stay on screen and follows it.
  */
 export type MenuPlacement =
   | { kind: 'pointer', at: MenuPosition }
-  /**
-   * The control this hangs from, read live rather than measured once by the caller.
-   *
-   * A ref, not a rect. The broker's docked header mode writes an important margin-top on <html>
-   * plus a matching --fkn-inset-top, which moves every in-flow box down and emits no event at all.
-   * A rect captured at open would leave the menu floating where the trigger used to be.
-   */
+  // a ref and not a rect: the broker's docked header moves the page down (a margin on <html>) and fires no event
   | { kind: 'under', of: RefObject<HTMLElement | null>, align?: 'start' | 'end' }
 
 const MARGIN = 8
-/** The gap between a trigger and the menu it opens, so the two read as separate surfaces. */
 const GAP = 6
 
-/**
- * Where to put a menu of this size, or null when the trigger has gone.
- *
- * Pure and exported so the arithmetic can be checked without a browser, a menu or a pointer.
- */
+/** Null when the control has gone. */
 export const place = (placement: MenuPlacement, box: { width: number, height: number }): MenuPosition | null => {
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -74,19 +41,15 @@ export const place = (placement: MenuPlacement, box: { width: number, height: nu
   }
   const anchor = placement.of.current?.getBoundingClientRect()
   if (!anchor) return null
-  // End-aligned with the trigger, then slid back inside the viewport. Sliding is safe here and is
-  // not safe for a pointer menu: nothing is hovering the place it slides to. A trigger is not
-  // always flush right, so the clamp is not decoration.
   const wanted = (placement.align === 'start') !== rtl ? anchor.left : anchor.right - box.width
   const x = Math.min(Math.max(MARGIN, wanted), Math.max(MARGIN, vw - box.width - MARGIN))
   const below = anchor.bottom + GAP
-  // ACROSS the trigger, never over it. The pointer branch subtracts the height from a POINT, which
-  // for a control lands the menu on top of the thing that opened it.
   const above = anchor.top - GAP - box.height
   const y = below + box.height + MARGIN > vh && above >= MARGIN ? above : below
   return { x, y }
 }
 
+// `:disabled` is an opacity: the tick sets a colour of its own, so a disabled text colour would leave it fully lit
 export const menuStyle = css`
   position: fixed;
   z-index: 2000;
@@ -96,10 +59,6 @@ export const menuStyle = css`
   overflow-y: auto;
   padding: 6px;
   border-radius: 8px;
-  /* The border is the whole elevation now, and it has to be, because ELEVATED_BG is barely a step
-     above the panels this opens over: on its own the menu would read as part of the page. The 48px
-     drop shadow that used to do the lifting is gone with the rest of the soft effects, and a
-     hairline that holds at any contrast setting is the honest trade. */
   border: 1px solid ${BORDER_STRONG};
   background: ${ELEVATED_BG};
   color: ${TEXT};
@@ -121,7 +80,6 @@ export const menuStyle = css`
   }
 
   &:focus {
-    /* the container takes focus on open, and a ring around the whole menu is noise */
     outline: none;
   }
 
@@ -145,19 +103,10 @@ export const menuStyle = css`
     }
 
     &:focus-visible {
-      /* The only thing that says "the arrow keys are on this row" rather than "the mouse happens to
-         be over it": the rule above hands both states the same fill and kills the outline for both.
-         Brightness is all that is left to carry it, so the ring is the loudest value in the palette
-         and its width is not up for negotiation. */
       box-shadow: inset 0 0 0 2px ${FOCUS_RING};
     }
 
     &:disabled {
-      /* Still opacity rather than a disabled text colour, because it dims the tick and the label
-         together. A colour set here would only reach the tick by inheritance, and the .tick rule
-         below declares its own, so the glyph would stay fully lit on a row nobody can press. Not a
-         cascade tie: the two rules match different elements, so specificity and source order never
-         come into it. Opacity applies to the rendered subtree and cannot be opted out of that way. */
       opacity: 0.45;
       cursor: default;
     }
@@ -170,9 +119,6 @@ export const menuStyle = css`
       flex: none;
       width: 14px;
       text-align: center;
-      /* The glyph's presence is the whole signal, so it only has to be as bright as the label beside
-         it. It used to be amber, which made an unchecked row's neighbour look like the loud thing on
-         screen; matching the label puts the emphasis back on the row. */
       color: ${TEXT};
     }
 
@@ -186,8 +132,6 @@ export const menuStyle = css`
 const TICK = { radio: '●', check: '✓' }
 
 const Tick = ({ on, radio }: { on: boolean, radio?: boolean }) => (
-  // decorative: aria-checked on the button is what a screen reader reads, and a second
-  // announcement of the same fact is worse than none
   <span className="tick" aria-hidden="true">{on ? TICK[radio ? 'radio' : 'check'] : ''}</span>
 )
 
@@ -208,14 +152,11 @@ export const MenuItems = ({
         <div className="group" key={group.id} role="group" aria-label={group.label}>
           <label dir={group.typed ? 'auto' : undefined}>{group.label}</label>
           {group.items.map((item) => {
-            // `key` is deliberately NOT in here. React warns when a key arrives by spread, and the
-            // reconciliation it drives is what keeps each row's DOM node, and therefore the focus
-            // on it, alive across the re-render the page performs twice a second.
+            // `key` is not in here: React warns about one that arrives by spread
             const common = {
               type: 'button' as const,
               disabled: !!item.disabled,
               title: itemLabel(item, intl),
-              // a menu manages focus itself, so only the active item is in the tab order
               tabIndex: -1,
             }
             if (item.kind === 'toggle') {
@@ -275,15 +216,12 @@ export const MenuSurface = ({
 }) => {
   const ref = useRef<HTMLDivElement | null>(null)
   const [pos, setPos] = useState<MenuPosition>(
-    // the pointer has somewhere to start; a control's menu is placed before paint by the effect
-    // below, so where it sits for that one un-painted frame does not matter
+    // a control's menu is placed before paint, by the layout effect below
     placement.kind === 'pointer' ? placement.at : { x: -9999, y: -9999 },
   )
 
-  // Read through a ref so the listeners below can be attached once and still see the current value.
-  // Written during render rather than in an effect: the placement is read by a LAYOUT effect, which
-  // runs before passive effects, so mirroring it passively leaves that read one render stale and a
-  // menu moved to a new anchor is placed at the previous one.
+  // Written during render: the layout effect that reads it runs before passive ones, so a mirror kept by an effect would
+  // place a moved menu at its previous anchor.
   const placementRef = useRef(placement)
   placementRef.current = placement
   // a mounted surface never changes kind, so this can be read inside listeners attached once
@@ -296,23 +234,14 @@ export const MenuSurface = ({
     if (next) setPos(next)
   }, [])
 
-  // Before paint, so the menu is never seen at the unplaced position. useEffect would show one
-  // frame in the wrong place, which on a menu that opens under the cursor is very visible.
   useLayoutEffect(
     reposition,
-    // the numbers, never the object: the page hands this component a fresh literal twice a second
+    // the numbers and not the object, which the page makes anew twice a second
     [reposition, placement.kind === 'pointer' ? placement.at.x : 0, placement.kind === 'pointer' ? placement.at.y : 0],
   )
 
-  /**
-   * A control's menu follows its control instead of closing.
-   *
-   * The case this exists for emits no event of its own: the broker's docked header writes an
-   * important margin-top on <html> plus --fkn-inset-top, and every in-flow box moves down. What it
-   * DOES do is change <html>'s height, which is `calc(100% - var(--fkn-inset-top))`, and <body> is
-   * `height: 100%` of that, so observing the body catches it. A window resize resizes the body too,
-   * which is why there is no separate resize handler on this path.
-   */
+  // The broker's docked header fires no event, but it shortens <html>, and <body> is 100% of that, so its size tells. A
+  // window resize changes it too.
   useEffect(() => {
     if (pinned) return
     const observer = new ResizeObserver(() => reposition())
@@ -320,29 +249,10 @@ export const MenuSurface = ({
     return () => observer.disconnect()
   }, [pinned, reposition])
 
-  /**
-   * ONCE, on mount, and never again.
-   *
-   * This is the whole reason the effects here are split up. The engine broadcasts state twice a
-   * second, which re-renders the page, which hands this component a fresh `onClose` closure and a
-   * freshly built `groups` array every time. An effect that focuses and lists `onClose` in its
-   * deps therefore re-runs twice a second and drags focus back, so a user arrowing down the menu
-   * watches their selection snap back to the top about once a second. Reported from the live site,
-   * and invisible to a test that never re-renders.
-   *
-   * The CONTAINER, not the first item: a ring on the first usable row reads as a choice the user
-   * did not make, and the arrow keys move into the list from here anyway.
-   *
-   * preventScroll, or focusing scrolls the element into view, that scroll reaches the close handler
-   * below, and the menu shuts itself in the frame it opened.
-   *
-   * The cleanup hands focus BACK, which this file's docblock has claimed since it shipped and the
-   * code never did: without it, closing a menu drops focus on the body and the next Tab starts from
-   * the top of the document. Same shape as modal.tsx, with two guards it does not need. The opener
-   * can be GONE by the time the menu closes, because disconnecting replaces the account tag with
-   * the connect button, and focusing a detached node drops focus on the floor rather than leaving
-   * it be. And something else may have claimed focus in the same commit, which is not ours to take.
-   */
+  // Once, on mount: the page re-renders twice a second with a new `onClose`, and an effect that lists it would take the
+  // focus back each time. The container and not the first row, which would read as chosen. preventScroll, since a scroll
+  // reaches the handler below and closes the menu. The cleanup leaves the focus alone where the opener has gone (the
+  // account's tag, once disconnected) or something else took it.
   useEffect(() => {
     const el = ref.current
     const opener = document.activeElement
@@ -356,27 +266,14 @@ export const MenuSurface = ({
     }
   }, [])
 
-  // read through a ref so the listeners below can be attached once and still call the current one
   const onCloseRef = useRef(onClose)
   useEffect(() => { onCloseRef.current = onClose })
 
   useEffect(() => {
     const onClose = () => onCloseRef.current()
-    /*
-     * Read off the DOM rather than a registry, so a hand-written row counts exactly as much as one
-     * MenuItems built. `[role^="menuitem"]` covers menuitem, menuitemcheckbox and menuitemradio.
-     */
     const enabled = () => [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])]
       .filter((el) => !el.matches(':disabled, [aria-disabled="true"]'))
 
-    /**
-     * Focus a row without letting the browser scroll it into view.
-     *
-     * The menu scrolls internally once the list is long, and a scroll inside it would otherwise
-     * reach the close handler below, so arrowing past the visible rows would shut the menu.
-     * `scrollIntoView` with `block: 'nearest'` does the same job without emitting a scroll the
-     * window hears.
-     */
     const focusItem = (el: HTMLElement | undefined) => {
       if (!el) return
       el.focus({ preventScroll: true })
@@ -392,24 +289,15 @@ export const MenuSurface = ({
         e.preventDefault()
         e.stopPropagation()
         if (!list.length) return
-        // -1 is the container still holding focus, where down means the first row and up means the
-        // last. Falling through to the wrap arithmetic would send up to the second-to-last instead.
+        // -1: the container has the focus, and the arithmetic below would send Up to the second to last row
         if (here < 0) { focusItem(e.key === 'ArrowDown' ? list[0] : list[list.length - 1]); return }
         const step = e.key === 'ArrowDown' ? 1 : -1
-        // wraps, which is what a menu does and what makes a long list usable from the bottom
         focusItem(list[(here + step + list.length) % list.length])
         return
       }
       if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); focusItem(list[0]); return }
       if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); focusItem(list[list.length - 1]); return }
-      /*
-       * Space, on whatever row holds focus.
-       *
-       * A button does this for free, so it was invisible while every row was one. A row can now be
-       * an anchor, and an anchor takes Enter only, so two rows that look identical would answer
-       * differently to the same key with nothing on screen to explain it. Routed through click() so
-       * the row's own handler and href do the work.
-       */
+      // a row can be an anchor, which takes Enter only
       if (e.key === ' ') {
         const el = document.activeElement
         if (el instanceof HTMLElement && ref.current?.contains(el) && el.matches('[role^="menuitem"]')) {
@@ -428,29 +316,12 @@ export const MenuSurface = ({
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node
       if (ref.current?.contains(target)) return
-      /*
-       * The trigger's own press is not "outside".
-       *
-       * This listener is on the CAPTURE phase, so without the clause the press closes the menu and
-       * the click that follows reopens it, and the control that opens the menu can never close it.
-       * A pointer menu never hit this: its opener is a coordinate, not an element anyone presses a
-       * second time.
-       */
+      // the control's own press is not outside: closed here, the click that follows would open the menu again
       const placement = placementRef.current
       if (placement.kind === 'under' && placement.of.current?.contains(target)) return
       onClose()
     }
-    /**
-     * A menu anchored to a viewport coordinate is wrong the moment the page under it scrolls, so it
-     * closes rather than following. `true` for the capture phase: the scroll may be inside the
-     * panel the menu was opened over, and a scroll event on an inner element does not bubble.
-     *
-     * Its OWN scrolling is not that. The list scrolls internally once it is long enough, and
-     * closing on that would make a long menu impossible to reach the bottom of.
-     *
-     * A control's menu does neither. It follows its control instead (see the ResizeObserver above),
-     * and the header it hangs from sits outside the scrolling list anyway.
-     */
+    // on the capture phase, since a scroll inside a panel does not bubble
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && ref.current?.contains(e.target)) return
       onClose()
@@ -468,8 +339,6 @@ export const MenuSurface = ({
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onScroll)
     }
-    // attached once: re-attaching on every render is what re-ran the focus above, and these
-    // listeners have no reason to churn either
   }, [pinned])
 
   return (
@@ -478,11 +347,9 @@ export const MenuSurface = ({
       ref={ref}
       role="menu"
       aria-label={label}
-      // focusable so the menu itself can hold focus without any row looking chosen
       tabIndex={-1}
       style={{ left: pos.x, top: pos.y }}
-      // the menu owns the right button too: a second right-click inside it should not stack
-      // another menu on top of this one
+      // a right click inside must not open a second menu over this one
       onContextMenu={pinned ? (e) => e.preventDefault() : undefined}
     >
       {children}
@@ -490,7 +357,6 @@ export const MenuSurface = ({
   )
 }
 
-/** The right-click menu, which is what this file was before anything else needed the behaviour. */
 export const ContextMenu = ({
   groups, at, label, onClose,
 }: {

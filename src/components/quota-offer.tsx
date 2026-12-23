@@ -5,11 +5,8 @@ import { Tooltip } from 'react-tooltip'
 
 import { BORDER, BORDER_STRONG, CONTROL_BG, CONTROL_HOVER_BG, ELEVATED_BG, FOCUS_RING, TEXT } from '../theme'
 
-/*
- * The chip of a hint, with its arrow. The colours are react-tooltip's own variables and the padding and radius carry
- * !important for the reason hint.tsx gives: its sheet lands after emotion's and wins every tie. The words take their
- * size on the box inside for the same reason, as the chip's own font-size is react-tooltip's 90%.
- */
+// react-tooltip's sheet lands after emotion's and wins every tie (hint.tsx), hence its own variables, the !important and
+// the font size on .offer rather than on the chip, whose own is 90%
 const style = css`
   --rt-color-dark: ${ELEVATED_BG};
   --rt-color-white: ${TEXT};
@@ -64,7 +61,7 @@ const style = css`
   }
 `
 
-/* Inside the player every size is in its own unit, as the rest of its chrome is: rem belongs to the page framing it. */
+// inside the player every size is in its unit, since rem belongs to the page framing it
 const playerStyle = css`
   max-width: min(calc(32 * var(--mp-unit)), calc(100vw - calc(2.4 * var(--mp-unit))));
   padding: calc(0.8 * var(--mp-unit)) calc(1 * var(--mp-unit)) !important;
@@ -92,10 +89,8 @@ const playerStyle = css`
 `
 
 /**
- * What the VPN's switch offers once the FKN quota is used up: to switch the VPN off, which nothing meters. Drawn under
- * the element whose id is `anchor`, with an arrow to it, or to the part of it `pointAt` selects, and open until
- * answered; an answer given with the focus in it hands the focus to that element. `onAnswer(true)` is Turn off VPN.
- * `inPlayer` draws it in the player's top row, at its end and in its unit.
+ * Open until answered: `onAnswer(true)` is Turn off VPN. Drawn under the element whose id is `anchor`, with its arrow to
+ * the part `pointAt` selects. An answer given with the focus in it hands the focus to that element.
  */
 export const QuotaOffer = ({ anchor, pointAt, onAnswer, inPlayer }: {
   anchor: string
@@ -119,8 +114,8 @@ export const QuotaOffer = ({ anchor, pointAt, onAnswer, inPlayer }: {
       imperativeModeOnly
       clickable
       role="status"
-      /* Aligned to an edge of the switch rather than centred on it: floating-ui moves a centred box that runs past the
-         window to the switch's SIDE, where an aligned one is first tried against the other edge. */
+      // on an edge of the switch, not its centre: floating-ui moves a centred box that runs past the window to the
+      // switch's side, where an aligned one is first tried against the other edge
       place={inPlayer ? 'bottom-end' : 'bottom-start'}
       positionStrategy={inPlayer ? 'absolute' : 'fixed'}
       border={`1px solid ${BORDER_STRONG}`}

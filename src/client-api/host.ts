@@ -19,12 +19,9 @@ import type { StorageFull } from '../torrent/storage-budget'
 import { readTorrentFile } from '../torrent/torrent-file'
 import { snapshotState } from '../torrent/use-torrents'
 
-/** How long an add waits for the worker's answer before failing. */
 const ADD_ANSWER_MS = 60_000
 
-/** Host-side RPC handler bound to one `ripple-client@1` connection. */
 export type ConnectionHub = RippleHub & {
-  /** Releases every caller-owned viewer, subscription, and pending read on disconnect. */
   dispose: () => void
 }
 
@@ -94,9 +91,8 @@ const contentEntries = (snap: TorrentSnapshot | undefined) =>
     : []
 
 /**
- * Creates a strictly caller-scoped RPC hub for a single third-party connection.
- * Every torrent added here stays temporary (`ephemeral: true`), is isolated to `owned`,
- * and is cleaned up without disturbing the user's saved library when released or closed.
+ * The hub of one connection. What it adds stays temporary and is its own: a release or a closed connection never
+ * touches the person's saved library.
  */
 export const createConnectionHub = (getClient: () => TorrentClient = getTorrentClient): ConnectionHub => {
   let client: TorrentClient | null = null
@@ -272,7 +268,7 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
         }
       }),
       c.onEngineReset(() => {
-        // its numbers name other torrents in the next engine
+        // these name the old engine's handles, which the next one gives to other torrents
         latestSnapshots = []
         // the next engine says these again when they still hold
         fatalError = null
@@ -476,9 +472,8 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
       if (parsedMagnet !== null) {
         activeClient.addMagnet(parsedMagnet, { ephemeral: true, hold: true, addId })
       } else if (torrentBytes !== null) {
-        // addTorrentFile transfers the Uint8Array buffer to the worker, so send a fresh slice.
-        // Do not pass wanted or sequential: worker.ts persists those globally, while third-party
-        // selections and sequential streaming are driven exclusively per connection by syncViewers.
+        // a fresh slice, since addTorrentFile transfers the buffer to the worker. No `wanted` or `sequential`: worker.ts
+        // keeps those for everyone, while a caller's own are driven per connection by syncViewers
         activeClient.addTorrentFile(torrentBytes.slice(), {
           ephemeral: true,
           savePath: cacheSavePathFor(infoHash),
@@ -669,17 +664,13 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
   }
 }
 
-/**
- * Registers Ripple's `onConnect` package host for `ripple-client@1`, refusing any unknown protocol
- * and releasing each caller's resources when its connection closes.
- */
 export const createClientHost = (deps?: {
   getClient?: () => TorrentClient
   onConnect?: typeof onConnect
 }) => {
   const getClient = deps?.getClient ?? getTorrentClient
   const listen = deps?.onConnect ?? onConnect
-  // Intentionally do not require info.brokered: any framing origin already matches /watch and stays origin-partitioned.
+  // `info.brokered` is not required on purpose: any framing origin already matches /watch and stays origin-partitioned
   return listen((info, { closed }) => {
     if (info.protocol !== CLIENT_PROTOCOL_TAG) {
       throw new Error(`unsupported protocol ${String(info.protocol)}`)
@@ -703,7 +694,6 @@ export const createClientHost = (deps?: {
 
 let hostStarted = false
 
-/** Starts the `ripple-client@1` package host at most once in this frame. */
 export const startClientHost = (): void => {
   if (hostStarted) return
   hostStarted = true

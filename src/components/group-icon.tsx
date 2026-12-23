@@ -44,6 +44,8 @@ export const presetIconLabel = (icon: PresetIconId, intl: ReturnType<typeof useI
   }
 }
 
+// `.folder-tab` is 8px tall over 7px of padding, so it covers the body's top border and the two read as one shape.
+// `.folder-cover` is out of the flow, so a thumbnail's own size never sets the height of the row.
 const groupPosterStyle = css`
   position: relative;
   display: flex;
@@ -54,7 +56,6 @@ const groupPosterStyle = css`
   box-sizing: border-box;
   padding-top: 7px;
 
-  /* Overlaps .folder-body by 1px so the tab and folder frame read as one unbroken container. */
   .folder-tab {
     position: absolute;
     top: 0;
@@ -90,7 +91,6 @@ const groupPosterStyle = css`
     svg { flex: none; }
   }
 
-  /* Absolute inset decouples intrinsic thumbnail dimensions from the card row height. */
   .folder-cover {
     position: absolute;
     inset: 0;
@@ -139,7 +139,6 @@ const groupPosterStyle = css`
   }
 `
 
-/** Renders a group row's poster inside a tabbed folder frame: custom image, preset icon, 2x2 thumbnail grid (for 1 to 4 thumbnails), or a Folder fallback. */
 export const GroupPoster = ({
   groupId,
   icon,
@@ -250,7 +249,6 @@ const miniGridStyle = css`
   }
 `
 
-/** Compact inline icon for table group rows. */
 export const GroupMiniIcon = ({
   groupId,
   icon,

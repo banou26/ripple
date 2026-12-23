@@ -21,31 +21,23 @@ import { Modal } from './modal'
 import { QuotaOffer } from './quota-offer'
 
 export type VpnSwitching = {
-  /** False where the VPN cannot be switched off: its state is all there is to draw. */
+  /** False where the VPN cannot be switched off, which leaves only its state to draw. */
   available: boolean
-  /**
-   * What a switch draws: off the moment that is chosen, on only once the engine is behind the relay, since peers
-   * see the address until it is.
-   */
+  /** On only once the engine is behind the relay, since peers see the address until it is; off as soon as chosen. */
   on: boolean
   /** What the engine says of itself, or that it has yet to follow the choice. Null until an engine has said. */
   status: VpnStatus | null
-  /** A press of the switch: on at once, off once the warning is answered, or at once where a person asked not to see it again. */
+  /** On at once; off once the warning is answered, or at once where a person asked not to see it again. */
   press: () => void
   /** Answers the warning while it shows, and is null otherwise. */
   answer: ((off: boolean, remember: boolean) => void) | null
   /**
-   * Answers the offer to switch the VPN off, made while it is on and the FKN quota is used up, and is null while there
-   * is none to make: not before the relay's next day once answered, which switching off by the switch itself also
-   * does. True presses the switch, warning and all.
+   * Answers the offer to switch off once the FKN quota is used up, null while there is none. Answered, or taken by the
+   * switch itself, it stays away until the relay's next day. True presses the switch, warning and all.
    */
   offer: ((off: boolean) => void) | null
 }
 
-/**
- * The VPN's switch, for every torrent of this browser storage, as one answer each surface draws its own way: the
- * library and the download page as a labelled switch (`VpnSwitch`), the player as an icon in its top row.
- */
 export const useVpnSwitch = (
   reachable: Reachability | null,
   transport: EngineTransport | null | undefined,
@@ -64,7 +56,7 @@ export const useVpnSwitch = (
     setAnswered(quotaDay())
   }
   const choose = (next: boolean) => {
-    // switching off by the switch itself takes the offer too, or it comes straight back when the VPN is switched on again
+    // the switch itself takes the offer too, or it comes straight back once the VPN is on again
     if (!next && due) answerOffer()
     void setVpn(next)
     // read back: a browser that refused to store it keeps the choice it had
@@ -102,7 +94,7 @@ export const useVpnSwitch = (
   }
 }
 
-/* A player in a phone held upright is some 200px tall: there the card is drawn smaller, its actions side by side. */
+// a player in a phone held upright is some 200px tall: there the card is smaller, its actions side by side
 const warningStyle = css`
   p + p {
     margin-top: 8px;
@@ -138,10 +130,6 @@ const warningStyle = css`
   }
 `
 
-/**
- * What switching the VPN off asks first. `inline` draws it inside the player, which in fullscreen shows nothing
- * outside itself.
- */
 export const VpnWarning = ({ onAnswer, inline, lead, rememberable = true }: {
   onAnswer: (off: boolean, remember: boolean) => void
   inline?: boolean
@@ -187,7 +175,6 @@ export const VpnWarning = ({ onAnswer, inline, lead, rememberable = true }: {
   )
 }
 
-/** Asks local confirmation before applying a synced remote `vpn: false` choice to this browser. */
 export const VpnSyncPrompt = ({ onAnswer }: { onAnswer: (off: boolean) => void }) => {
   const intl = useIntl()
   return (
@@ -203,9 +190,8 @@ export const VpnSyncPrompt = ({ onAnswer }: { onAnswer: (off: boolean) => void }
 }
 
 /**
- * Gives a word the room of the widest one it can show, so a change of state moves nothing beside it. `data-room`
- * carries every word, one per line, laid under it with no height: the box is as wide as the widest in whatever
- * font and language draw the page, which no width written here could be. For an element drawn as a grid.
+ * Room for the widest word a grid element can show, so a change of state moves nothing beside it: `data-room` carries
+ * every word, one per line, laid under it with no height, in whatever font and language draw the page.
  */
 export const wordRoom = css`
   &::after {
@@ -218,14 +204,8 @@ export const wordRoom = css`
   }
 `
 
-/*
- * Self contained: it is mounted in the library's strip and in the download page's header, which share no rule.
- *
- * Unreachable is WARN rather than DANGER because nothing has failed: the tunnel is simply not up, which is
- * recoverable, and the palette spends DANGER on outcomes rather than states. Every state carries a different
- * WORD as well as a different colour, so the readout still separates without one. Off and Waiting take no colour:
- * somebody chose them.
- */
+// `strong:empty` keeps the line before an engine has said a word, with the words themselves at no width: in 1lh it would
+// be the first font's line, and a word in a fallback font, as Japanese is, stands 4px taller
 const style = css`
   flex: none;
   display: flex;
@@ -253,11 +233,6 @@ const style = css`
     color: ${TEXT};
     ${wordRoom}
 
-    /*
-     * Before an engine has said a word the same words keep the line, on one line with no width, so the first
-     * word moves nothing under the switch. Written in 1lh it would be the first font's line, and a word drawn
-     * in a fallback font, as Japanese is, stands 4px taller.
-     */
     &:empty::before {
       content: attr(data-room);
       width: 0;
@@ -271,7 +246,6 @@ const style = css`
   &.error strong { color: ${WARN}; }
 
   &[role='switch'] {
-    /* a 40px target, without the header growing by it */
     margin: -3px -8px;
     padding: 3px 8px;
     border: 0;
@@ -289,7 +263,6 @@ const style = css`
     }
   }
 
-  /* logical sizes and margins, so the thumb and the word swap sides with the direction of the text */
   .track {
     flex: none;
     box-sizing: border-box;
@@ -324,10 +297,6 @@ const style = css`
   }
 `
 
-/**
- * The VPN's switch with its state, or its state alone where the VPN cannot be switched off. `quota` is the page's own
- * reading of the FKN quota, null where it has none: the offer to switch off once it is used up hangs under the switch.
- */
 export const VpnSwitch = ({ reachable, transport, quota }: {
   reachable: Reachability | null
   transport?: EngineTransport | null
@@ -337,7 +306,7 @@ export const VpnSwitch = ({ reachable, transport, quota }: {
   const vpn = useVpnSwitch(reachable, transport, quota)
   const anchor = useId()
   const { status } = vpn
-  // with no switch to draw, nothing known yet is not the same as off, and claiming off would invent a fault out of a gap
+  // with no switch to draw, unknown is not off
   if (!vpn.available && !status) return null
 
   const fault = status?.state === 'healing' || status?.state === 'unreachable'

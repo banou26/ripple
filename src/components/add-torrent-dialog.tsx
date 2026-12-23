@@ -21,21 +21,8 @@ import {
 import { plainName } from '../torrent/magnet'
 import { getHumanReadableByteString } from '../utils/bytes'
 
-/**
- * What is in this torrent, and which of it do you want?
- *
- * Ripple's own Modal shell, matching the other two dialogs. Deliberately not `showModal()`: that
- * puts an element in the top layer, above @fkn/lib's broker frame, so an FKN prompt raised while
- * this was open could not be answered.
- *
- * It is the same dialog for two arrivals that feel different. A torrent the person added themselves
- * only gets it when they have asked for it, since it is friction in front of a question whose answer
- * is usually "all of it, now". A torrent arriving from another site through `/add` ALWAYS gets it,
- * because that one is a proposal from a stranger and this is where they agree to it. Hence
- * `external`, which changes the wording and hides the "do not ask again" checkbox: a setting that
- * could switch off the consent step for links from anywhere is not one worth offering.
- */
-
+// `.primary` sets its hover colours again: `button:hover:not(:disabled)` out-specifies it, and would put a light label
+// on the light fill
 const style = css`
   width: 100%;
   display: flex;
@@ -48,9 +35,6 @@ const style = css`
     display: flex;
     flex-direction: column;
     background: ${SURFACE_BG};
-    /* The stronger edge, matching torrent-options-dialog. This card used to lean on a 64px drop
-       shadow for its separation from the page; the shadow is gone, so the border does that job
-       alone now, and it does it at any contrast setting. */
     border: 1px solid ${BORDER_STRONG};
     border-radius: 8px;
     color: ${TEXT};
@@ -117,10 +101,6 @@ const style = css`
     &:last-child { border-bottom: none; }
     &:hover { background: ${HOVER_WASH}; }
 
-    /* Native checkboxes, so leaving this out does not make them neutral: it hands them back to the
-       UA, which under color-scheme: dark paints checked boxes in the platform accent, usually blue.
-       A near-white accent also gets the tick rendered dark on light, the highest contrast the
-       native control offers, which matters in a list that can run to hundreds of rows. */
     input { accent-color: ${EMPHASIS}; flex-shrink: 0; }
 
     .path {
@@ -136,9 +116,6 @@ const style = css`
       font-variant-numeric: tabular-nums;
     }
 
-    /* Muted rather than faint: this row is the point of the picker, it says what you are NOT
-       taking, and the line-through has already eaten into the glyphs. The strike carries the
-       meaning, so the colour only has to step down, not disappear. */
     &.off .path { color: ${TEXT_MUTED}; text-decoration: line-through; }
   }
 
@@ -169,7 +146,6 @@ const style = css`
     cursor: pointer;
     line-height: 1.4;
 
-    /* Same reason as the file rows above: an explicit neutral accent, or the UA paints these blue. */
     input { accent-color: ${EMPHASIS}; margin-top: 2px; flex-shrink: 0; }
   }
 
@@ -178,10 +154,6 @@ const style = css`
     color: ${TEXT_MUTED};
   }
 
-  /* Outside .body on purpose. The body scrolls, and a torrent big enough to raise this notice is
-     usually a torrent with a file list long enough to push it out of sight. It sits against the
-     confirm row instead, where the figures are next to the button they are about. The margin
-     matches the body's 24px so the notice lines up with everything above it. */
   .fit {
     margin: 0 24px 2px;
     padding: 12px 14px;
@@ -226,21 +198,6 @@ const style = css`
     &:hover:not(:disabled) { background: ${CONTROL_HOVER_BG}; border-color: ${BORDER_STRONG}; color: ${TEXT}; }
     &:disabled { opacity: 0.45; cursor: default; }
 
-    /*
-     * The primary is the light one. It sits next to Cancel and it is the only control here with a
-     * disabled state, so the two must not collapse into the same object: emphasis is carried by a
-     * near-white fill with dark text, which is the same dark-on-bright relationship the orange had.
-     *
-     * The hover block repeats the fill and the label on purpose. The button:hover:not(:disabled)
-     * rule above carries two pseudo-classes to this rule's one class, so it out-specifies .primary
-     * itself and would otherwise hand a hovered primary that fill's near-white label on top of a
-     * near-white fill, which is text that is exactly as legible as no text at all.
-     *
-     * Nothing in the palette is brighter than EMPHASIS, so the fill steps DOWN on hover rather than
-     * up, to EMPHASIS_HOVER. That value is not a local choice: it is calibrated in theme.ts to clear
-     * the grey this same button composites to when it is disabled at 45%, because a hover that
-     * happened to land there would make an enabled button look unavailable.
-     */
     &.primary {
       background: ${EMPHASIS};
       border-color: ${EMPHASIS};
@@ -271,11 +228,8 @@ export const AddTorrentDialog = ({
   storage, persist, onAskPersist,
 }: {
   name: string
-  /** the origin that linked here, for a torrent arriving from another site */
   from?: string | null
-  /**
-   * The files of the .torrent, each at its engine index. Empty until the engine has read a magnet's, which carries none.
-   */
+  /** Each at its engine index. Empty until the engine has read a magnet's, which carries none. */
   files: { name: string, size: number, index: number }[]
   choices: AddChoices
   onChoices: (choices: AddChoices) => void
@@ -284,19 +238,11 @@ export const AddTorrentDialog = ({
   external?: boolean
   onConfirm: () => void
   onCancel: () => void
-  /** absent for an external add, where switching the step off is not on offer */
+  /** Absent for an external add: no setting may switch off the consent step for links from other sites. */
   onNeverAsk?: () => void
-  /**
-   * What the browser has measured, so the selection can be compared against the room left.
-   *
-   * OPTIONAL, and ABSENT HIDES THE NOTICE rather than guessing. `useStorageUsage` reports null until
-   * its first read comes back, and there is no safe default for a limit: a made-up one tells someone
-   * their download does not fit when nothing measured that, or stays silent while it does not. A
-   * caller with no reading has nothing to say, so this says nothing.
-   */
+  /** Null or absent until measured, which hides the notice: there is no safe default for a limit. */
   storage?: StorageUsage | null
   persist?: PersistState
-  /** Asks the browser for persistent storage. Runs on a press, never on a render. */
   onAskPersist?: () => void
 }) => {
   const intl = useIntl()
@@ -308,18 +254,8 @@ export const AddTorrentDialog = ({
   const total = files.reduce((n, f) => n + f.size, 0)
   const selected = selectedBytes(choices, files)
 
-  /**
-   * Does what they have picked fit in what the browser is still allowing?
-   *
-   * Clamped at zero because a full origin can read back further used than its own limit: the used
-   * figure is a walk of the file system (see `@banou/ponyfill`) and the limit is what the engine says it
-   * allows, and the two are separate readings that can cross. Negative room is not a thing to put on
-   * screen.
-   *
-   * Reported and never enforced. Confirm stays live below: eviction can free best-effort bytes, the
-   * folder route moves finished downloads out, and on Firefox the ask beside this can raise the
-   * limit itself. Someone who knows all that and adds it anyway is not making a mistake.
-   */
+  // At zero at least: the used bytes are a walk of the file system and the limit is the engine's, so the two can cross.
+  // Shown and never enforced, since eviction, a folder or persistent storage can still make the room.
   const room = storage ? Math.max(0, storage.limitBytes - storage.usedBytes) : null
   const shortfall = room !== null && selected > room ? { room } : null
 
@@ -434,9 +370,7 @@ export const AddTorrentDialog = ({
           </div>
         </div>
 
-        {/* `role=status` for the same reason the home page notice has it: the figures move on their
-            own as downloads run, and ticking a file off the list can clear this without anybody
-            acting on it. */}
+        {/* outside .body, which scrolls: a long file list would push it out of sight */}
         {shortfall && (
           <div className="fit" role="status">
             <strong>{intl.formatMessage({ id: 'Bigger than the room left', defaultMessage: 'Bigger than the room left' })}</strong>

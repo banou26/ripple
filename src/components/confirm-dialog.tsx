@@ -1,18 +1,3 @@
-// A confirmation the user cannot miss, for the actions that cannot be undone.
-//
-// Built on Ripple's own Modal shell rather than <dialog>.showModal(). showModal puts an element in
-// the TOP LAYER, above the entire z-index system, which covered @fkn/lib's broker frame and made an
-// FKN prompt raised during a confirmation impossible to answer. The shell keeps everything showModal
-// was giving us (Esc, a backdrop, a focus trap, inertness behind, focus restored) and gives up only
-// the one thing that was causing the problem. See components/modal.tsx.
-//
-// The API is a promise so a call site stays one line:
-//
-//   if (!await confirm({ title: 'Remove X?', ... })) return
-//
-// which matters because the alternative, threading pending-action state through the page, is how
-// these end up half-wired to one call site and missing from the other.
-
 import { css } from '@emotion/react'
 import { useCallback, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
@@ -34,16 +19,12 @@ import {
 
 export type ConfirmRequest = {
   title: string
-  /** The consequence, stated plainly. This is the line that stops the mistake, so it must be specific. */
   body: string
-  /** Label for the destructive action. Name the verb, never "OK". */
   confirmLabel: string
-  /** When set, offers "Don't ask again" and remembers the answer under this localStorage key. */
   rememberKey?: string
   tone?: 'danger' | 'normal'
 }
 
-/** The card of a confirmation: a sentence, an optional box to tick, and its actions. */
 export const confirmStyle = css`
   color: ${TEXT};
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -56,9 +37,6 @@ export const confirmStyle = css`
     padding: 20px;
     border-radius: 8px;
     background: ${SURFACE_BG};
-    /* The strong border, not the hairline every other surface takes. This card used to float on a
-       60px drop shadow; with that gone the edge is the only thing left saying the card sits above
-       the scrimmed page rather than in it. */
     border: 1px solid ${BORDER_STRONG};
   }
 
@@ -66,7 +44,6 @@ export const confirmStyle = css`
     margin: 0 0 8px;
     font-size: 1.05rem;
     font-weight: 700;
-    /* the torrent name goes here and can be arbitrarily long with no spaces */
     overflow-wrap: anywhere;
   }
 
@@ -90,9 +67,6 @@ export const confirmStyle = css`
 
     input {
       cursor: pointer;
-      /* Set, never dropped. This is a native checkbox, and with the property gone the UA paints the
-         checked state in the platform accent, which under color-scheme: dark is blue. A near-white
-         accent also gives the tick a dark-on-light rendering, the highest contrast the control has. */
       accent-color: ${EMPHASIS};
     }
   }
@@ -119,19 +93,6 @@ export const confirmStyle = css`
         background: ${CONTROL_HOVER_BG};
       }
 
-      /**
-       * A neutral button with a red label, rather than a red button with a pale one.
-       *
-       * The palette carries both DANGER and DANGER_SOLID and forbids using them together, so this
-       * is a real choice and it goes this way for two reasons. DANGER was measured for exactly this
-       * pairing: 4.9:1 sitting on a hovered control fill, which is precisely where a destructive
-       * button lives. And a solid fill would have to hold still on hover, because there is no
-       * second red to brighten into, leaving the one button in the dialog that most deserves
-       * feedback as the only one without any. Falling through to the neutral hover above keeps it.
-       *
-       * What carries the weight instead is the label, which names the verb and never says "OK",
-       * plus the red hairline, so the warning is not colour alone.
-       */
       &.danger {
         border-color: ${DANGER};
         color: ${DANGER};
@@ -166,11 +127,8 @@ const remember = (key?: string) => {
 }
 
 /**
- * Returns [confirm, element]. Render the element once; call confirm() from anywhere.
- *
- * `open` is deliberately exposed: the page has window-level handlers (paste, drag, keydown) that
- * must stand down while a modal is up, and <dialog> makes the page inert to POINTER events but not
- * to listeners bound on window.
+ * Returns [confirm, element]: render the element once. While `confirmOpen`, the page's window-level handlers (paste,
+ * drag, keydown) must stand down, since the inert page behind a modal does not stop those.
  */
 export const useConfirm = () => {
   const intl = useIntl()
@@ -192,7 +150,6 @@ export const useConfirm = () => {
       else remember(request?.rememberKey)
     }
     setRequest(null)
-    // never leave a caller awaiting forever: every exit path runs through here
     settle.current?.(ok)
     settle.current = null
   }, [dontAsk, request])
@@ -202,14 +159,7 @@ export const useConfirm = () => {
       <Modal
         labelledBy="confirm-title"
         onClose={() => close(false)}
-        /**
-         * The safe action EXPLICITLY, never the first focusable descendant.
-         *
-         * With a remember key present the first one is the "Don't ask again" checkbox, not a button.
-         * Found live: the dialog shipped with focus on the checkbox while the test asserting "focus
-         * is on Cancel" passed, because that test rendered the variant with no checkbox in the tree.
-         * One ref removes the dependence on DOM order entirely.
-         */
+        // named, since with a remember key the first focusable one is the checkbox
         initialFocus={cancelRef}
       >
         <div css={confirmStyle}>
@@ -223,8 +173,7 @@ export const useConfirm = () => {
             </label>
           )}
           <div className="actions">
-            {/* Focus lands here, never on the destructive button, so a stray Enter cannot become the
-                very mis-click this exists to prevent. Driven by the ref in the effect above. */}
+            {/* the focus starts here, so a stray Enter confirms nothing */}
             <button type="button" ref={cancelRef} onClick={() => close(false)}>
               {intl.formatMessage({ id: 'Cancel', defaultMessage: 'Cancel' })}
             </button>

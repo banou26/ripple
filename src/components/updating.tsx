@@ -18,7 +18,7 @@ const style = css`
   font-weight: 600;
 `
 
-/** The whole page while Ripple reloads onto a new build. On body, so it also covers an open modal. */
+/** On the body, so that it also covers an open modal. */
 const Updating = () => {
   const intl = useIntl()
   return createPortal(<div css={style} role="status">{intl.formatMessage({ id: 'Updating Ripple', defaultMessage: 'Updating Ripple' })}</div>, document.body)

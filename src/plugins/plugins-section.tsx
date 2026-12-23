@@ -16,6 +16,7 @@ import { PluginButton, usePlaced } from './plugin-buttons'
 import { switchLabel } from './plugin-host'
 import { answer, anyPlugin, OFFERED_SWITCHES, useAnswers } from './switches'
 
+// `unicode-bidi: plaintext`: an address runs left to right in a right to left page, its placeholder on the page's side
 const style = css`
   display: flex;
   flex-direction: column;
@@ -47,7 +48,6 @@ const style = css`
   input {
     flex: 1 1 auto;
     min-width: 0;
-    /* an address runs left to right in a right to left page, and its placeholder takes the page's side */
     unicode-bidi: plaintext;
     text-overflow: ellipsis;
     font: inherit;
@@ -146,7 +146,7 @@ const Row = ({ plugin, button }: { plugin: InstalledPackage, button: Drawn | und
   const answers = useAnswers()?.[plugin.uri] ?? {}
   const { confirm, confirmElement } = useConfirm()
   const [updated, setUpdated] = useState<'current' | 'failed' | null>(null)
-  // what it asks now, and whatever was answered before, so a switch turned on never goes out of sight
+  // also whatever was answered before, so a switch turned on never goes out of sight
   const shown = OFFERED_SWITCHES.filter((name) => name in answers || asks[plugin.uri]?.includes(name))
   const status = statuses[plugin.uri]
   const flip = (name: Switch) => { void answer(plugin.uri, { [name]: answers[name] !== true }) }
@@ -227,8 +227,4 @@ const Section = () => {
   )
 }
 
-/**
- * Settings' plugins, once they are on here (`pluginsHere`, host.ts): FKN's picker, an add by address, and each plugin's
- * switches, version, button, Update and Remove.
- */
 export const PluginsSection = () => (usePluginsHere() ? <Section/> : null)

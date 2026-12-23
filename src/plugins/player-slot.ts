@@ -1,9 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/**
- * The mounted player's overlay and box, registered by `/watch` so `PluginHost` in `Pages` can portal `player` buttons
- * into the overlay and inline popup pages into the player without `embed.tsx` importing the plugin host.
- */
+/** Registered by `/watch`, so that embed.tsx needs no import of the plugin host, which portals into these. */
 export type PlayerSlot = {
   overlay: HTMLElement | null
   box: HTMLElement | null

@@ -5,41 +5,27 @@ const PREFIX = new URL('/__ripple-stream/', self.location.href).href
 
 const live = new Map()
 
-/* Stamped at build time. These are the dev defaults and must never reach production: a worker whose
-   BUILD never changes is never reinstalled, so the update this feature announces would never fire. */
+// The dev defaults: a worker whose BUILD never changes is never reinstalled.
 const MODE = 'dev'    // @stamp:mode
 const BUILD = 'dev'   // @stamp:build
 const MANIFEST = []   // @stamp:manifest
 
 const CACHE = 'ripple-assets-' + BUILD
-/** Holds the name of the generation that activated last, so the next activation can keep it. */
 const ACTIVE = 'ripple-active'
 
-/**
- * Which requests this worker may answer from its cache, and the whole of it.
- *
- * ONLY hash-named JavaScript chunks, the entry among them, and the engine's wasm. Never the document,
- * never /sw.js, never the WebRTC stack's 3 MB of wasm. That narrowness is the design, not a shortcut:
- *
- *  - A hashed path names its BYTES, so a hit from any build is correct by construction. There is no
- *    stale-content failure available here, only a hit or a miss.
- *  - Everything else stays on the network, which means a bad build is always replaceable by the next
- *    deploy. A worker that served the document from cache could pin somebody to a broken build with
- *    no page JavaScript left to run the update check, and nothing short of clearing site data would
- *    get them out.
- *
- * It exists because a deploy rotates these filenames and Cloudflare answers the old path with the
- * SPA fallback: 200, text/html, which the browser then runs as a module worker. Measured against
- * production, an earlier build's chunk is byte-identical to one that never existed.
+/*
+ * All this worker may answer from its cache: hash-named chunks and the engine's wasm, not the WebRTC stack's 3 MB. Such a
+ * path names its bytes, so a hit from any build is right. Never the document or /sw.js: served from a cache, a broken build
+ * could not be replaced by the next deploy. It is needed because a deploy rotates these names, and Cloudflare answers an
+ * old one with the app's HTML and a 200.
  */
 const HASHED = /^\/(?:(?:assets\/)?[A-Za-z0-9_.$-]+-[A-Za-z0-9_-]{8}\.js|assets\/libtorrent-[A-Za-z0-9_-]{8}\.wasm)$/
 
-// An HTML answer for a chunk path is Cloudflare's SPA fallback for a chunk that is gone, not the chunk.
+// an HTML answer is that fallback for a chunk that is gone, which must never be stored
 const isChunk = (response) => response.ok && /javascript|wasm/.test(response.headers.get('content-type') || '')
 
 const PRECACHE_ATTEMPTS = 3
 
-/** Resolves once every manifest chunk is stored, asking again only for the ones that failed. */
 const precache = async () => {
   const cache = await caches.open(CACHE)
   let missing = MANIFEST.map(([path]) => path)
@@ -60,17 +46,13 @@ const precache = async () => {
 }
 
 self.addEventListener('install', (event) => {
-  // PURGE is the remote kill switch: ship src/sw.mode as `purge` and the next deploy's worker takes
-  // over at once, deletes every cache, and answers nothing. It needs no cooperation from the page.
+  // the remote kill switch: with src/sw.mode as `purge`, the next deploy's worker takes over at once, deletes every cache
+  // and answers nothing
   if (MODE === 'purge') { self.skipWaiting(); return }
   /*
-   * No skipWaiting: a new worker installs and WAITS, and the page decides when it takes over.
-   *
-   * An installed worker is what the page reads as "the update is downloaded", so with a worker
-   * already active an incomplete precache fails the install: the browser drops this worker and
-   * installs it again at its next update check, while the active one keeps serving. The first
-   * install never fails on it, because an origin with no worker at all is worse than one whose
-   * cache fills on demand.
+   * No skipWaiting: the page decides when a new worker takes over, and reads an installed one as a downloaded update. So
+   * with a worker already active an incomplete precache fails the install, which the browser tries again at its next
+   * update check. The first install never fails on it: no worker at all is worse than a cache that fills on demand.
    */
   event.waitUntil(precache().catch((error) => {
     if (self.registration.active) throw error
@@ -85,11 +67,8 @@ self.addEventListener('activate', (event) => {
       return
     }
     /*
-     * Every generation but this one and the one active before it. A page the update gate leaves on
-     * the previous build (held by a save or a video, or framed by another page) still loads its lazy
-     * chunks, the torrent engine's included, and this worker controls it from the claim below. Older
-     * generations are only wasted room: a hashed chunk is immutable, so none of them is ever wrong.
-     * With no record yet (the first activation that keeps one) nothing is deleted.
+     * Every generation but this one and the one active before it: a page the update gate leaves on the previous build
+     * still loads its lazy chunks, the torrent engine's included, through this worker. With no record yet, nothing goes.
      */
     const record = await caches.open(ACTIVE)
     const previous = await (await record.match('/'))?.text()
@@ -105,9 +84,9 @@ self.addEventListener('activate', (event) => {
 
 /*
  * Chrome keeps a page that left mid-save in its back-forward cache for up to 10 minutes, and one brought back goes on
- * pinging every 10 s and feeding the save. Evicted, it says nothing, and Chrome keeps this worker and the download in
- * progress for good (Chromium 156: still in progress 13 minutes later). So a save whose page has not pinged for 11
- * minutes is failed. Counted in minutes rather than timed, so a machine waking from sleep is not taken for a page gone.
+ * pinging every 10 s and feeding the save. Evicted, it says nothing, and Chrome keeps the download in progress for good
+ * (Chromium 156). So a save with no ping for 11 minutes is failed, counted in minutes rather than timed, so a machine
+ * waking from sleep is not taken for a page gone.
  */
 const SILENT_MINUTES = 11
 
@@ -127,8 +106,7 @@ self.addEventListener('message', (event) => {
     event.source.postMessage({ type: 'pong', id: data.id })
     return
   }
-  // From a page's update gate. Only a WAITING worker ever receives this, and taking over fires
-  // controllerchange in every open page, each of which then reloads at its own safe moment.
+  // only a waiting worker is sent this, and taking over fires controllerchange in every open page
   if (data.type === 'take-over') self.skipWaiting()
   if (data.type === 'which-build' && event.source) {
     event.source.postMessage({ type: 'build', build: BUILD, mode: MODE })
@@ -136,9 +114,8 @@ self.addEventListener('message', (event) => {
 })
 
 /*
- * Chromium 156 cancels a save named 250 UTF-8 bytes or more and Firefox 157 one of 244 or more, with no word to the
- * page (measured on Linux, whose names hold 255 bytes: each browser writes under a longer temporary name first). So a
- * longer name is cut, keeping its extension.
+ * Chromium 156 cancels a save named 250 UTF-8 bytes or more and Firefox 157 one of 244 or more, with no word to the page
+ * (measured on Linux, whose names hold 255 bytes: each browser writes under a longer temporary name first).
  */
 const MAX_NAME_BYTES = 200
 const utf8Bytes = (text) => new TextEncoder().encode(text).length
@@ -165,14 +142,6 @@ const disposition = (asked) => {
 self.addEventListener('fetch', (event) => {
   const url = event.request.url
 
-  /*
-   * The cache route. Checked BEFORE the stream prefix bails out, and deliberately after nothing:
-   * the two never overlap, since a stream URL is under /__ripple-stream/ and can never match a
-   * hashed .js path.
-   *
-   * Cache first, network second, and a miss simply proxies, which is byte-identical to not
-   * intercepting at all. Only same-origin GETs, so a request to any other host is untouched.
-   */
   if (MODE !== 'purge' && event.request.method === 'GET' && !url.startsWith(PREFIX)) {
     const path = new URL(url).pathname
     if (new URL(url).origin === self.location.origin && HASHED.test(path)) {
@@ -181,9 +150,6 @@ self.addEventListener('fetch', (event) => {
         const hit = await caches.match(path)
         if (hit) return hit
         const fresh = await fetch(event.request)
-        // An HTML answer here IS the bug this worker exists for: the chunk is gone and Cloudflare
-        // served the SPA fallback with a 200. Never store that, or the cache would preserve the
-        // failure across the very reload meant to cure it.
         if (isChunk(fresh)) await (await caches.open(CACHE)).put(path, fresh.clone())
         return fresh
       })())

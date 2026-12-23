@@ -7,7 +7,6 @@ import type { Torrent } from '../torrent/types'
 import { isDownloading } from '../torrent/types'
 import { isOn, subscribeAnswers } from './switches'
 
-/** How long a plugin gets to say what it can send of a torrent. */
 export const SERVE_MS = 30_000
 
 const isServed = (answer: unknown): answer is Served => {
@@ -15,25 +14,22 @@ const isServed = (answer: unknown): answer is Served => {
   return typeof read === 'function' && (files === undefined || (Array.isArray(files) && files.every(Number.isInteger)))
 }
 
-/** What the engine takes from the plugin for one torrent. */
 type Stream = {
   files?: number[]
-  /** Its last read failed or was ended, and the engine may wait minutes before the next. */
+  /** The engine may then wait minutes before its next read. */
   failed: boolean
   end: () => void
 }
-/** A torrent the plugin was asked about. */
 type Part = {
-  /** The newest question it answered: an answer to an earlier one that comes after it counts for nothing. */
+  /** The newest question answered: an answer to an earlier one that comes after it counts for nothing. */
   answered: number
   read?: Served['read']
   stream?: Stream
 }
 
 /**
- * Makes the plugin `uri` a peer of each torrent that downloads, while the engine runs in this tab and its switch is on.
- * `ask` is asked once per engine about each; `again` asks anew about all of them, in whichever tab runs the engine, and
- * `stop` ends its part for good.
+ * `ask` is asked once per engine about each torrent that downloads. `again` asks anew about all of them, in whichever tab
+ * runs the engine, and `stop` ends the plugin's part for good.
  */
 export const servePlugin = ({ uri, name, client, feed, ask }: {
   uri: string
@@ -42,7 +38,6 @@ export const servePlugin = ({ uri, name, client, feed, ask }: {
   feed: Feed
   ask: (torrent: PluginTorrent) => Promise<unknown>
 }): { again: () => void, stop: () => void } => {
-  /** By the engine's handle. */
   const asked = new Map<number, Part>()
   let questions = 0
   let torrents: TorrentSnapshot[] = []

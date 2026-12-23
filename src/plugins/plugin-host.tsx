@@ -20,7 +20,6 @@ import { PlayerButtons } from './plugin-buttons'
 import { PluginPage } from './plugin-page'
 import { subscribeAnswers } from './switches'
 
-/** A switch's name as the person reads it. */
 export const switchLabel = (intl: IntlShape, name: Switch): string => {
   switch (name) {
     case 'read': return intl.formatMessage({ id: 'See your torrents', defaultMessage: 'See your torrents' })
@@ -35,7 +34,6 @@ export const switchLabel = (intl: IntlShape, name: Switch): string => {
   }
 }
 
-/** Asks which of a new plugin's switches to turn on, each starting off. Cancel, Escape and the backdrop uninstall it. */
 const Sheet = ({ asking, inline }: { asking: Asking, inline?: boolean }) => {
   const intl = useIntl()
   const [on, setOn] = useState<Switch[]>([])
@@ -70,7 +68,6 @@ const Sheet = ({ asking, inline }: { asking: Asking, inline?: boolean }) => {
   )
 }
 
-/** The install sheet, open popup page, player overlay buttons, and the line saying a plugin did not answer a click. */
 export const InstallSheet = () => {
   const intl = useIntl()
   const { asking, openPage, unanswered } = usePlugins()
@@ -97,7 +94,6 @@ export const InstallSheet = () => {
   )
 }
 
-// the tab running the engine connects every plugin, and each one answered for in another tab
 const EngineTab = ({ client }: { client: TorrentClient }) => {
   useEffect(() => {
     let owns = false
@@ -111,12 +107,9 @@ const EngineTab = ({ client }: { client: TorrentClient }) => {
   return null
 }
 
-/**
- * The plugins of this tab, mounted around every page so their connections outlive a move between the library and
- * Settings. It asks fkn.app once, at start, whether plugins are on here (`pluginsHere`, host.ts), and mounts nothing
- * until they are, then waits for a page to make the client, as the folder's work does.
- */
+/** Around every page, so that connections outlive a move between the library and Settings. */
 export const PluginHost = () => {
+  // renders again on each page, which may be the first to make the client
   useLocation()
   const navigate = useNavigate()
   useEffect(() => { void pluginsHere() }, [])

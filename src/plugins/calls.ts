@@ -30,7 +30,6 @@ import { keptOf, publicTorrentFile, trackerOrigin } from './project'
 import { storeGet, storeSet } from './store'
 import { isOn } from './switches'
 
-/** A torrent a plugin proposed through `suggest`, ready for the library's add queue. */
 export type SuggestedAdd = {
   magnet: string
   infoHash: string
@@ -40,30 +39,22 @@ export type SuggestedAdd = {
   files?: { name: string, size: number, index: number }[]
 }
 
-/** What a tab gives every plugin connected in it. */
 export type PluginTab = {
   client: () => TorrentClient
-  /** The plugin's `ui.buttonsChanged()`. */
   buttonsChanged: (uri: string) => void
-  /** The plugin's `serveChanged()`. */
   serveChanged: (uri: string) => void
-  /** Opens a popup page for `uri` inside Ripple's dialog. */
   openPage: (uri: string, page: PageOpen) => Promise<void>
-  /** Ends `uri`'s page gesture immediately and returns its page key so deferred unmount closes only that page. */
+  /** Ends `uri`'s gesture at once and returns its page's key, so that the unmount that follows closes that page only. */
   beginClosePage: (uri: string) => number | null
-  /** Closes `uri`'s open popup page (only matching `key` when given). */
   closePage: (uri: string, key?: number) => void
-  /** Whether `uri` is inside its gesture window (within 10 s of a click on its button, or while its page is open). */
+  /** Within 10 s of a click on one of its buttons, or while its page is open. */
   inGesture: (uri: string) => boolean
-  /** Claims one `suggest` slot in `uri`'s current gesture window; false once the window is spent or closed. */
+  /** Claims one `suggest` of the current gesture window; false once they are spent or the window is closed. */
   takeSuggest: (uri: string) => boolean
-  /** Whether the library page is mounted in this tab and can show the add dialog. */
   canSuggest: () => boolean
-  /** Hands a validated proposal to the library's add queue. */
   suggest: (uri: string, item: Omit<SuggestedAdd, 'from'>) => Promise<AddResult>
-  /** Navigates this tab to a Ripple route (used by `play`). */
   navigate: (to: string) => void
-  /** The chosen download folder's name and current permission without prompting, or null. */
+  /** Its permission is read without prompting. */
   folder: () => Promise<PluginFolder | null>
   feed: () => Feed
   owns: () => boolean
@@ -74,9 +65,7 @@ export type PluginTab = {
   onLocale: (listener: (locale: { locale: string, dir: 'ltr' | 'rtl' }) => void) => () => void
 }
 
-/** How long an add waits for the engine's answer before it counts as failed. */
 export const ADD_ANSWER_MS = 60_000
-/** Maximum byte length a single `read` call may request. */
 export const READ_MAX_BYTES = 4 * 1024 * 1024
 
 const QUEUE_MOVES = new Set(['top', 'up', 'down', 'bottom'])
@@ -139,9 +128,8 @@ const answerOf = (client: TorrentClient, addId: string) => new Promise<AddResult
 })
 
 /**
- * The calls one plugin may make, each refused unless the plugin asks for its switch (`asks`, once connected) and the
- * person turned it on, read from storage as the call runs; and `close`, which drops what the plugin subscribed to once
- * its connection is gone.
+ * The calls one plugin may make, each refused unless the plugin asks for its switch and the person turned it on, read
+ * from storage as the call runs. `close` drops what the plugin subscribed to.
  */
 export const rippleFor = (
   uri: string,
@@ -158,7 +146,7 @@ export const rippleFor = (
     const t = (await rows()).find((row) => sameInfoHash(row.infoHash, infoHash))
     return (t?.infoHash ? t : fail('not-found')) as Torrent & { infoHash: string }
   }
-  // a row the engine runs, by the handle this engine gave it; a row it does not run has none to act on
+  // by the handle this engine gave it: a row it does not run has none to act on
   const running = async (infoHash: unknown, name: Switch = 'change') => {
     await need(name)
     const t = await find(infoHash)
@@ -463,7 +451,7 @@ export const rippleFor = (
       const { handle } = await running(infoHash, 'peers')
       const detail = await tab.client().torrentDetail(handle).catch(() => fail('unavailable'))
       if (!detail) fail('unavailable')
-      // a plugin is told nothing of the others
+      // a peer that is another plugin is left out
       return detail.peers.filter((p) => !p.plugin).map((p) => ({
         address: p.transport === 'webrtc' ? '' : p.endpoint,
         client: p.client,

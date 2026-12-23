@@ -13,7 +13,7 @@ import {
   FOCUS_RING, PICKED_WASH, PICTURE_SHADE, TEXT, TEXT_ON_LIGHT,
 } from '../theme'
 
-/** A checkbox in a 40 px label, the label being its hit area: each row's box and Select all. */
+// `user-select: none`: a shift+click beside the box would select the text from the last click to it
 export const checkStyle = css`
   flex: none;
   display: inline-flex;
@@ -22,7 +22,6 @@ export const checkStyle = css`
   width: 40px;
   height: 40px;
   cursor: pointer;
-  /* a shift+click beside the box would select the text from the last click to it */
   user-select: none;
 
   input {
@@ -30,27 +29,21 @@ export const checkStyle = css`
     height: 18px;
     margin: 0;
     cursor: pointer;
-    /* the near-white the confirmation's checkbox takes */
     accent-color: ${EMPHASIS};
 
     &:focus-visible { outline: 2px solid ${FOCUS_RING}; outline-offset: 3px; }
   }
 `
 
-/**
- * A ticked row, card or table row: an EMPHASIS edge on its left side and a tint over whatever fill it has, so a row
- * also open in the details keeps that state's border or fill. Background layers take no room, where a border would
- * move the row; an offset inset shadow drew a light line a pixel past the box at a fractional top in Firefox 157, and
- * WebKit 26 draws no shadow on a table row (both measured 2026-11-14).
- */
+// Background layers take no room, where a border would move the row. An offset inset shadow draws a light line a pixel
+// past the box at a fractional top in Firefox 157, and WebKit 26 draws no shadow on a table row.
 export const pickedRowStyle = css`
   background-image: linear-gradient(${EMPHASIS}, ${EMPHASIS}), linear-gradient(${PICKED_WASH}, ${PICKED_WASH});
   background-size: 3px 100%, auto;
   background-repeat: no-repeat;
 `
 
-/* A ring that reads on any picture, a filled circle with a check once ticked. The label positions the check: an
-   absolute child of a flex box sits where justify-content and align-items put it, on the box. */
+// `svg` needs no inset: an absolute child of a flex box sits where justify-content and align-items put it, on the box
 const overPictureStyle = css`
   input {
     appearance: none;
@@ -63,7 +56,6 @@ const overPictureStyle = css`
 
     &:checked { background: ${EMPHASIS}; box-shadow: 0 0 0 1px ${PICTURE_SHADE}, 0 1px 4px ${PICTURE_SHADE}; }
 
-    /* the outline over a wider shade, so it is seen on a white picture too */
     &:focus-visible { outline-offset: 2px; box-shadow: 0 0 0 6px ${PICTURE_SHADE}; }
   }
 
@@ -78,13 +70,6 @@ const overPictureStyle = css`
   input:not(:checked) + svg { display: none; }
 `
 
-/**
- * A row's box in the bulk selection, the label being its 40 px hit area. `onChange` is told whether shift was held.
- * `overPicture` draws it as a ring for a card's poster corner.
- *
- * A click inside it stops here, so ticking a row never reaches the row's own click, which is what
- * opens the detail panel.
- */
 export const RowCheck = ({ name, checked, onChange, overPicture = false }: {
   name: string
   checked: boolean
@@ -97,9 +82,10 @@ export const RowCheck = ({ name, checked, onChange, overPicture = false }: {
       css={[checkStyle, overPicture && overPictureStyle]}
       className="row-check"
       onClick={(e) => {
+        // or it would reach the row's own click, which opens the details
         e.stopPropagation()
         // a click beside the box is the label's own: Firefox 146 and 157 do not pass one made with shift held on to the
-        // box (2026-11-17). Kept here rather than in @banou/ponyfill, which exports only the platform's own names
+        // box. Not in @banou/ponyfill, which exports only the platform's own names
         if (e.target !== e.currentTarget) return
         e.preventDefault()
         onChange(e.shiftKey)
@@ -122,9 +108,8 @@ const CONTROL = 'a, button, input, label, summary'
 type RowEvent = ReactMouseEvent<HTMLElement>
 
 /**
- * A row's own click and mousedown. With Ctrl, Cmd or Shift held a click picks the row as its box would, `pick` told
- * whether shift was held, and opens nothing, also on a row that cannot be picked, which `pick` is left to ignore. Any
- * other click, and one on a control of the row's own (a Ctrl+click on a link opens a tab), is `onClick`'s.
+ * With Ctrl, Cmd or Shift held a click picks the row and opens nothing, also on a row that cannot be picked, which
+ * `pick` is left to ignore. A click on a control of the row's own is `onClick`'s: a Ctrl+click on a link opens a tab.
  */
 export const rowClicks = (pick: (shift: boolean) => void, onClick: (e: RowEvent) => void) => {
   const picking = (e: RowEvent) => (e.ctrlKey || e.metaKey || e.shiftKey) && !(e.target as Element).closest(CONTROL)
@@ -134,8 +119,8 @@ export const rowClicks = (pick: (shift: boolean) => void, onClick: (e: RowEvent)
       else onClick(e)
     },
     // the press would otherwise select text: from the last click with shift held, and in Firefox 157 the table cell
-    // under a Ctrl+click (2026-11-18). Prevented, it no longer takes the focus off a field either, which would then
-    // keep the Escape that clears the picks
+    // under a Ctrl+click. Prevented, it no longer takes the focus off a field either, which would then keep the Escape
+    // that clears the picks
     onMouseDown: (e: RowEvent) => {
       if (e.button !== 0 || !picking(e)) return
       e.preventDefault()
@@ -144,6 +129,8 @@ export const rowClicks = (pick: (shift: boolean) => void, onClick: (e: RowEvent)
   }
 }
 
+// Beside seven buttons a 390 px phone leaves the count about 30 px, so it shows its number alone. Seven 40 px buttons
+// and their gaps take 308 px, past the 270 px a 320 px window leaves them, hence the 36 px ones.
 const barStyle = css`
   flex: none;
   display: flex;
@@ -153,7 +140,6 @@ const barStyle = css`
   padding-block: 6px;
   padding-inline: 14px 8px;
   border-radius: 8px;
-  /* floats over the list's end, so it takes the floating pair of tokens */
   background: ${ELEVATED_BG};
   border: 1px solid ${BORDER_STRONG};
   color: ${TEXT};
@@ -190,14 +176,11 @@ const barStyle = css`
 
     &:focus-visible { outline: none; box-shadow: 0 0 0 2px ${FOCUS_RING}; }
 
-    /* the confirmation's danger button: a red label and hairline on the neutral fill */
     &.danger { color: ${DANGER}; border-color: ${DANGER}; }
 
     &.icon { padding: 0; }
   }
 
-  /* a phone keeps one row: Remove shows its icon like the others, the gaps narrow, and the count gives way first,
-     since its width depends on the language and the font */
   @media (max-width: 700px) {
     flex-wrap: nowrap;
     &:has(.plugin) { flex-wrap: wrap; }
@@ -211,15 +194,11 @@ const barStyle = css`
     button.danger span { display: none; }
   }
 
-  /* beside seven buttons a 390 px phone leaves the count about 30 px, so it shows its number alone and keeps its words
-     for a screen reader */
   @media (max-width: 560px) {
     .count .number { display: inline; }
     .count .words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
 
-  /* seven 40 px buttons and their gaps take 308 px, past the 270 px a 320 px window leaves them: narrower, they fit,
-     with room for three digits of the count from 340 px; below that the count is a screen reader's alone */
   @media (max-width: 380px) {
     gap: 2px;
 
@@ -233,21 +212,16 @@ const barStyle = css`
 
 export type BulkBarProps = {
   count: number
-  /** Hex info hashes of the selected torrents, handed to bulk-bar plugin buttons. */
   infoHashes?: string[]
-  /** Whether Pause or Resume would change anything for the ticked rows; each is disabled otherwise. */
   canPause: boolean
   canResume: boolean
-  /** Whether every ticked torrent is finished, so the two say Stop and Start. */
   finished?: boolean
-  /** Whether a ticked torrent is not on this device, which is when Download shows. */
   canDownload?: boolean
   onDownload?: () => void
-  /** Copies the ticked torrents' magnets; absent while they are being read, which disables it. */
+  /** Absent while the magnets are being read, which disables it. */
   onCopyMagnets?: () => void
-  /** Each group, `holds` when every ticked torrent is in it, for the Groups menu. */
+  /** `holds` when every ticked torrent is in the group. */
   groups: { id: string, name: string, holds: boolean }[]
-  /** Puts every ticked torrent in the group, or takes them all out of it. */
   onGroup: (id: string, put: boolean) => void
   onNewGroup: () => void
   onPause: () => void
@@ -256,7 +230,6 @@ export type BulkBarProps = {
   onClear: () => void
 }
 
-/** What can be done to every ticked torrent at once, shown while any is ticked. */
 export const BulkBar = ({
   count, infoHashes = [], canPause, canResume, finished, canDownload, onDownload, onCopyMagnets, groups, onGroup, onNewGroup, onPause, onResume, onRemove, onClear,
 }: BulkBarProps) => {

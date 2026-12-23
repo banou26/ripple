@@ -34,28 +34,6 @@ import { hashEta } from '../torrent/hash-pieces'
 import { readTorrentFile } from '../torrent/torrent-file'
 import { Modal } from './modal'
 
-/**
- * Make a torrent out of something on this device.
- *
- * Four states on one surface, in the order they happen: pick, review, work, share. A wizard was the
- * obvious alternative and is wrong here, because the interesting moment is the review: the numbers
- * that decide whether somebody wants to go on (how many files, how big, what it will announce to)
- * all belong on screen at once, next to the button that starts it.
- *
- * The sentence about what publishing means is not a warning banner and is not dismissible. It is one
- * line of ordinary copy under the button, because that is where somebody reads it, and because a
- * torrent is a thing whose whole purpose is to be downloadable by whoever has the link. Saying so
- * once, plainly, is the honest amount.
- */
-
-/*
- * The same card shell as torrent-options-dialog and add-torrent-dialog: a bordered surface inside
- * Ripple's Modal, with its own header and footer and only the middle scrolling.
- *
- * Worth stating why the border rather than a shadow. Neither card carries a drop shadow, so the
- * border is the ONLY thing separating the surface from the scrim; without it this read as content
- * floating on a dark backdrop rather than as a dialog, which is exactly how it was reported.
- */
 const style = css`
   color: ${TEXT};
   width: 100%;
@@ -203,18 +181,13 @@ const style = css`
   code { font-size: 0.8rem; word-break: break-all; }
 `
 
-/**
- * Every power of two the encoder accepts, so the list cannot drift from `isValidPieceLength`.
- *
- * BINARY units on purpose. `getHumanReadableByteString` is SI, where k is 1000, so it renders 16384
- * as `16.4 kB`: correct, and absurd beside a control whose whole vocabulary is powers of two.
- */
 const PIECE_CHOICES = (() => {
   const out: number[] = []
   for (let size = MIN_PIECE_LENGTH; size <= MAX_PIECE_LENGTH; size *= 2) out.push(size)
   return out
 })()
 
+// binary units: `getHumanReadableByteString` is SI, and writes 16384 as `16.4 kB`
 const binaryBytes = (bytes: number, intl: IntlShape): string =>
   bytes >= 1024 * 1024
     ? intl.formatMessage({ id: '{size} MiB', defaultMessage: '{size} MiB' }, { size: bytes / (1024 * 1024) })
@@ -223,7 +196,6 @@ const binaryBytes = (bytes: number, intl: IntlShape): string =>
 type Props = {
   create: UseCreateTorrent
   onClose: () => void
-  /** Hands the finished torrent to whatever already knows how to offer a link for one. */
   onShare: (subject: ShareSubject | null) => void
   onToast: (message: string) => void
 }
@@ -237,28 +209,14 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
   const [webSeedText, setWebSeedText] = useState('')
   const [comment, setComment] = useState('')
   const [sourceTag, setSourceTag] = useState('')
-  /** Empty string is Auto, which means `plan()` picks from the total size. */
   const [pieceChoice, setPieceChoice] = useState('')
-  /**
-   * v1 by default, because it is the only format every client understands.
-   *
-   * Hybrid is the better torrent and is not the safe default: it costs one piece of padding per file
-   * and a client that has not implemented BEP 52 still reads the v1 half, so nobody is shut out, but
-   * the padding is real and somebody sharing a thousand small files should choose it knowingly.
-   */
+  // v1 by default: every client reads it, while a hybrid pads each file by up to one piece
   const [format, setFormat] = useState<TorrentFormat>('v1')
   const [startedAt, setStartedAt] = useState(0)
   const first = useRef<HTMLButtonElement>(null)
 
-  /*
-   * A NEW PICK resets the controls, and it has to reset ALL of them.
-   *
-   * `take()` re-plans from the pick alone, so the plan that lands is v1 at the automatic piece
-   * length. Leaving the selects showing a previous choice made the review facts describe a torrent
-   * that would not be created: the grid read 19 pieces and no padding while the button was about to
-   * build a hybrid with 300 pieces and four megabytes of pad files, because `options` still carried
-   * the old format. What is on screen and what the button makes now come from the same pick.
-   */
+  // The plan of a new pick is v1 at the automatic piece length, so the selects go back with it, or the facts shown
+  // would not be those of the torrent `options` makes.
   useEffect(() => {
     setName(suggestedName)
     setFormat('v1')
@@ -278,7 +236,7 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
     private: isPrivate,
   }), [name, trackerText, webSeedText, comment, sourceTag, pieceChoice, format, isPrivate])
 
-  /** Both controls re-plan, and each has to pass the OTHER's current value or it would undo it. */
+  // each control re-plans with the other's current value, or it would undo it
   const replanWith = (next: { pieceLength?: number, format?: TorrentFormat }) => create.replan({
     pieceLength: pieceChoice ? Number(pieceChoice) : undefined,
     format,
@@ -320,8 +278,7 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
               <div className="facts">
                 <div className="fact">
                   <span className="label">{intl.formatMessage({ id: 'Files', defaultMessage: 'Files' })}</span>
-                  {/* the person's own files. A hybrid torrent's plan also holds the pad files, which
-                      are zeroes Ripple inserted and nobody picked. */}
+                  {/* a hybrid's plan also holds the pad files, which nobody picked */}
                   <span className="value">{contentFiles(state.plan).length}</span>
                 </div>
                 <div className="fact">
@@ -330,18 +287,13 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
                 </div>
                 <div className="fact">
                   <span className="label">{intl.formatMessage({ id: 'Pieces', defaultMessage: 'Pieces' })}</span>
-                  {/* The count comes from the same `plan()` the encoder uses, re-run on every
-                      change, rather than from a second `ceil(size / length)` here. Two copies of
-                      that look impossible to get wrong until one is fed the size before
-                      exclusions and the screen and the torrent disagree. */}
+                  {/* from the `plan()` the encoder uses, never a second count of its own */}
                   <span className="value">{state.plan.pieceCount}</span>
                 </div>
                 {state.plan.paddedBytes > state.plan.totalBytes && (
                   <div className="fact">
                     <span className="label">{intl.formatMessage({ id: 'Padding', defaultMessage: 'Padding' })}</span>
-                    {/* Named rather than folded into the total, because it is bytes the swarm carries
-                        that nobody asked for. One piece per file at worst, so a pick of many small
-                        files can pay a real fraction and this is where somebody would notice. */}
+                    {/* bytes the swarm carries and nobody picked, up to one piece per file */}
                     <span className="value">
                       {getHumanReadableByteString(state.plan.paddedBytes - state.plan.totalBytes)}
                     </span>
@@ -365,12 +317,7 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
                 </select>
               </label>
 
-              {/*
-                * Said here rather than left to be discovered, because the torrent is correct and the
-                * loss happens at the other end. See `dropsFolderName`: a v2 file tree holding one file
-                * at its root has nowhere to put the folder name, and every libtorrent client reads it
-                * the same way. Hybrid carries the same content and keeps the folder.
-                */}
+              {/* a v2 file tree with one file at its root has nowhere to put the folder's name */}
               {dropsFolderName(state.plan) && (
                 <p className="warn">
                   {intl.formatMessage({ id: 'v2 loses the folder name {name}. Hybrid keeps it.', defaultMessage: 'v2 loses the folder name {name}. Hybrid keeps it.' }, {
@@ -442,10 +389,7 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
 
               {state.error && <p className="warn">{state.error}</p>}
 
-              {/* The copy is the largest thing this dialog can set off, so its size is on screen
-                  before the button is pressed rather than after. Only ever shown for a pick that
-                  cannot be re-opened, which is the only pick anything is copied for. `null` is the
-                  measurement not being back yet, and says nothing rather than guessing. */}
+              {/* `room` is null until measured, and stays so for a pick that can be opened again, which needs no copy */}
               {state.room?.kind === 'fits' && state.plan && (
                 <p className="faint">
                   {intl.formatMessage({ id: 'Keeps a {size} copy in browser storage.', defaultMessage: 'Keeps a {size} copy in browser storage.' }, { size: getHumanReadableByteString(state.plan.totalBytes) })}
@@ -522,16 +466,14 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
 
           {state.stage === 'done' && state.built && (
             <>
-              {/* `data-outcome` names which kind of sharing this turned out to be: one re-opens its
-                  files after a reload, one survives on Ripple's own copy, one lasts as long as the tab */}
+              {/* `data-outcome` is what the end-to-end specs read */}
               <p data-outcome={state.reopenable ? 'reopenable' : state.room?.kind === 'fits' ? 'copied' : 'tab'}>
                 {intl.formatMessage({ id: '{name} is being shared.', defaultMessage: '{name} is being shared.' }, { name: <strong>{state.built.plan.name}</strong> })}
               </p>
               <p className="faint">
                 {intl.formatMessage({ id: 'Info hash {hash}', defaultMessage: 'Info hash {hash}' }, { hash: <code>{state.built.infoHash}</code> })}
               </p>
-              {/* only when it is a SECOND name for the same torrent. A v2-only torrent's identity IS
-                  its v2 hash, so a second line would print the same string twice. */}
+              {/* a v2-only torrent's info hash is its v2 hash */}
               {state.built.infoHashV2 && state.built.infoHashV2 !== state.built.infoHash && (
                 <p className="faint">
                   {intl.formatMessage({ id: 'v2 info hash {hash}', defaultMessage: 'v2 info hash {hash}' }, { hash: <code>{state.built.infoHashV2}</code> })}
@@ -546,17 +488,12 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
           {state.stage === 'error' && !state.plan && <p className="warn">{state.error}</p>}
         </div>
 
-        {/* The footer is where the action lives in every other dialog here, so it is where somebody
-            looks for it. Its contents change with the stage; its position does not. */}
+        {/* while it works, the Cancel in here is the only way out */}
         <footer>
           {state.stage === 'idle' && (
             <>
               <button type="button" onClick={onClose}>{intl.formatMessage({ id: 'Cancel', defaultMessage: 'Cancel' })}</button>
-              {/* ONE PAIR OF BUTTONS, on every engine. This used to fork: the handle pickers where
-                  the window carried them, and a pair of labels wrapping `<input type="file">` where
-                  it did not, which is two routes to maintain and two sets of copy to keep true.
-                  `@banou/ponyfill` opens the input itself where an engine has no picker, so there is
-                  one call, one return type, and nothing here that names a browser. */}
+              {/* no `<input type="file">` for an engine without pickers: `@banou/ponyfill` opens one itself */}
               <button type="button" onClick={() => void create.pickFile()}>{intl.formatMessage({ id: 'Choose a file', defaultMessage: 'Choose a file' })}</button>
               <button ref={first} className="go" type="button" onClick={() => void create.pickFolder()}>
                 {intl.formatMessage({ id: 'Choose a folder', defaultMessage: 'Choose a folder' })}
@@ -575,10 +512,7 @@ export const CreateTorrentDialog = ({ create, onClose, onShare, onToast }: Props
             </>
           )}
 
-          {/* `copying` too: it is the longest step for a large pick, and a dialog that offers no way
-              out of its longest step is the one somebody force-reloads out of. Nothing has been added
-              at this point, so cancelling costs only the bytes written, which the orphan sweep takes
-              back on its own. */}
+          {/* cancelled while copying, nothing is added yet and the orphan sweep takes back the bytes written */}
           {(state.stage === 'hashing' || state.stage === 'checking' || state.stage === 'copying') && (
             <button ref={first} type="button" onClick={create.cancel}>{intl.formatMessage({ id: 'Cancel', defaultMessage: 'Cancel' })}</button>
           )}

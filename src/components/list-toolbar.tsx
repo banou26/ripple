@@ -14,7 +14,7 @@ import {
   FOCUS_RING, SUNKEN_BG, TEXT, TEXT_MUTED,
 } from '../theme'
 
-/* the box's 40 px hit area pulled into the margin, so the row keeps its height */
+// the box's 40 px hit area is pulled into the margin, so the row keeps its height
 const pickAllStyle = css`
   margin-block: -5px;
   margin-inline: -8px -10px;
@@ -22,7 +22,6 @@ const pickAllStyle = css`
   input:disabled { cursor: default; }
 `
 
-/** The box that ticks every row shown, or none: mixed while only some are. */
 const PickAll = ({ picked, canPick, onPickAll }: Pick<ListToolbarProps, 'picked' | 'canPick' | 'onPickAll'>) => {
   const intl = useIntl()
   const box = useRef<HTMLInputElement>(null)
@@ -66,8 +65,6 @@ const segStyle = css`
 
     svg { width: 14px; height: 14px; }
 
-    /* stated before the selected rule so a selected button's fill is not painted over by a hover
-       of equal specificity */
     &:hover { color: ${TEXT}; }
 
     &[data-on] {
@@ -82,7 +79,6 @@ const segStyle = css`
   }
 `
 
-/** Cards or Table. Each button keeps its word in a span, which a narrow toolbar hides, and its name either way. */
 const ViewSwitch = ({ view, onView }: Pick<ListToolbarProps, 'view' | 'onView'>) => {
   const intl = useIntl()
   const cards = intl.formatMessage({ id: 'Cards', defaultMessage: 'Cards' })
@@ -101,15 +97,8 @@ const ViewSwitch = ({ view, onView }: Pick<ListToolbarProps, 'view' | 'onView'>)
   )
 }
 
-/**
- * What is shown, in what order, and in which shape: the box, a chip for the filter, one for the group and one for the
- * sort, each opening its list, and the views at the far end. One row at every width.
- *
- * Self contained, because it is mounted by home and tested on its own. Everything here reports state
- * upward and holds none but which menu is open: the preferences are persisted by the page, and a
- * control that remembered its own answer would eventually disagree with the list it claims to describe,
- * which is the rule torrent-options.ts already states for itself.
- */
+// `.chip.sort` gives way first, and has to do so alone: flex-shrink is weighted by size, and past a layout unit
+// (1/64 px) of its own share a chip draws an ellipsis. At 1000 French's longest filter lost 0.13 px of it at 390 px.
 const style = css`
   flex: none;
   display: flex;
@@ -119,7 +108,6 @@ const style = css`
 
   .views { margin-inline-start: auto; flex: none; }
 
-  /* a chip narrows before the row would wrap, its word ending in an ellipsis */
   .chip {
     flex: 0 1 auto;
     min-width: 0;
@@ -149,10 +137,6 @@ const style = css`
     .chev { color: ${TEXT_MUTED}; }
   }
 
-  /* the sort key gives way first, down to its icon and its chevron, then the group's name, so the filter (which rows
-     are listed) is the last word cut. flex-shrink is weighted by size and a later chip still takes its share, which has
-     to stay under a layout unit (1/64 px) or its ellipsis is drawn: at 1000 French's longest filter lost 0.13 px of it
-     at 390 px. A name is as long as somebody typed, so its word stops at 15em, which keeps it out of the weights too */
   .chip.sort {
     flex-shrink: 10000000000;
     min-width: 60px;
@@ -169,7 +153,6 @@ const style = css`
     .views button { padding: 5px 9px; }
   }
 
-  /* at their least, the chips, the box and the views stay on one line cleanly even down to a 320 px window */
   @media (max-width: 400px) {
     gap: 4px;
 
@@ -194,14 +177,11 @@ const choicesStyle = css`
   }
 `
 
-/** the chosen row's mark, the one menu.tsx draws for a radio */
 const DOT = '●'
 
 const DirIcon = ({ dir }: { dir: SortDir }) => (dir === 'asc' ? <ArrowUpNarrowWide aria-hidden="true"/> : <ArrowDownWideNarrow aria-hidden="true"/>)
 
-/**
- * `name` is the row's accessible name when its words and its count would otherwise be read run together.
- */
+/** `name` is the accessible name where the label and the count would be read run together. */
 type Choice = { id: string, label: string, name?: string, count?: number, on: boolean, title?: string, arrow?: SortDir, pick: () => void }
 
 const Choices = ({ label, choices, onChose }: {
@@ -218,7 +198,6 @@ const Choices = ({ label, choices, onChose }: {
         role="menuitemradio"
         aria-checked={choice.on}
         aria-label={choice.name}
-        // the menu moves focus itself, so only the row it lands on is in the tab order
         tabIndex={-1}
         title={choice.title}
         onClick={() => { choice.pick(); onChose() }}
@@ -231,7 +210,6 @@ const Choices = ({ label, choices, onChose }: {
   </div>
 )
 
-/** A chip's menu: open or not, and the chip it hangs from. */
 const useMenu = () => {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
@@ -252,11 +230,8 @@ export type ListToolbarProps = {
   onSort: (key: SortKey, dir: SortDir) => void
   view: ViewMode
   onView: (view: ViewMode) => void
-  /** How many rows each filter shows, which also decides the ones offered: see `offeredFilters`. */
   counts: Record<ListFilter, number>
-  /** How many of the rows shown are ticked for a bulk action; the box ticks them all or none. */
   picked: 'none' | 'some' | 'all'
-  /** False when no row shown can be ticked, which disables the box. */
   canPick: boolean
   onPickAll: () => void
 }
@@ -284,8 +259,6 @@ export const ListToolbar = (
   const flip = sortDir === 'asc'
     ? intl.formatMessage({ id: 'Sorted ascending, click for descending', defaultMessage: 'Sorted ascending, click for descending' })
     : intl.formatMessage({ id: 'Sorted descending, click for ascending', defaultMessage: 'Sorted descending, click for ascending' })
-  // the key already sorted by flips its direction; another starts in the direction that answers the question somebody
-  // had when they picked it: newest, biggest, fastest, soonest
   const sorts: Choice[] = (Object.keys(SORT_LABEL) as SortKey[]).map((key) => ({
     id: key,
     label: intl.formatMessage(SORT_LABEL[key]),
