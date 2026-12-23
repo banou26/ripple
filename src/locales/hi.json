@@ -546,7 +546,6 @@
   "kB/s": "kB/से॰",
   "min": "मिनट",
   "or": "या",
-  "queued": "कतार में",
   "read timed out after {ms}ms": "{ms} ms बाद पढ़ने का समय खत्म हुआ",
   "retrying in {time}": "{time} में फिर से कोशिश",
   "retrying now": "अभी फिर से कोशिश",

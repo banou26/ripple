@@ -546,7 +546,6 @@
   "kB/s": "kB/s",
   "min": "min",
   "or": "sau",
-  "queued": "în coadă",
   "read timed out after {ms}ms": "citirea a expirat după {ms} ms",
   "retrying in {time}": "se reîncearcă peste {time}",
   "retrying now": "se reîncearcă acum",

@@ -546,7 +546,6 @@
   "kB/s": "kB/วิ",
   "min": "นาที",
   "or": "หรือ",
-  "queued": "อยู่ในคิว",
   "read timed out after {ms}ms": "การอ่านหมดเวลาหลัง {ms} มิลลิวินาที",
   "retrying in {time}": "ลองใหม่ใน {time}",
   "retrying now": "กำลังลองใหม่",

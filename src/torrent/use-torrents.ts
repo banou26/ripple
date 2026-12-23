@@ -55,18 +55,15 @@ const chosenContent = (s: TorrentSnapshot, wanted: number[] | undefined): { size
   return { size: content.reduce((sum, f) => sum + f.size, 0), held: content.reduce((sum, f) => sum + heldBytes(bitfield, f), 0) }
 }
 
-/** Undefined for no estimate, so that a sort can put those last. The same rules as `fmtEta`. */
+/** Undefined for no estimate, so that a sort can put those last. */
 const etaSecondsOf = (status: TorrentSnapshot['status'], remain: number): number | undefined => {
   if (!status || status.state === 5 || status.state === 4 || CHECKING_STATES.has(status.state)) return undefined
   if (remain <= 0 || status.downloadRate <= 0) return undefined
   return Math.round(remain / status.downloadRate)
 }
 
-const fmtEta = (status: TorrentSnapshot['status'], remain: number, words: IntlShape): string => {
-  if (!status || status.state === 5 || status.state === 4 || CHECKING_STATES.has(status.state)) return '-'
-  if (remain <= 0) return '-'
-  if (status.downloadRate <= 0) return words.formatMessage({ id: 'queued', defaultMessage: 'queued' })
-  const s = Math.round(remain / status.downloadRate)
+const fmtEta = (s: number | undefined): string => {
+  if (s === undefined) return '-'
   if (s < 60) return writeDuration({ seconds: s })
   if (s < 3600) return writeDuration({ minutes: Math.floor(s / 60), seconds: s % 60 })
   return writeDuration({ hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60) })
@@ -102,6 +99,7 @@ export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = 
   const content = chosenContent(s, wanted)
   const progress = content ? (content.size ? content.held / content.size : 1) : (st?.progress ?? 0)
   const left = content ? content.size - content.held : st ? leftOf(st) : 0
+  const etaSeconds = etaSecondsOf(st, left)
   return {
     id: String(s.handle),
     magnet: s.magnet,
@@ -116,8 +114,8 @@ export const snapshotToTorrent = (s: TorrentSnapshot, now = Date.now(), words = 
     up: st?.uploadRate ?? 0,
     peers: st?.numPeers ?? 0,
     seeds: st?.numSeeds ?? 0,
-    eta: fmtEta(st, left, words),
-    etaSeconds: etaSecondsOf(st, left),
+    eta: fmtEta(etaSeconds),
+    etaSeconds,
     // the engine's are seconds, 0 for never
     addedAt: st?.addedAt ? st.addedAt * 1000 : undefined,
     flags: st?.flags ?? 0,

@@ -546,7 +546,6 @@
   "kB/s": "kB/mp",
   "min": "p",
   "or": "vagy",
-  "queued": "sorban áll",
   "read timed out after {ms}ms": "az olvasás {ms} ms után túllépte az időt",
   "retrying in {time}": "újrapróbálás ennyi idő múlva: {time}",
   "retrying now": "újrapróbálás most",

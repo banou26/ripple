@@ -323,7 +323,7 @@ export const TorrentRow = memo(({
               <span className={'rate down' + (t.down > 0 ? ' live' : '')} data-room={figures.rooms.down}>{figures.down(t.down)}</span>
               <span className={'rate up' + (t.up > 0 ? ' live' : '')} data-room={figures.rooms.up}>{figures.up(t.up)}</span>
               <span className="peers" data-room={figures.rooms.peers}>{figures.peers(t.peers)}</span>
-              {t.state === 'downloading' && t.eta !== '-' && <span>{t.etaSeconds === undefined ? intl.formatMessage({ id: 'queued', defaultMessage: 'queued' }) : intl.formatMessage({ id: '{eta} left', defaultMessage: '{eta} left' }, { eta: t.eta })}</span>}
+              {t.state === 'downloading' && t.eta !== '-' && <span>{intl.formatMessage({ id: '{eta} left', defaultMessage: '{eta} left' }, { eta: t.eta })}</span>}
               {isFinished && (t.stats?.seedingSeconds ?? 0) > 0 && (
                 <span className="seeded">
                   {intl.formatMessage({ id: 'seeded for {duration}', defaultMessage: 'seeded for {duration}' }, { duration: formatDuration(t.stats?.seedingSeconds ?? 0) })}

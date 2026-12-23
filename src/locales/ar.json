@@ -546,7 +546,6 @@
   "kB/s": "ك.ب/ث",
   "min": "د",
   "or": "أو",
-  "queued": "في الانتظار",
   "read timed out after {ms}ms": "انتهت مهلة القراءة بعد {ms} مللي ثانية",
   "retrying in {time}": "إعادة المحاولة خلال {time}",
   "retrying now": "جارٍ إعادة المحاولة الآن",

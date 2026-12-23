@@ -546,7 +546,6 @@
   "kB/s": "kB/sn",
   "min": "dk",
   "or": "veya",
-  "queued": "kuyruğa alındı",
   "read timed out after {ms}ms": "okuma {ms} ms sonra zaman aşımına uğradı",
   "retrying in {time}": "{time} sonra yeniden denenecek",
   "retrying now": "yeniden deneniyor",

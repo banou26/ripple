@@ -546,7 +546,6 @@
   "kB/s": "kB/s",
   "min": "min",
   "or": "eller",
-  "queued": "köad",
   "read timed out after {ms}ms": "läsningen tog för lång tid efter {ms} ms",
   "retrying in {time}": "försöker igen om {time}",
   "retrying now": "försöker igen nu",

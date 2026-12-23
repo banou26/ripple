@@ -546,7 +546,6 @@
   "kB/s": "kB/giây",
   "min": "phút",
   "or": "hoặc",
-  "queued": "đang đợi",
   "read timed out after {ms}ms": "hết thời gian đọc sau {ms} ms",
   "retrying in {time}": "thử lại sau {time}",
   "retrying now": "đang thử lại",

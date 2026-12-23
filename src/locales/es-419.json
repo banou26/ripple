@@ -546,7 +546,6 @@
   "kB/s": "kB/s",
   "min": "min",
   "or": "o",
-  "queued": "en cola",
   "read timed out after {ms}ms": "la lectura superó el tiempo de espera tras {ms} ms",
   "retrying in {time}": "nuevo intento en {time}",
   "retrying now": "reintentando",

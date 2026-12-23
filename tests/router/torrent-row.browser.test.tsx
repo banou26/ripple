@@ -495,13 +495,12 @@ describe('a library row', () => {
     expect(screen.container.querySelector('button[aria-label^="Download "]')).toBeNull()
   })
 
-  it('says how long is left, or that nothing is coming in', async () => {
+  it('says how long is left, and nothing of it while nothing comes in', async () => {
     thumbnail.current = null
     const { screen } = await inPage(torrent())
     expect(screen.container.querySelector('.meta')?.textContent).toContain('4m left')
-    const { screen: stalled } = await inPage(torrent({ eta: 'queued', etaSeconds: undefined }))
-    expect(stalled.container.querySelector('.meta')?.textContent).toContain('queued')
-    expect(stalled.container.querySelector('.meta')?.textContent).not.toContain('queued left')
+    const { screen: stalled } = await inPage(torrent({ eta: '-', etaSeconds: undefined }))
+    expect(stalled.container.querySelector('.meta')?.textContent).toMatch(/peers$/)
   })
 
   // only where the engine may take it back: a torrent in its own directory in browser storage

@@ -546,7 +546,6 @@
   "kB/s": "kB/δευτ.",
   "min": "λεπ.",
   "or": "ή",
-  "queued": "σε ουρά",
   "read timed out after {ms}ms": "η ανάγνωση έληξε μετά από {ms} ms",
   "retrying in {time}": "νέα προσπάθεια σε {time}",
   "retrying now": "νέα προσπάθεια τώρα",

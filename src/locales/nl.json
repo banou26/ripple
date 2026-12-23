@@ -546,7 +546,6 @@
   "kB/s": "kB/sec",
   "min": "min",
   "or": "of",
-  "queued": "in wachtrij",
   "read timed out after {ms}ms": "lezen verliep na {ms} ms",
   "retrying in {time}": "opnieuw over {time}",
   "retrying now": "nu opnieuw",

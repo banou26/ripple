@@ -546,7 +546,6 @@
   "kB/s": "kB/s",
   "min": "min",
   "or": "nebo",
-  "queued": "ve frontě",
   "read timed out after {ms}ms": "čtení vypršelo po {ms} ms",
   "retrying in {time}": "nový pokus za {time}",
   "retrying now": "nový pokus teď",

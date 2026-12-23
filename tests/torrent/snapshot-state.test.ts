@@ -160,6 +160,12 @@ describe('how long a download has left', () => {
     expect(eta(3_900)).toBe('1h 5m')
   })
 
+  // it read "queued", which is a state of its own: one that waits for its turn
+  it('has no word for a download that nothing comes in for', () => {
+    const { state, eta: left, etaSeconds } = snapshotToTorrent(snap({ state: 3, totalWanted: 100_000, totalDone: 40_000, downloadRate: 0 }))
+    expect([state, left, etaSeconds]).toEqual(['downloading', '-', undefined])
+  })
+
   it('follows the language of the page', async () => {
     await startLanguage({ language: 'fr', languages: ['fr-FR'], catalogues: { '../locales/fr.json': async () => ({}) } })
     expect(eta(3_900)).toBe('1h 5min')

@@ -546,7 +546,6 @@
   "kB/s": "кБ/с",
   "min": "хв",
   "or": "або",
-  "queued": "у черзі",
   "read timed out after {ms}ms": "час очікування читання минув через {ms} мс",
   "retrying in {time}": "повтор через {time}",
   "retrying now": "повторна спроба",
