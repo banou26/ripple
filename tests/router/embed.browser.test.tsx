@@ -715,20 +715,23 @@ describe('the watch route', () => {
     const special = { path: 'Feature/Feature.Extra.SP01.mkv', size: 200_000_000, offset: 0, pad: false }
     const film = { path: 'Feature/Feature.mkv', size: 2_000_000_000, offset: 200_000_000, pad: false }
     const { snapshot } = torrent()
-    const downloadsFile = async (over: Partial<PlayerTorrent>) => {
+    const downloadsFile = async (over: Partial<PlayerTorrent>, search?: string) => {
       state.current = torrent(over)
-      const screen = await mount()
+      const screen = await mount(DESKTOP, search)
       const link = screen.getByTestId('open-download-page')
       await expect.element(link).toBeInTheDocument()
       const label = link.element().getAttribute('aria-label')
       const href = new URL(link.element().getAttribute('href')!)
       expect(href.search, 'the torrent of a link written now is after the #').toBe('')
       const fileIndex = linkParams(href).get('fileIndex')
+      // which /download reads first, and a link written by hand may carry
+      expect(linkParams(href).has('files')).toBe(false)
       await screen.unmount()
       return { label, fileIndex }
     }
-    expect(await downloadsFile({ fileIndex: 1, snapshot: { ...snapshot!, files: { ...snapshot!.files!, files: [special, film] } } }))
-      .toEqual({ label: 'Download Feature.mkv', fileIndex: '1' })
+    const second = { fileIndex: 1, snapshot: { ...snapshot!, files: { ...snapshot!.files!, files: [special, film] } } }
+    expect(await downloadsFile(second)).toEqual({ label: 'Download Feature.mkv', fileIndex: '1' })
+    expect(await downloadsFile(second, '?magnet=bWFnbmV0Og==&files=0-1&fileIndex=1')).toEqual({ label: 'Download Feature.mkv', fileIndex: '1' })
     expect(await downloadsFile({ snapshot: { ...snapshot!, files: null } }))
       .toEqual({ label: 'Download this torrent', fileIndex: null })
   })

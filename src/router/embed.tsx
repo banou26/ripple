@@ -525,6 +525,8 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const downloadHref = useMemo(() => {
     if (!magnet || unreadable) return null
     const link = new URLSearchParams(params)
+    // /download reads it before `fileIndex`
+    link.delete('files')
     if (selectedFile) link.set('fileIndex', String(fileIndex))
     return new URL(linkPath(Route.DOWNLOAD, link), origin).toString()
   }, [magnet, unreadable, params, origin, selectedFile, fileIndex])
