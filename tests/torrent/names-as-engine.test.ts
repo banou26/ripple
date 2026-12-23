@@ -68,6 +68,13 @@ it.each([
   ['one file whose name turns the direction', torrent({ name: 'Film.‮vkm.exe' }), ['0 Film.vkm.exe']],
   ['a slash inside a name', torrent({ name: 'AC/DC', files: [{ length: 10, path: ['a\\b.mp3'] }] }), ['0 ACDC/ab.mp3']],
   ['control letters, empty parts and dots', torrent({ name: 'Pa\tck', files: [{ length: 10, path: ['a\u0001b', '', '..', '.', '\u200e', 'c\n.mp3'] }] }), ['0 Pa_ck/a_b/_/_/_/_/c_.mp3']],
+  ['names that differ only in the case of A to Z', torrent({ name: 'Pack', files: ['Read.Me.TXT', 'read.me.txt', 'READ.me.txt', 'read.me.1.TXT', 'É.txt', 'é.txt', '.env', '.ENV', 'make', 'Make', 'v1.0/make', 'V1.0/MAKE']
+    .map((path) => ({ length: 10, path: path.split('/') })) }), [
+    '0 Pack/Read.Me.TXT', '1 Pack/read.me.1.txt', '2 Pack/READ.me.2.txt', '3 Pack/read.me.1.1.TXT', '4 Pack/É.txt', '5 Pack/é.txt', '6 Pack/.env', '7 Pack/.1.ENV', '8 Pack/make',
+    '9 Pack/Make.1', '10 Pack/v1.0/make', '11 Pack/V1.0/MAKE.1',
+  ]],
+  ['a file named as the folder beside it', torrent({ name: 'Pack', files: [['disc 1'], ['Disc 1', 'a', '01.flac'], ['disc 1', 'A']].map((path) => ({ length: 10, path })) }),
+    ['0 Pack/disc 1.1', '1 Pack/Disc 1/a/01.flac', '2 Pack/disc 1/A.1']],
   ['a link, which has no size of its own', torrent({ name: 'Pack', files: [{ length: 10, path: ['a.txt'] }, { length: 0, attr: 'l', path: ['b.txt'], 'symlink path': ['a.txt'] }, { length: 10, path: ['c.txt'] }] }),
     ['0 Pack/a.txt', '1 Pack/b.txt', '2 Pack/c.txt']],
   ['a link in a v2 torrent, which says no length', new Uint8Array(bencode({ info: {
@@ -88,13 +95,15 @@ it('hands on the name an older torrent has in UTF-8', async () => {
   expect(magnetParam((await readTorrentFile(OLDER))!.magnet, 'dn')).toBe('电影')
 })
 
-// Windows in Hebrew or Arabic starts some names it makes with U+200F. Where a browser cannot open a pick again (Firefox,
-// Safari), the files of a torrent made from one are copied into browser storage, and the engine shares that copy.
+// Windows in Hebrew or Arabic starts some names it makes with U+200F, and a folder on Linux can hold README beside readme.
+// Where a browser cannot open a pick again (Firefox, Safari), the files of a torrent made from one are copied into browser
+// storage, and the engine shares that copy.
 it.each((['v1', 'hybrid', 'v2'] as TorrentFormat[]).flatMap((format) => [
   [format, 'a file', '‏צילום מסך.png', [['‏צילום מסך.png']], true],
   [format, 'a folder', 'תמונות‏', [['‏צילום מסך.png'], ['a\\b.png']], false],
   [format, 'a folder with a tab in a name', 'Notes', [['README'], ['tab\there.txt']], false],
-] as const))('copies a %s torrent of %s whose names the engine shortens to where it looks', async (format, _, name, paths, single) => {
+  [format, 'a folder with names that differ in case', 'Notes', [['README'], ['readme'], ['Sub', 'a.txt'], ['sub', 'A.txt']], false],
+] as const))('copies a %s torrent of %s whose names the engine changes to where it looks', async (format, _, name, paths, single) => {
   const picked = paths.map((path): PickedFile => ({ path: [...path], size: 1_000, lastModified: 1, handle: new File([new Uint8Array(1_000)], 'picked') }))
   const planned = plan({ name, files: picked.map(({ path, size }) => ({ path, size })), single, format })
   const hashed = {
