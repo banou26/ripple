@@ -93,7 +93,8 @@ const handlers = () => ({
  * assertion pass or fail on nothing at all.
  */
 const inPage = async (t: Torrent, extra: Partial<Torrent> = {}, over: Partial<ReturnType<typeof handlers>> & { transport?: 'relay' | 'direct', parentGroupId?: string, saving?: number } = {}) => {
-  const { TorrentRow, style } = await import('../../src/router/home')
+  const { TorrentRow } = await import('../../src/router/torrent-cards')
+  const { style } = await import('../../src/router/home-style')
   const props = { ...handlers(), ...over }
   const screen = await render(
     <IntlRoot><MemoryRouter>
@@ -209,7 +210,8 @@ describe('a library row', () => {
   /** The width moves on every engine tick, so an animated width never settles while a download runs. */
   it('moves the bar in a step rather than animating it', async () => {
     thumbnail.current = null
-    const { TorrentRow, style } = await import('../../src/router/home')
+    const { TorrentRow } = await import('../../src/router/torrent-cards')
+    const { style } = await import('../../src/router/home-style')
     const props = handlers()
     const row = (t: Torrent) => (
       <IntlRoot><MemoryRouter><div css={style}><main><TorrentRow t={t} {...props} /></main></div></MemoryRouter></IntlRoot>
@@ -229,7 +231,8 @@ describe('a library row', () => {
     const RATES = { down: [0, 8_700_000], up: [0, 120_000] }
     const ticking = async () => {
       thumbnail.current = null
-      const { TorrentRow, style } = await import('../../src/router/home')
+      const { TorrentRow } = await import('../../src/router/torrent-cards')
+      const { style } = await import('../../src/router/home-style')
       const props = handlers()
       const row = (t: Torrent, over: Partial<ReturnType<typeof handlers> & { rates: typeof RATES }> = {}) => (
         <IntlRoot><MemoryRouter>
@@ -402,7 +405,8 @@ describe('a library row', () => {
    */
   it('survives moving between missing and present', async () => {
     thumbnail.current = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='
-    const { TorrentRow, style } = await import('../../src/router/home')
+    const { TorrentRow } = await import('../../src/router/torrent-cards')
+    const { style } = await import('../../src/router/home-style')
     const props = handlers()
     const row = (t: Torrent) => (
       <IntlRoot><MemoryRouter><div css={style}><main><TorrentRow t={t} {...props} /></main></div></MemoryRouter></IntlRoot>
@@ -479,7 +483,8 @@ describe('a library row', () => {
   /** A created source has no swarm to fetch from, so the row's one line is also its only way out. */
   it('tells a missing created source to be made again, with no download offered', async () => {
     thumbnail.current = null
-    const { TorrentRow, style } = await import('../../src/router/home')
+    const { TorrentRow } = await import('../../src/router/torrent-cards')
+    const { style } = await import('../../src/router/home-style')
     const screen = await render(
       <IntlRoot><MemoryRouter>
         <div css={style}><main><TorrentRow t={torrent({ state: 'missing', saveTo: 'source' })} {...handlers()} /></main></div>
@@ -590,7 +595,8 @@ describe('a library row', () => {
     it('keeps asking for the same torrent when its row is clicked again', async () => {
       thumbnail.current = null
       const t = torrent()
-      const { TorrentRow, style } = await import('../../src/router/home')
+      const { TorrentRow } = await import('../../src/router/torrent-cards')
+      const { style } = await import('../../src/router/home-style')
       const props = handlers()
       const screen = await render(
         <IntlRoot><MemoryRouter>
@@ -627,7 +633,8 @@ describe('a library row', () => {
 
     it('marks the selected row for anyone reading the page', async () => {
       thumbnail.current = null
-      const { TorrentRow, style } = await import('../../src/router/home')
+      const { TorrentRow } = await import('../../src/router/torrent-cards')
+      const { style } = await import('../../src/router/home-style')
       const props = handlers()
       const screen = await render(
         <IntlRoot><MemoryRouter>
@@ -745,7 +752,8 @@ describe('a library row', () => {
     it('drops the save button once the files are in the user\'s own folder', async () => {
       thumbnail.current = null
       const t = torrent({ progress: 1, state: 'seeding' })
-      const { TorrentRow, style } = await import('../../src/router/home')
+      const { TorrentRow } = await import('../../src/router/torrent-cards')
+      const { style } = await import('../../src/router/home-style')
       const screen = await render(
         <IntlRoot><MemoryRouter>
           <div css={style}><main><TorrentRow t={t} {...handlers()} savedToUserStorage/></main></div>

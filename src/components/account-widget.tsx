@@ -18,7 +18,7 @@ import {
   TEXT_MUTED,
 } from '../theme'
 
-// @fkn/lib exports no settings URL: fkn.app/account is the settings page, which home.tsx links too
+// @fkn/lib exports no settings URL: fkn.app/account is the settings page, which header-stats.tsx links too
 const MANAGE_URL = 'https://fkn.app/account'
 
 /**

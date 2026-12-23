@@ -10,8 +10,6 @@ import { chosenFiles, leavesFilesOut } from '../torrent/types'
 import { writeDuration } from '../torrent/uptime'
 import { getHumanReadableSpeed } from '../utils/bytes'
 
-// Apart from home.tsx, which imports the table: the table would otherwise import back from it
-
 export const STATE_LABEL = defineMessages<Torrent['state']>({
   downloading: { id: 'Downloading', defaultMessage: 'Downloading' },
   seeding: { id: 'Seeding', defaultMessage: 'Seeding' },

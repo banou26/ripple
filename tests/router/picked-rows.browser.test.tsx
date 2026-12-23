@@ -48,7 +48,8 @@ pictures.set(BLACK.infoHash!, painted('black'))
 
 /** The library in the page's own style, ticked through the page's own selection; `open` is the row the dock shows. */
 const library = async (view: 'cards' | 'table', open?: Torrent) => {
-  const { TorrentRow, style } = await import('../../src/router/home')
+  const { TorrentRow } = await import('../../src/router/torrent-cards')
+  const { style } = await import('../../src/router/home-style')
   const noop = () => {}
   const handlers = { onToggle: noop, onSave: noop, onSaveZip: noop, onStart: noop, onOptions: noop, onSelect: noop, savedToUserStorage: false }
   const Library = () => {

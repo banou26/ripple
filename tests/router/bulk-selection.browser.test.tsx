@@ -139,7 +139,8 @@ describe('useBulkSelection', () => {
 
 /** Both ways the library is drawn, handed `drawn` the way the page hands it, with the selection the page holds. */
 const library = async (view: 'cards' | 'table', drawn: Torrent[]) => {
-  const { TorrentRow, style } = await import('../../src/router/home')
+  const { TorrentRow } = await import('../../src/router/torrent-cards')
+  const { style } = await import('../../src/router/home-style')
   const onSelect = vi.fn()
   const onOptions = vi.fn()
   const handlers = {

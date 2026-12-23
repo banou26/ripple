@@ -51,7 +51,8 @@ const handlers = {
 }
 
 const mount = async (filter: ListFilter = 'all', first: Torrent[] = LIBRARY, initialCollapsed: CollapsedGroups = NO_COLLAPSED) => {
-  const { CardList, TorrentRow, style } = await import('../../src/router/home')
+  const { CardList, TorrentRow } = await import('../../src/router/torrent-cards')
+  const { style } = await import('../../src/router/home-style')
   const clock = { now: 1_000_000 }
   const Library = ({ torrents }: { torrents: Torrent[] }) => {
     const [collapsed, setCollapsed] = useState<CollapsedGroups>(initialCollapsed)
@@ -119,7 +120,7 @@ describe('the cards under their group headings', () => {
   })
 
   it('writes a heading\'s count as every count is written, ungrouped', async () => {
-    const { CardList } = await import('../../src/router/home')
+    const { CardList } = await import('../../src/router/torrent-cards')
     const screen = await render(<IntlRoot><CardList groups={[{ group: 'active', rows: Array(1180).fill(LIBRARY[1]) }]} row={() => null}/></IntlRoot>)
     expect(screen.container.querySelector('.group-head .count')?.textContent).toBe('1180')
   })

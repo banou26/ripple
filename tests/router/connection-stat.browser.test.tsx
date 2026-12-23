@@ -51,7 +51,7 @@ const current = (over: Partial<Reachability> = {}): Reachability => ({
  * Omitting it is the older-engine case and has to render, which is why the prop is optional.
  */
 const mount = async (reachable: Reachability | null, inboundNow?: InboundNow, account?: Pick<Account, 'ready' | 'info'>) => {
-  const { ConnectionStat } = await import('../../src/router/home')
+  const { ConnectionStat } = await import('../../src/router/header-stats')
   return render(<IntlRoot><ConnectionStat reachable={reachable} inboundNow={inboundNow} account={account}/></IntlRoot>)
 }
 
@@ -268,7 +268,7 @@ describe('the inbound stat of a visitor whose listener needs an account', () => 
 
 describe('the DHT stat', () => {
   it('says how many nodes the DHT knows, none included', async () => {
-    const { DhtStat } = await import('../../src/router/home')
+    const { DhtStat } = await import('../../src/router/header-stats')
     for (const nodes of [0, 312]) {
       const screen = await render(<IntlRoot><DhtStat nodes={nodes}/></IntlRoot>)
       expect([...screen.container.querySelectorAll('.stat.dht > *')].map((part) => part.textContent)).toEqual(['DHT nodes', String(nodes)])
@@ -279,7 +279,8 @@ describe('the DHT stat', () => {
 
 describe('the strip\'s speeds', () => {
   it('take their direction\'s hue only while bytes move', async () => {
-    const { SpeedStat, style } = await import('../../src/router/home')
+    const { SpeedStat } = await import('../../src/router/header-stats')
+    const { style } = await import('../../src/router/home-style')
     const { STATE_DOWN, STATE_UP } = await import('../../src/theme')
     const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`
     const colours = async (down: number, up: number) => {

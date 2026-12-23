@@ -46,7 +46,8 @@ const torrents = Array.from({ length: 30 }, (_, i) => torrent(i))
 
 /** `above` stands in for the header and the stats, `dock` for the details panel under the list. */
 const mount = async (view: 'cards' | 'table', { above = 0, dock = 0 } = {}) => {
-  const { TorrentRow, style } = await import('../../src/router/home')
+  const { TorrentRow } = await import('../../src/router/torrent-cards')
+  const { style } = await import('../../src/router/home-style')
   const noop = vi.fn()
   return render(
     <IntlRoot><MemoryRouter>
