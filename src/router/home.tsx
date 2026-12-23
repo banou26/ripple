@@ -65,10 +65,8 @@ import { speed } from './torrent-format'
 import { TorrentTable } from './torrent-table'
 import { useOrderedEntries } from './use-ordered-entries'
 import { useRates } from './use-rates'
-import {
-  buildNewGroupTopOrder, canDropInto, computeDropPlace, decodeDrag, encodeDrag, moveEntryByStep, resolveDrop, ROW_DRAG_MIME,
-  unarrangedLists, type DragPayload, type DropIndicator, type RowDragActions,
-} from './list-drag'
+import { useRowDrag } from './use-row-drag'
+import { moveEntryByStep, unarrangedLists, type DragPayload } from './list-drag'
 import { ListToolbar } from '../components/list-toolbar'
 import { BulkBar } from '../components/bulk-actions'
 import { GroupLinkDialog, GroupNameDialog, type GroupSaveResult } from '../components/group-dialogs'
@@ -1252,124 +1250,7 @@ const Home = () => {
     ]
   }
 
-  const activeDragRef = useRef<{ payload: DragPayload, key: string } | null>(null)
-  const [draggingKey, setDraggingKey] = useState<string | null>(null)
-  const [dropIndicator, setDropIndicator] = useState<DropIndicator>(null)
-  const dragCtxRef = useRef({ entries, listOrder, groups, custom, startOfMove, stepMoveFor, arrange, expandGroup, putIn, moveBetweenGroups, newGroup })
-  dragCtxRef.current = { entries, listOrder, groups, custom, startOfMove, stepMoveFor, arrange, expandGroup, putIn, moveBetweenGroups, newGroup }
-
-  const dragActions = useMemo<RowDragActions>(() => ({
-    onStart: (payload, key, e) => {
-      activeDragRef.current = { payload, key }
-      setDraggingKey(key)
-      setDropIndicator(null)
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData(ROW_DRAG_MIME, encodeDrag(payload))
-      }
-    },
-    onEnd: () => {
-      activeDragRef.current = null
-      setDraggingKey(null)
-      setDropIndicator(null)
-    },
-    onOver: (targetKey, allowInto, e) => {
-      const active = activeDragRef.current
-      const hasMime = !!e.dataTransfer?.types && [...e.dataTransfer.types].includes(ROW_DRAG_MIME)
-      if (!active && !hasMime) return
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-      if (active && active.key === targetKey) {
-        setDropIndicator((prev) => (prev ? null : prev))
-        return
-      }
-      const canInto = canDropInto(active?.payload ?? null, targetKey, allowInto)
-      const place = computeDropPlace(e.clientY, (e.currentTarget as HTMLElement).getBoundingClientRect(), canInto)
-      setDropIndicator((prev) => (prev?.targetKey === targetKey && prev.place === place ? prev : { targetKey, place }))
-    },
-    onLeave: (targetKey) => {
-      setDropIndicator((prev) => (prev?.targetKey === targetKey ? null : prev))
-    },
-    onDrop: (targetKey, allowInto, e) => {
-      const payload = decodeDrag(e.dataTransfer?.getData(ROW_DRAG_MIME)) ?? activeDragRef.current?.payload
-      if (!payload) return
-      e.preventDefault()
-      e.stopPropagation()
-      activeDragRef.current = null
-      setDraggingKey(null)
-      setDropIndicator(null)
-
-      const cur = dragCtxRef.current
-      const canInto = canDropInto(payload, targetKey, allowInto)
-      const place = computeDropPlace(e.clientY, (e.currentTarget as HTMLElement).getBoundingClientRect(), canInto)
-      const start = cur.startOfMove()
-      const action = resolveDrop({
-        payload,
-        targetKey,
-        place,
-        entries: cur.entries,
-        groups: cur.groups ?? [],
-        listOrder: start.order,
-      })
-      if (!action) return
-
-      if (action.kind === 'new-group') {
-        cur.newGroup(() => [action.targetHash, action.draggedHash], async (id) => {
-          if (action.removeFromGroupId) await takeOutOfGroup(action.removeFromGroupId, [action.draggedHash])
-          const top = buildNewGroupTopOrder(cur.entries, cur.listOrder.top, action.targetHash, action.draggedHash, id)
-          // under another sort the group reads as that sort has it, and nobody arranged it
-          const groups = cur.custom ? { [id]: { members: [action.targetHash, action.draggedHash] } } : {}
-          await saveListOrder({ ...(top && { top }), groups })
-        })
-        return
-      }
-      if (action.kind === 'add-to-group') {
-        const targetGroup = cur.groups?.find((g) => g.id === action.groupId)
-        if (targetGroup) {
-          cur.putIn(targetGroup, [action.infoHash], true)
-          cur.expandGroup(action.groupId)
-        }
-        return
-      }
-      if (action.kind === 'move-between-groups') {
-        const targetGroup = cur.groups?.find((g) => g.id === action.toGroupId)
-        if (!targetGroup) return
-        const fromGroup = action.fromGroupId ? cur.groups?.find((g) => g.id === action.fromGroupId) : undefined
-        if (action.fromGroupId) cur.moveBetweenGroups(fromGroup, targetGroup, action.infoHash)
-        else {
-          cur.putIn(targetGroup, [action.infoHash], true)
-          cur.expandGroup(action.toGroupId)
-        }
-        if (action.membersOrder) cur.arrange({ groupId: action.toGroupId, members: action.membersOrder }, start)
-        return
-      }
-      if (action.kind === 'reorder-members') {
-        cur.arrange(action, start)
-        return
-      }
-      const removedFrom = action.removeFromGroup
-      if (removedFrom) {
-        const fromGroup = cur.groups?.find((g) => g.id === removedFrom.groupId)
-        if (fromGroup) cur.putIn(fromGroup, [removedFrom.infoHash], false)
-      }
-      cur.arrange(action, start)
-    },
-    onKeyDown: (payload, e) => {
-      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-      const target = e.target
-      if (target instanceof Element && target.closest('textarea, select, input:not([type="checkbox"]):not([type="radio"]), [contenteditable], [role="dialog"], [role="menu"]')) return
-      const cur = dragCtxRef.current
-      const start = cur.startOfMove()
-      const step = cur.stepMoveFor(payload, e.key === 'ArrowUp' ? 'up' : 'down', start)
-      if (!step) return
-      e.preventDefault()
-      e.stopPropagation()
-      cur.arrange(step, start)
-    },
-    isDraggingActive: () => activeDragRef.current !== null,
-  }), [])
+  const { dragActions, draggingKey, dropIndicator } = useRowDrag({ entries, listOrder, groups, custom, startOfMove, stepMoveFor, arrange, expandGroup, putIn, moveBetweenGroups, newGroup })
 
   const pickedHashes = () => pickedNow().flatMap((t) => (t.infoHash ? [t.infoHash] : []))
 
