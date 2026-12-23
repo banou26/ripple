@@ -167,7 +167,9 @@ for (const { where, framed } of TOPOLOGIES) {
       expect((box.x1 + box.x2) / 2, JSON.stringify(box)).toBeGreaterThan(width * 0.4)
       expect((box.x1 + box.x2) / 2, JSON.stringify(box)).toBeLessThan(width * 0.6)
 
-      const worker = browserName === 'webkit' ? /^200 \/jassub\/jassub-worker(?:-modern)?\.js \w+\/javascript/ : /^200 \/jassub\/jassub-worker-modern\.js \w+\/javascript/
+      // Playwright hears of no script a worker imports in Firefox, and of the wasm it loads
+      const worker = browserName === 'webkit' ? /^200 \/jassub\/jassub-worker(?:-modern)?\.js \w+\/javascript/
+        : browserName === 'firefox' ? /^200 \/jassub\/jassub-worker-modern\.wasm / : /^200 \/jassub\/jassub-worker-modern\.js \w+\/javascript/
       expect(served, 'the wasm script came from /jassub/').toContainEqual(expect.stringMatching(worker))
       const violations: string[] = await frame.evaluate(() => (window as any).__violations)
       test.info().annotations.push({ type: 'subtitles', description: JSON.stringify({ box, served, violations }) })

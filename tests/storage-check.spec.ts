@@ -3,6 +3,7 @@
  * that check stopped the worker for its whole length, about 2.5 s per GiB: no state for any torrent, and a row reading
  * Queued at 0% until it read Seeding. No transfer, so this is headless.
  */
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 import { expect, test } from './offline'
@@ -94,6 +95,8 @@ test('a torrent checking files already in browser storage keeps the engine repor
     return await write(size) === size ? size : 0
   }, { name: NAME, ...FILE, block: BLOCK, chunkSize: CHUNK })
   test.skip(size < 512 * 1024 * 1024, `browser storage took ${size} bytes, too few for a check long enough to time`)
+  // a disk still writing that gigabyte out holds up the check's reads: a silence of 5 s on CI in Firefox and WebKit (2026-12-23)
+  execFileSync('sync')
   const { torrent, infoHash } = storedTorrent(size)
   // a .torrent add saves under `/dl/<infoHash>`, so this is where the engine's first check finds the file
   await page.evaluate(async ({ name, path, infoHash }) => {

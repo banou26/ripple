@@ -25,7 +25,7 @@ test('the GitHub icon opens the repository and the build still links to its comm
 })
 
 test('a return visit runs the entry from the service worker cache, with no request to the server', async ({ page, request, browserName }) => {
-  test.skip(browserName === 'webkit', 'Playwright newCDPSession is Chromium-only')
+  test.skip(browserName !== 'chromium', 'Playwright newCDPSession is Chromium-only')
   const entry = /<script type="module"[^>]* src="([^"]+)"/.exec(await (await request.get('/')).text())?.[1]
   expect(entry, 'the page loads no module').toBeDefined()
   await page.goto('/')
@@ -66,7 +66,8 @@ test('the engine starts on its wasm, fetched as a file', async ({ page }) => {
   await page.goto('/')
   expect(await page.evaluate(() => (window as unknown as { __engine: Promise<string> }).__engine)).toBe('ready')
   expect(fetched.length, 'nothing fetched the engine wasm').toBeGreaterThan(0)
-  for (const response of fetched) expect(response).toEqual({ status: 200, type: 'application/wasm' })
+  // Firefox tells of the 304 that a second fetch of the file gets, which names no type
+  for (const response of fetched.filter(({ status }) => status !== 304)) expect(response).toEqual({ status: 200, type: 'application/wasm' })
 })
 
 test('the manifest names icons that are there', async ({ request, baseURL }) => {

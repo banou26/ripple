@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+import { FIREFOX_PREFS } from './tests/offline-launch'
+
 /**
  * The port the built app is served on for a test run.
  *
@@ -77,12 +79,7 @@ export default defineConfig({
       use: {
         ...devices['Desktop Firefox'],
         launchOptions: {
-          firefoxUserPrefs: {
-            'media.autoplay.default': 0,
-            'media.autoplay.blocking_policy': 0,
-            // headful ramp runs play real video
-            'media.volume_scale': '0.0',
-          },
+          firefoxUserPrefs: FIREFOX_PREFS,
           // the store's Firefox, for the same version skew as RIPPLE_CHROME above
           executablePath: process.env.RIPPLE_FIREFOX || undefined,
         },

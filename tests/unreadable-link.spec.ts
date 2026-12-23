@@ -109,12 +109,18 @@ const measured = (shown: Page | Frame) => shown.evaluate((fonts) => {
   const sheet = document.head.appendChild(document.createElement('style'))
   const out = Object.entries(fonts).map(([font, css]) => {
     sheet.textContent = css
+    // Firefox counts what a letter reaches under its line, which a line of the same words with all the room it wants shows
+    const free = line.cloneNode(true) as HTMLElement
+    free.style.cssText = 'position: absolute; visibility: hidden; width: max-content; max-width: none; height: auto; max-height: none'
+    line.after(free)
+    const letters = free.scrollHeight - free.clientHeight
+    free.remove()
     const box = line.getBoundingClientRect()
     const group = readouts.getBoundingClientRect()
     return {
       font,
       off: box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight,
-      cut: line.scrollWidth > line.clientWidth + 0.5 || line.scrollHeight > line.clientHeight + 0.5,
+      cut: line.scrollWidth > line.clientWidth + 0.5 || line.scrollHeight > line.clientHeight + letters + 0.5,
       over: group.left < box.right - 0.5 && box.left < group.right - 0.5 && group.top < box.bottom - 0.5 && box.top < group.bottom - 0.5,
     }
   })

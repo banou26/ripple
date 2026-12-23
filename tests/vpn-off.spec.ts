@@ -5,12 +5,11 @@
  *
  * The torrent names the tracker by a name the browser is told to find on loopback: the engine opens no tracker
  * on the person's own machine or network, and every other name resolves to nothing, so the two default trackers,
- * the STUN host and FKN's own hosts are all out of reach. A granted microphone is what makes Chrome hand a page
- * its real address in place of an mDNS name, which nothing here could resolve.
+ * the STUN host and FKN's own hosts are all out of reach.
  */
 import type { BrowserContext, Page } from '@playwright/test'
 
-import { expect, test } from './offline'
+import { expect, grantLoopbackPeers, test } from './offline'
 
 import { WEBRTC_PEERS } from '../src/torrent/vpn-config'
 import { startTracker } from './vpn-off/tracker.mjs'
@@ -34,6 +33,8 @@ const PIECE = 64 * 1024
 
 /** Runs in the page before anything: the VPN choice, a file to make a torrent from, and what the engine says. */
 const install = ({ file, vpn }: { file: typeof FILE, vpn: 'on' | 'off' }) => {
+  // Firefox runs this in the empty page each new frame starts as too, which shares ripple's storage: it would undo the switch
+  if (window !== window.top) return
   const w = window as any
   const seen: Seen = w.__seen = { transports: [], rows: [], fatal: [], made: 0, engines: 0 }
   try {
@@ -93,7 +94,7 @@ const row = async (page: Page, infoHash: string) => (await seen(page)).rows.find
 
 /** A browser of its own, with its own storage and so its own engine. */
 const visitor = async (context: BrowserContext, origin: string, vpn: 'on' | 'off' = 'off') => {
-  await context.grantPermissions(['microphone'], { origin })
+  await grantLoopbackPeers(context, origin)
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(String(error)))

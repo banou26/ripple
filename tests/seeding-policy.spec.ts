@@ -4,7 +4,7 @@
  */
 import type { BrowserContext, Page } from '@playwright/test'
 
-import { expect, test } from './offline'
+import { expect, grantLoopbackPeers, test } from './offline'
 import { startTracker } from './vpn-off/tracker.mjs'
 
 test.use({
@@ -113,13 +113,14 @@ const expectedSlice = (offset: number, len: number) => {
 }
 
 const openVisitor = async (context: BrowserContext, url: string) => {
-  await context.grantPermissions(['microphone'], { origin: new URL(url).origin })
+  await grantLoopbackPeers(context, new URL(url).origin)
   await context.addInitScript(install, FILE)
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(`pageerror ${error.message}`))
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`console.error ${msg.text()}`)
+    // Firefox names here what the block of this lane refuses: fkn.app's frames, and the trackers and relays off this machine
+    if (msg.type() === 'error' && !/https:\/\/fkn\.app|wss:\/\//.test(msg.text())) errors.push(`console.error ${msg.text()}`)
   })
   await page.goto(url)
   return { page, errors }
@@ -266,7 +267,8 @@ test('ephemeral /watch playback keeps seeding by default on completion and stops
       expect(sample).toEqual(expectedSlice(sampleOffset, sampleLen))
 
       expect(seeder.errors).toEqual([])
-      expect(viewer.errors.filter((e) => !e.includes('Could not open input: Invalid data found when processing input'))).toEqual([])
+      // the bytes are no film, which the player says; Firefox gives of an error its name alone
+      expect(viewer.errors.filter((e) => !/Could not open input: Invalid data found when processing input|playback failed Error$/.test(e))).toEqual([])
       expect((await seen(seeder.page)).fatal).toEqual([])
       expect((await seen(viewer.page)).fatal).toEqual([])
     } finally {

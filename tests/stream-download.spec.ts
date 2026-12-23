@@ -9,6 +9,10 @@ import { Route, linkPath } from '../src/router/path'
 import { expect, grantClipboard, test } from './offline'
 import { hideController } from './worker-control'
 
+// A worker that lets a navigation pass, as ripple's does, no longer controls the page after it, whatever way it came. The
+// same Firefox with nothing attached keeps the control, at a link, an address and a reload (Firefox 151 and 159, 2026-12-23).
+const LOSES_CONTROL = 'Playwright\'s Firefox loses the worker\'s control of a page at each navigation'
+
 const TOTAL = 3 * 1024 * 1024
 const CHUNK = 512 * 1024
 
@@ -159,7 +163,7 @@ test('the app refuses to start in a save frame', async ({ browser }) => {
     }
   })
   // through the element, since an app that did start in the frame would move it on to the library
-  const frameOf = async (selector: string) => (await (await page.locator(selector).elementHandle())!.contentFrame())!
+  const frameOf = async (selector: string) => (await (await page.locator(selector).elementHandle()).contentFrame())!
   // the control: the same frame anywhere else starts the app
   await expect(page.frameLocator('iframe[src="/no-such-page"]').locator('.mount')).toHaveCount(1, { timeout: 30_000 })
   const save = await frameOf('iframe[src^="/__ripple-stream/"]')
@@ -272,6 +276,7 @@ const opened = (target: Page | Frame) => target.evaluate(() => (window as any)._
  * only save.
  */
 test('a download link opened as its own page starts saving by itself', async ({ page, context, browserName }) => {
+  test.skip(browserName === 'firefox', LOSES_CONTROL)
   test.setTimeout(300_000)
   await grantClipboard(context, browserName)
   await context.addInitScript(watchSaves)
@@ -388,6 +393,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
  * and the way back to the first does not save it again.
  */
 test('a second download link opened in the same tab is a page of its own', async ({ page, context, browserName }) => {
+  test.skip(browserName === 'firefox', LOSES_CONTROL)
   test.setTimeout(300_000)
   await grantClipboard(context, browserName)
   const SECOND = { name: 'E02.mkv', bytes: 200_000, fill: 0x22 }

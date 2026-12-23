@@ -139,7 +139,8 @@ for (const [removal, ending] of [['fade', 'its fade out ends'], ['timer', 'its f
     await anchor.hover()
     await expect(chip).toHaveClass(/react-tooltip__show/)
 
-    await page.addStyleTag({ content: ':root { --rt-transition-closing-delay: 5s }' })
+    // by a rule: with react-tooltip's variable set anew, Firefox 159 drops the transition whole
+    await page.addStyleTag({ content: '.react-tooltip__closing { transition-duration: 5s !important }' })
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000))
     await page.mouse.move(0, 0)
     await page.clock.runFor(10)

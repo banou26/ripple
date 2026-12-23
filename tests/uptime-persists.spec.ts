@@ -24,8 +24,9 @@ const PACK = [
 const SEEDED_FOR = 35
 
 const install = (pack: typeof PACK) => {
-  // ripple's page only: the frames FKN's lib adds load nothing in this lane, and an error page has no storage
-  if (window !== window.top) return
+  // ripple's page only: the frames FKN's lib adds load nothing in this lane, and an error page has no storage, nor has
+  // the empty page Firefox passes through at a reload
+  if (window !== window.top || !navigator.storage) return
   const w = window as any
   w.__states = []
   const Original = window.Worker

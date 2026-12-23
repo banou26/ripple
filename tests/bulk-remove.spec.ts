@@ -306,12 +306,14 @@ test('a card paused under the pointer keeps its heading until the pointer leaves
 })
 
 /*
- * libtorrent checks one torrent at a time and starts the next at most once a second, so the last of four made back to
+ * libtorrent checks one torrent at a time and starts the next at most once a second, so the last of six made back to
  * back reads Checking for a few seconds before its check begins. Its Pause, pressed from the bar in the first frame it
  * reads Checking, lands then and stops the check where it is, and that torrent has to read Paused, with a Resume on its
- * row and in the bar, or nothing can ever start it again.
+ * row and in the bar, or nothing can ever start it again. Of four, the last was checked before the press in one run of
+ * six in Firefox, which makes them more slowly (2026-12-23).
  */
-const pauseBeforeCheck = async (page: Page, names: readonly string[]) => {
+const pauseBeforeCheck = async (page: Page, prefix: string) => {
+  const names = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((n) => `${prefix}.${n}.bin`)
   const name = names.at(-1)!
   await prepare(page)
   await page.goto('/')
@@ -335,7 +337,7 @@ const pauseBeforeCheck = async (page: Page, names: readonly string[]) => {
 
 test('a torrent paused from the bar while it waits for its check reads Paused, and resumes from its row', async ({ page }) => {
   test.setTimeout(300_000)
-  const { name, row } = await pauseBeforeCheck(page, ['Waiting.One.bin', 'Waiting.Two.bin', 'Waiting.Three.bin', 'Waiting.Four.bin'])
+  const { name, row } = await pauseBeforeCheck(page, 'Waiting')
   await expect(page.locator('.bulk-bar').getByRole('button', { name: 'Resume' })).toBeEnabled()
   await row.getByRole('button', { name: `Resume ${name}` }).click()
   await expect(badgeOf(page)(name)).toHaveText('Seeding', { timeout: 60_000 })
@@ -345,7 +347,7 @@ test('a torrent paused from the bar while it waits for its check reads Paused, a
 // downloaded the whole torrent again from a swarm that does not exist. Holding its files, it reads Completed.
 test('a torrent paused before its check still holds its files after a reload, and starts to Seeding', async ({ page }) => {
   test.setTimeout(300_000)
-  const { name, row } = await pauseBeforeCheck(page, ['Reload.One.bin', 'Reload.Two.bin', 'Reload.Three.bin', 'Reload.Four.bin'])
+  const { name, row } = await pauseBeforeCheck(page, 'Reload')
   await page.reload()
   await expect(badgeOf(page)(name)).toHaveText('Completed', { timeout: 120_000 })
   await row.getByRole('button', { name: `Start ${name}` }).click()

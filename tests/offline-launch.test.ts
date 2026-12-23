@@ -1,13 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CHROMIUM_OFFLINE, FIREFOX_OFFLINE, WEBKIT_OFFLINE, offlineLaunchOptions } from './offline-launch'
+import { CHROMIUM_OFFLINE, FIREFOX_OFFLINE, FIREFOX_PREFS, WEBKIT_OFFLINE, offlineLaunchOptions } from './offline-launch'
 
-const originalWebkit = process.env.RIPPLE_WEBKIT
-
-afterEach(() => {
-  if (originalWebkit === undefined) delete process.env.RIPPLE_WEBKIT
-  else process.env.RIPPLE_WEBKIT = originalWebkit
+beforeEach(() => {
+  vi.stubEnv('RIPPLE_WEBKIT', undefined)
+  vi.stubEnv('RIPPLE_FIREFOX', undefined)
 })
+afterEach(() => { vi.unstubAllEnvs() })
 
 describe('offlineLaunchOptions', () => {
   it('keeps Chromium launchOptions intact and puts the resolver block before spec args', () => {
@@ -21,26 +20,24 @@ describe('offlineLaunchOptions', () => {
     expect(options.args).toEqual([CHROMIUM_OFFLINE, '--mute-audio', '--host-resolver-rules=MAP custom.test 127.0.0.1'])
   })
 
-  it('keeps Firefox launchOptions intact and puts the offline proxy prefs under spec prefs', () => {
+  it('strips Chromium launch options on Firefox, uses RIPPLE_FIREFOX, and puts its own prefs under spec prefs', () => {
+    vi.stubEnv('RIPPLE_FIREFOX', '/custom/firefox')
     const options = offlineLaunchOptions('firefox', {
+      executablePath: '/custom/chrome',
+      headless: true,
+      args: ['--mute-audio'],
+      ignoreDefaultArgs: ['--disable-popup-blocking'],
+      firefoxUserPrefs: { 'network.proxy.no_proxies_on': 'localhost, 127.0.0.1, custom.local' },
+    })
+    expect(options).toEqual({
       executablePath: '/custom/firefox',
       headless: true,
-      firefoxUserPrefs: {
-        'media.volume_scale': '0.0',
-        'network.proxy.no_proxies_on': 'localhost, 127.0.0.1, custom.local',
-      },
+      firefoxUserPrefs: { ...FIREFOX_PREFS, ...FIREFOX_OFFLINE, 'network.proxy.no_proxies_on': 'localhost, 127.0.0.1, custom.local' },
     })
-    expect(options.executablePath).toBe('/custom/firefox')
-    expect(options.headless).toBe(true)
-    expect(options.firefoxUserPrefs).toEqual({
-      ...FIREFOX_OFFLINE,
-      'media.volume_scale': '0.0',
-      'network.proxy.no_proxies_on': 'localhost, 127.0.0.1, custom.local',
-    })
+    expect(options.firefoxUserPrefs!['media.volume_scale'], 'every browser started here is silent').toBe('0.0')
   })
 
   it('strips Chromium launch options on WebKit, uses RIPPLE_WEBKIT, and applies WEBKIT_OFFLINE unless proxy is set', () => {
-    delete process.env.RIPPLE_WEBKIT
     const stripped = offlineLaunchOptions('webkit', {
       executablePath: '/custom/chrome',
       headless: true,
@@ -49,7 +46,7 @@ describe('offlineLaunchOptions', () => {
     })
     expect(stripped).toEqual({ headless: true, executablePath: undefined, proxy: WEBKIT_OFFLINE })
 
-    process.env.RIPPLE_WEBKIT = '/custom/webkit'
+    vi.stubEnv('RIPPLE_WEBKIT', '/custom/webkit')
     const withEnv = offlineLaunchOptions('webkit', { headless: true })
     expect(withEnv).toEqual({ headless: true, executablePath: '/custom/webkit', proxy: WEBKIT_OFFLINE })
 
@@ -58,8 +55,7 @@ describe('offlineLaunchOptions', () => {
     expect(overridden).toEqual({ executablePath: '/custom/webkit', proxy: customProxy })
   })
 
-  it('keeps launchOptions intact against a deployed origin and on unknown browsers', () => {
-    delete process.env.RIPPLE_WEBKIT
+  it('blocks nothing against a deployed origin and keeps launchOptions intact on unknown browsers', () => {
     const base = {
       executablePath: '/custom/bin',
       args: ['--mute-audio'],
@@ -67,7 +63,11 @@ describe('offlineLaunchOptions', () => {
       proxy: { server: 'http://127.0.0.1:8888' },
     }
     expect(offlineLaunchOptions('chromium', base, true)).toEqual(base)
-    expect(offlineLaunchOptions('firefox', base, true)).toEqual(base)
+    expect(offlineLaunchOptions('firefox', base, true)).toEqual({
+      executablePath: undefined,
+      firefoxUserPrefs: FIREFOX_PREFS,
+      proxy: { server: 'http://127.0.0.1:8888' },
+    })
     expect(offlineLaunchOptions('webkit', base, true)).toEqual({
       executablePath: undefined,
       firefoxUserPrefs: { 'media.volume_scale': '0.0' },

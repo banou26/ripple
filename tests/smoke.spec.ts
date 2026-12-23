@@ -448,7 +448,8 @@ const handOver = (page: Page, gesture: 'paste' | 'drag' | 'drop', magnet: string
   data.setData('text/plain', magnet)
   data.setData('text/uri-list', magnet)
   document.body.dispatchEvent(gesture === 'paste'
-    ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true })
+    // Firefox leaves out the data an event is made with
+    ? Object.defineProperty(new ClipboardEvent('paste', { bubbles: true }), 'clipboardData', { value: data })
     : new DragEvent(gesture === 'drag' ? 'dragenter' : 'drop', { dataTransfer: data, bubbles: true, cancelable: true }))
 }, [gesture, magnet] as const)
 

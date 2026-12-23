@@ -62,15 +62,18 @@ const watchMove = async (page: Page, infoHash: string) => {
   return () => page.evaluate(() => (window as any).__moved as Report[])
 }
 
+/** A picker that gives a folder, which Firefox and WebKit have none of, so their settings page offers no folder at all. */
+const givePicker = (page: Page) => page.addInitScript(() => {
+  Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('picked', { create: true }) })
+})
+
 /**
  * Opens the page at `opened` with a folder the picker gives, chooses it, and goes to the library. With `ask`, an add
  * asks where its files go.
  */
 const chooseFolder = async (page: Page, ask = true, opened: '/' | '/settings' = '/') => {
-  await page.addInitScript(() => {
-    try { localStorage.setItem('ripple:demo-seeded', '1') } catch { /* private mode */ }
-    Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('picked', { create: true }) })
-  })
+  await givePicker(page)
+  await page.addInitScript(() => { try { localStorage.setItem('ripple:demo-seeded', '1') } catch { /* private mode */ } })
   await page.goto(opened)
   if (opened === '/') await page.getByRole('link', { name: 'Settings', exact: true }).click({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Choose folder', exact: true }).click({ timeout: 10_000 })
@@ -694,6 +697,7 @@ test('a default location chosen in a tab not running the engine reaches the tab 
   await page.locator('input[type=file][accept*=".torrent"]').waitFor({ state: 'attached', timeout: 30_000 })
   const toasts = await watchToasts(page)
   const other = await context.newPage()
+  await givePicker(other)
   await other.goto('/settings')
   await other.getByRole('button', { name: 'Files stay in the browser', exact: true }).click({ timeout: 30_000 })
   await other.getByRole('button', { name: 'Files go to picked', exact: true }).waitFor({ timeout: 10_000 })

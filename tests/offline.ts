@@ -28,10 +28,20 @@ export { expect }
 
 /**
  * Grants clipboard permissions suited to the engine: WebKit allows clipboard writes natively, rejects `clipboard-write`
- * as an unknown permission name, and accepts `clipboard-read`.
+ * as an unknown permission name, and accepts `clipboard-read`. Firefox knows neither, and
+ * FIREFOX_PREFS allows both.
  */
-export const grantClipboard = (context: BrowserContext, browserName: string, options?: { origin?: string }) =>
-  context.grantPermissions(browserName === 'webkit' ? ['clipboard-read'] : ['clipboard-read', 'clipboard-write'], options)
+export const grantClipboard = async (context: BrowserContext, browserName: string, options?: { origin?: string }) => {
+  if (browserName !== 'firefox') await context.grantPermissions(browserName === 'webkit' ? ['clipboard-read'] : ['clipboard-read', 'clipboard-write'], options)
+}
+
+/**
+ * Lets two pages of this machine reach each other over WebRTC. A granted microphone is what makes Chrome hand a page its
+ * real address in place of an mDNS name, which nothing here could resolve; Firefox does by FIREFOX_PREFS.
+ */
+export const grantLoopbackPeers = async (context: BrowserContext, origin: string) => {
+  if (context.browser()?.browserType().name() !== 'firefox') await context.grantPermissions(['microphone'], { origin })
+}
 
 // a run against a deployed origin (RIPPLE_TEST_BASE_URL in playwright.config.ts) is meant to reach it
 const DEPLOYED = !!process.env.RIPPLE_TEST_BASE_URL
@@ -108,6 +118,12 @@ export const test = base.extend<{ onlyLocal: void }>({
             constructor (config?: RTCConfiguration) { super(config ? { ...config, iceServers: [] } : { iceServers: [] }) }
           }
           window.RTCPeerConnection = OfflineRTCPeerConnection
+        })
+      }
+      if (browserName === 'firefox') {
+        // the input of a file chooser that Playwright answers is told first that it was cancelled (Firefox 159)
+        await context.addInitScript(() => {
+          window.addEventListener('cancel', (event) => { if (event.target instanceof HTMLInputElement) event.stopImmediatePropagation() }, true)
         })
       }
       if (offline && !VPN_ON.includes(basename(base.info().file))) {

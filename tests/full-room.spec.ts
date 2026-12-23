@@ -58,6 +58,7 @@ const BATCH = torrent('Batch', [272.3, 245.8, 251.6, 229.5, 231.1, 285.6, 260.5,
 const BIG = torrent('Big', [3 * GiB], 16 * MiB)
 // all but 64 MiB of the room
 const FILM = torrent('Film', [31 * CHUNK], 16 * MiB)
+const SMALL = torrent('Small', [8 * CHUNK], 16 * MiB)
 // the person's own download and a film cached after it, together all but 64 MiB of the room, too little for a window
 const OWN = torrent('Own', [10 * CHUNK], 16 * MiB)
 const CACHED = torrent('Cached', [21 * CHUNK], 16 * MiB)
@@ -92,7 +93,7 @@ const seed = (page: Page, { earlier, opened, chunks = [] }: Seed) => page.evalua
       tx.onerror = () => reject(tx.error)
     }
   })
-  const code = `self.onmessage = async ({ data: { files } }) => {
+  const code = `const plant = async (files) => {
     const root = await navigator.storage.getDirectory()
     for (const { path, size } of files) {
       const parts = path.split('/').filter(Boolean)
@@ -104,8 +105,8 @@ const seed = (page: Page, { earlier, opened, chunks = [] }: Seed) => page.evalua
       handle.flush()
       handle.close()
     }
-    postMessage('planted')
-  }`
+  }
+  self.onmessage = ({ data: { files } }) => plant(files).then(() => postMessage('planted'), (error) => postMessage(String(error)))`
   const files = [
     ...earlier.flatMap((e) => e.kind === 'cache'
       ? Array.from({ length: e.t.size / CHUNK }, (_, k) => ({ path: `${pathOf(e)}/${CHUNK}/0-${k}`, size: CHUNK }))
@@ -113,8 +114,9 @@ const seed = (page: Page, { earlier, opened, chunks = [] }: Seed) => page.evalua
     ...chunks.flatMap((count, i) => Array.from({ length: count }, (_, k) => ({ path: `/cache/${opened.infoHash}/${CHUNK}/${i}-${k}`, size: CHUNK }))),
   ]
   const worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })))
-  await new Promise((resolve) => { worker.onmessage = resolve; worker.postMessage({ files }) })
+  const answer = await new Promise<string>((resolve) => { worker.onmessage = ({ data }) => resolve(data); worker.postMessage({ files }) })
   worker.terminate()
+  if (answer !== 'planted') throw new Error(`the films were not planted: ${answer}`)
 }, { earlier, opened, chunks, CHUNK })
 
 // in the player's frame only: what the engine says about the room and the torrents, as it says it
@@ -274,7 +276,8 @@ test.describe('a room Chromium floats', () => {
     const fits = Math.min(BIG.size, Math.floor((quota - usage) / 4 / (16 * MiB)) * 16 * MiB)
     test.skip(fits < 256 * MiB, `Chromium's room here is ${Math.round(quota / MiB)} MiB, too small for the control`)
     const release = fits === BIG.size ? BIG : torrent('Floating', [fits], 16 * MiB)
-    const { look, lines } = await open(page, { earlier: [{ t: FILM, kind: 'cache' }], opened: release })
+    // a private window of Chromium 159 says 10 GiB and refuses a write past about a sixteenth of the machine's memory
+    const { look, lines } = await open(page, { earlier: [{ t: SMALL, kind: 'cache' }], opened: release })
     await expect.poll(async () => (await look()).running, { timeout: 30_000 }).toBe(true)
     // past the film's grace, when a fixed room would have planned a window
     await page.waitForTimeout(20_000)

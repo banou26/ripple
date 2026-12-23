@@ -143,6 +143,39 @@ jobs:
             test-results/
           retention-days: 14
 
+  # The local specs in Firefox, on demand: `gh workflow run test.yml --ref <branch>`. Eight machines, as one takes two hours.
+  e2e-firefox:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps firefox
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
+      # Firefox starts no audio graph on a machine without a sound device, which volume-normalizer.spec.ts reads
+      - run: pulseaudio --start --exit-idle-time=-1
+      # by test and not by file, as one file holds half of them
+      - run: npm run test:e2e:local:firefox -- --fully-parallel --shard=${{ matrix.shard }}/8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-firefox-report-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   # Local e2e specs on native Apple Silicon WebKit (macOS runner), run on demand via workflow_dispatch.
   e2e-webkit:
     if: github.event_name == 'workflow_dispatch'

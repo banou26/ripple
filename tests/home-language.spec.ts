@@ -1489,13 +1489,20 @@ test.describe('the Language setting', () => {
       expect(await cutOff(page)).toEqual([])
       const fit = await select(page).evaluate((shown: HTMLSelectElement) => {
         const style = getComputedStyle(shown)
-        const pen = document.createElement('canvas').getContext('2d')!
-        pen.font = style.font
+        // in the page, as a canvas in Firefox draws Chinese, Japanese and Korean in another font than the page does
+        const line = shown.parentElement!.appendChild(document.createElement('span'))
+        line.style.cssText = `position: absolute; white-space: pre; font: ${style.font}`
+        const widths = [...shown.options].map((option) => {
+          line.lang = option.lang || document.documentElement.lang
+          line.textContent = option.text
+          return line.getBoundingClientRect().width
+        })
+        line.remove()
         const box = shown.getBoundingClientRect()
         return {
           inside: box.left >= 0 && box.right <= document.documentElement.clientWidth,
           room: shown.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-          widest: Math.max(...[...shown.options].map(option => pen.measureText(option.text).width)),
+          widest: Math.max(...widths),
         }
       })
       expect(fit.inside).toBe(true)
@@ -1592,6 +1599,8 @@ const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
   const input = header.querySelector<HTMLInputElement>('form input:not([type=file])')!
   const after = [...header.children].slice(2).map(along).filter(box => box.width > 0)
   const shown = [brand, pill, ...after]
+  // Firefox keeps a box's edges in sixtieths of a pixel, so 8 px can read 7.99998
+  const space = (from: number, to: number) => Math.round((to - from) * 100) / 100
   const style = getComputedStyle(input)
   const pen = document.createElement('canvas').getContext('2d')!
   pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
@@ -1599,12 +1608,12 @@ const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
     rtl,
     room: after[0]!.left - brand.right - 2 * gap,
     pill: pill.width,
-    afterLogo: pill.left - brand.right,
+    afterLogo: space(brand.right, pill.left),
     short: along(header).right - pill.right,
     text: input.getBoundingClientRect().width,
     content: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
     hint: pen.measureText(input.placeholder).width,
-    apart: Math.min(...shown.slice(1).map((box, i) => box.left - shown[i]!.right)),
+    apart: Math.min(...shown.slice(1).map((box, i) => space(shown[i]!.right, box.left))),
     end: Math.max(...shown.map(box => box.right)),
   }
 })
@@ -2036,6 +2045,8 @@ test.describe('right to left', () => {
   }, port)
   /** The offset in its value the caret lands on every 4 px across an input, from 2 px inside its left edge to 2 px inside its right. */
   const caretsAcross = (input: Locator) => input.evaluate((field: HTMLInputElement) => {
+    // Firefox leaves a field where typing scrolled it to
+    field.scrollLeft = 0
     const { left, right, top, height } = field.getBoundingClientRect()
     const across = Array.from({ length: Math.ceil((right - left - 4) / 4) }, (_, k) => left + 2 + 4 * k).concat(right - 2)
     return across.map((x) => {
@@ -2099,7 +2110,7 @@ test.describe('right to left', () => {
       const pointed = await boxOf(menu)
       const x = point.mid
       // within the pixel the pointer lands on
-      expect(Math.abs(rtl ? pointed.right - x : pointed.left - x), 'the row\'s menu opens away from the pointer towards the line\'s end').toBeLessThanOrEqual(1)
+      expect(Math.abs(rtl ? pointed.right - x : pointed.left - x), 'the row\'s menu opens away from the pointer towards the line\'s end').toBeLessThan(1.01)
       await page.keyboard.press('Escape')
 
       // the details panel: its first tab starts the row of tabs
@@ -3531,7 +3542,8 @@ const drag = (page: Page, type: 'dragenter' | 'drop', text: string) => page.eval
 const paste = (page: Page, text: string) => page.evaluate((text) => {
   const data = new DataTransfer()
   data.setData('text/plain', text)
-  document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }))
+  // Firefox leaves out the data an event is made with
+  document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', { bubbles: true }), 'clipboardData', { value: data }))
 }, text)
 
 test('a paste of several magnets or bare hashes adds each torrent not listed yet, with one word for all', async ({ page }) => {
