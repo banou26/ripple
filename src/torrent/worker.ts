@@ -25,8 +25,7 @@ import type { Totals, Uptime } from './uptime'
 import { NO_TOTALS, TOTAL_KEYS, accumulate, mergeTotals, sessionTotals, worthWriting } from './uptime'
 import { MARGIN_BYTES, isFirefox, isOriginFull, keptReserve, keptRoom, planEviction } from './storage-budget'
 import { TRICKLE_BYTES_PER_SECOND, chunksReached, isAmple, isWindowed, piecesOf, piecesOfChunk, planWindow, shareRoom, shouldTrickle } from './window-plan'
-// aliased: `storage` at module scope here is the hybrid backend, and the ponyfill's is
-// navigator.storage. Two different things that would otherwise want the same name.
+// aliased, as `storage` in this module is the engine's backend
 import { storage as originStorage } from '@banou/ponyfill'
 import { sweepProbes, sweepSaveRoot } from './opfs-sweep'
 import { ASKS } from './engine-protocol'
@@ -65,51 +64,38 @@ const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve
 
 export type TorrentSnapshot = {
   handle: number
-  /** Accumulated across sessions, unlike the engine's own counters on `status`. See uptime.ts. */
+  /** Across sessions, unlike the counters on `status`. */
   uptime: Uptime
-  /** Of `totals`, what THIS session contributed. An engine of an older build, in another tab, sends the seconds alone. */
+  /** Of `totals`, this session's part. An engine of an older build, in another tab, sends the seconds alone. */
   sessionUptime: Totals
-  /** Every counter accumulated across sessions, bytes included. See uptime.ts. */
   totals: Totals
   magnet: string
   files: TorrentFiles | null
   status: TorrentStatus | null
   bitfield: { numPieces: number, pieceLength: number, length: number, pieces: Uint8Array } | null
   recovery: RecoveryState | null
-  /** `recovery`'s message is the browser refusing a write for want of room, an I/O error to the engine like any other. */
+  /** `recovery`'s message is the browser refusing a write for want of room, which to the engine is any I/O error. */
   refused?: boolean
   userPaused: boolean
   /** The watched file is bigger than the room here, so only a window of it is kept as it plays. */
   windowed: boolean
   /** Bigger than the room there would be with every other temporary film gone too, so it is never whole here. */
   tooBig?: boolean
-  /** A torrent a page asked for rather than the person: its bytes are a cache. See `Persisted.ephemeral`. */
   ephemeral: boolean
   /**
-   * Completed downloads per the trackers, the highest any of them reports, or -1 when none has. Asked
-   * for only while the torrent has a viewer. A UDP tracker never sends it.
+   * Completed downloads, the highest any tracker reports, or -1 when none has. Asked for only while the torrent has a
+   * viewer, and a UDP tracker never sends it.
    */
   swarmDownloads: number
-  /**
-   * Since when this torrent has been downloading with nobody connected, as `Date.now()` of the engine. Absent
-   * while it has a peer, and while it is not looking for one. The engine keeps looking either way.
-   */
+  /** Since when it downloads with nobody connected, as `Date.now()` of the engine. Absent while it is not looking. */
   noPeersSince?: number
-  /**
-   * Since when this torrent has been downloading with connected peers that collectively lack at least
-   * one wanted piece, as `Date.now()` of the engine. Absent once a seeder or missing pieces arrive.
-   */
+  /** Since when it downloads from peers that together lack a wanted piece, as `Date.now()` of the engine. */
   unavailableSince?: number
 }
 
 /**
- * The per-peer and per-tracker detail for ONE torrent, and only while something is looking at it.
- *
- * Deliberately not part of {@link TorrentSnapshot}. A library of thirty torrents with forty peers
- * each would put twelve hundred rows through the message channel twice a second, all to render one
- * panel that is usually closed. So the panel names its subject with `inspect` and the engine
- * computes this for that torrent alone; `inspect(null)` when it closes, and the cost goes back to
- * nothing.
+ * The peers and trackers of the one torrent named with `inspect`. Not part of {@link TorrentSnapshot}, as those of a
+ * whole library are over a thousand rows on the message channel twice a second.
  */
 export type TorrentDetail = {
   handle: number
@@ -124,42 +110,27 @@ export type TorrentDetail = {
   availability?: Uint16Array
 }
 
-/**
- * The handle a created torrent is read from. WRITTEN AND READ BY THE PAGE, never by this worker.
- *
- * Named here because `removeFromList` has to delete it, and a key that only one side knows about is
- * a key that outlives the thing it belongs to: a stale handle in IndexedDB holds a permission
- * reference to a folder for a torrent nobody has any more.
- */
+/** The handle a created torrent is read from. The page writes and reads it, and this worker only deletes it. */
 const sourceKey = (ih: string) => 'ripple:source:' + ih
 /**
- * The trackers the person added to a torrent, for applyEntry to give back: a move deletes the resume data that carries
- * them, and a created torrent never has any. Never in the synced list: a tracker url can carry a private passkey.
+ * The trackers the person added to a torrent, as a move deletes the resume data that carries them and a created torrent
+ * has none. Never in the synced list: a tracker url can carry a private passkey.
  */
 const addedTrackersKey = (ih: string) => 'ripple:trackers:' + ih
-// started === false is a torrent synced from another device and NOT added to the session; both flags are device-local and deliberately left out of the cloud backup
-// absent or true means active here; paused === true is a pause the user asked for, kept across reloads so auto-recovery never restarts a torrent stopped on purpose
-// ephemeral === true is a torrent the PLAYER asked for rather than the user: its bytes are a cache the engine may reclaim, and only those are ever auto-deleted
-// lastUsedAt orders that cache. It is device-local too, and written without broadcasting the list, or every playback would schedule a cloud backup write
 export type { Persisted }
-/** Where inbound peers can reach this session, if anywhere. Re-exported so the UI can read it. */
 export type { Reachability }
-/** The rows a detail panel draws. Re-exported for the same reason. */
 export type { PeerInfo, TrackerInfo }
 
 /** The page names the worker `direct` when the VPN is off: no relay behind the engine, every peer a WebRTC one. */
 const transport: EngineTransport = WEBRTC_PEERS && self.name === 'direct' ? 'direct' : 'relay'
-/** Every socket this engine opens at the relay, so that all of them can be closed before the worker is ended. */
 const relay = transport === 'relay' ? relaySockets() : null
 
 let session: Session | null = null
 let webrtc: WebrtcPeers | null = null
 const plugins = pluginPeers()
 let storage: MeasurableStorage | null = null
-/*
- * What downloads the person keeps may grow browser storage by, as the last budget pass measured it, against every
- * write's growth since: one write into a sparse file can take gigabytes. A temporary torrent's is never refused.
- */
+// What kept downloads may grow browser storage by, as the last budget pass measured it, against every write's growth
+// since: one write into a sparse file can take gigabytes. A temporary torrent's is never refused.
 let kept = { room: Infinity, grownAt: 0 }
 let grown = 0
 const admit: Admit = (id, growth) => {
@@ -168,41 +139,23 @@ const admit: Admit = (id, growth) => {
   if (!refused) grown += growth
   return !refused
 }
-// a build-time knob, for the end to end test of a file bigger than a small room
+// a build-time knob, for the end to end test of a file bigger than the room
 const cache = createChunkedStorage(Number(import.meta.env.VITE_RIPPLE_CHUNK_BYTES) || undefined, admit)
 /**
- * The directories the user granted, as handed over by a page, the one new films go to first.
- *
- * The engine reads a folder-backed torrent's files through these, so they have to live where the engine
- * does. A File System Access grant belongs to a realm, and the tab that owns the engine is not
- * necessarily the tab the user clicked Allow in, so they are pushed IN by whichever page has
- * permitted handles rather than restored here. None is an ordinary state, not a fault: a grant is
- * per session and comes back needing a gesture after every reload.
+ * The folders the person granted, the one new films go to first. A page that holds permitted handles pushes them in, as
+ * a grant belongs to a realm and lapses with a reload, so none is an ordinary state.
  */
 let folders: readonly FileSystemDirectoryHandle[] = []
-/** While the browser has yet to allow a folder or a found file again: a file that is in none of `folders` may be there. */
+/** While the browser has yet to allow a folder or a found file again: a file in none of `folders` may be there. */
 let waiting = true
 /** The files found elsewhere than at their path in a folder, by the torrent's save path. */
 const placesByPath = new Map<string, Places>()
-/** `writtenKey` of each torrent in a folder, and the same of each one made here, by its save path. */
+/** When each file was last written as its pieces were checked (`writtenKey`), by save path, for one made here too. */
 const writtenByPath = new Map<string, Record<number, number>>()
 /**
- * The files each created torrent is served from, keyed by its save path, one handle per fileIndex.
- *
- * Kept here rather than in the storage backend for the same reason `folders` is: a handle
- * arrives in a message and the backend is built once, before any of them exist. `hybrid-storage.ts`
- * explains at length why these are indexed rather than resolved by path.
- *
- * Not persisted from this side. The page owns the durable copy, because regaining a lapsed grant
- * needs a user gesture and a worker has none.
- */
-/**
- * Per created torrent, one entry per file in the TORRENT's order, `null` at every pad file.
- *
- * The nulls hold their positions rather than being filtered out. libtorrent indexes a read by
- * position in its own file list, which carries the pads a hybrid or v2 torrent inserts, so a dense
- * array of real handles would serve one file's bytes for another from the first pad onward, with
- * nothing reporting an error and every piece failing.
+ * The files each created torrent is served from, by save path, in the torrent's order with `null` at every pad file:
+ * libtorrent reads by that index, so a dense array would serve another file's bytes from the first pad on, with no
+ * error. The page keeps the durable copy, as regaining a lapsed grant needs a gesture.
  */
 const sourceHandles = new Map<string, (SourceRef | null)[]>()
 let readyPosted = false
@@ -210,8 +163,7 @@ const handles: number[] = []
 const magnetByHandle = new Map<number, string>()
 const infoHashByHandle = new Map<number, string>()
 const savePathByHandle = new Map<number, string>()
-// What the blob last written for each handle was taken from, so a torrent with nothing new to say, finished, paused or
-// finding nobody, is not written again. See the pump for why its pause is part of that.
+// what the blob last written for each handle was taken from, so a torrent with nothing new is not written again
 const resumeSaved = new Map<number, string>()
 // the pieces held as well as the bytes fetched, since a film played through a window drops some as it gains others
 const savedFrom = (st: TorrentStatus) => [st.paused, st.allTimeDownload, st.totalDone].join()
@@ -264,19 +216,11 @@ const hasAnySeedStopped = () => {
   for (const state of handleControl.values()) if (state.stop === 'seed-policy') return true
   return false
 }
-/*
- * What Ripple wants the engine's pause flag to be, for torrents whose state it has to see first.
- *
- * A pause waits for the torrent's check to end, as it would stop the check where it is. A start
- * waits for the state the restore brought back, because a resume blob carries libtorrent's
- * `paused` flag and restores it on add: without `wantStarted`, a torrent that was paused when its
- * blob was written comes back stopped with nothing in Ripple recording that it should be, and ten
- * seconds later `recovery` reads that as a failure. The library entry is the record of what the
- * user chose, so it is what decides here and the blob never does.
- */
+// What Ripple wants the engine's pause flag to be, for torrents whose state it has to see first. A pause waits for the
+// torrent's check to end, as it would stop it. A start waits for the state the restore brought back: a resume blob
+// restores libtorrent's own `paused`, and only the library entry says what the person chose.
 const wantPaused = new Set<number>()
 const wantStarted = new Set<number>()
-// the two are opposites, so recording one always withdraws the other
 const wantPause = (h: number) => { wantStarted.delete(h); wantPaused.add(h) }
 const wantStart = (h: number) => { wantPaused.delete(h); wantStarted.add(h) }
 const resumeRetry = new Map<number, { tries: number, at: number }>()
@@ -285,11 +229,11 @@ const unavailableSince = new Map<number, number>()
 // with no relay, a torrent that finds no WebRTC peer is ordinary, and kicking it only tells its trackers stopped
 const recovery = createRecoveryTracker(transport === 'relay')
 
-// the engine's -1 (empty input) and -2 (unparseable magnet or torrent file) come back widened to the top of the unsigned range; real handles count up from 1
+// the engine's -1 (empty input) and -2 (unparseable) come back as the top of the unsigned range
 const addFailed = (handle: number) => handle >= 0xFFFFFF00
 const NOT_ADDED = -2 >>> 0
 
-/** Every magnet handed to the engine, typed, stored or synced. One naming two torrents gets the engine's own -2, not the last of them. */
+/** For every magnet, typed, stored or synced. One naming two torrents gets the engine's own -2, not the last one. */
 const addMagnet = (live: Session, magnet: string, savePath: string): number =>
   magnetInfoHash(magnet) ? live.addMagnet(magnet, savePath) : NOT_ADDED
 
@@ -311,28 +255,18 @@ const snapshot = (): TorrentSnapshot[] =>
       userPaused: isUserPaused(h),
       windowed: windows.has(h),
       ephemeral: ephemeralHandles.has(h),
-      // left out while it has nothing to say: this rides every beat, for every torrent
       ...(tooBig.has(h) ? { tooBig: true } : {}),
       ...(stopped?.message && files && storage?.refusedFile(files.storageIndex) !== undefined ? { refused: true } : {}),
       ...(noPeersSince.has(h) ? { noPeersSince: noPeersSince.get(h) } : {}),
       ...(unavailableSince.has(h) ? { unavailableSince: unavailableSince.get(h) } : {}),
       swarmDownloads: Math.max(-1, ...(session?.lastTrackers(h).map((t) => t.downloaded) ?? [])),
       uptime: totals,
-      // and what this session put into them, so the panel can read "total (x this session)"
       sessionUptime: sessionUptimeOf(h),
-      // the accumulated byte counters, for the same reason the seconds are accumulated: libtorrent's
-      // own survive only in a resume blob a finished torrent stops being given
       totals,
     }
   })
 
-/*
- * What this session has added, sent alongside the total so the panel can show both.
- *
- * NO_TOTALS before the torrent has been added, which is honest rather than a placeholder: with no
- * reading at add time there is no delta to take, and the engine's own figure is not the answer
- * because a resume blob may have restored counts that belong to earlier sessions.
- */
+// none before the first reading: the engine's own figure may hold earlier sessions, restored from a resume blob
 const sessionUptimeOf = (h: number) => {
   const now = session?.status(h)
   const atAdd = uptimeAtAdd.get(h)
@@ -341,16 +275,12 @@ const sessionUptimeOf = (h: number) => {
 
 const loadList = async (): Promise<Persisted[]> => (await get(LIST_KEY)) ?? []
 
-/*
- * Chrome keeps a value over 64 KB, which the list is from about 150 torrents on, in a file of its own, and can lose that
- * file in a power cut. Every read of it then fails for good, and an `update` of it never ends, but it can be written anew
- * (Chromium 149). So the list has a copy.
- */
+// Chrome keeps a value over 64 KB, which the list is from about 150 torrents on, in a file of its own, and can lose it
+// in a power cut. Every read then fails for good and an `update` never ends, but it can be written anew (Chromium 149).
 const LIST_COPY_KEY = `${LIST_KEY}:copy`
 const LIST_COPY_MS = 10 * 60_000
 let copyDue = 0
 
-/** The list at the start, or its copy in its place when the browser cannot read it. */
 const firstList = async (): Promise<Persisted[]> => {
   try { return await loadList() } catch (err) {
     const copy = await get<Persisted[]>(LIST_COPY_KEY)
@@ -371,10 +301,9 @@ const changeList = async (change: (list: Persisted[]) => Persisted[]): Promise<P
   return list
 }
 
-// the rule itself is in library.ts, where it can be tested: every field of it decides something the
-// user can lose. `over` lands after it, for a save path the merge would keep.
+// `over` lands after the merge, for a save path the merge would keep
 const upsertList = async (entry: Persisted, over?: Partial<Persisted>) => {
-  // after its last removal, which a clock that was ahead can have dated later than now: see Removal
+  // after its last removal, which a clock that was ahead can have dated later than now
   const removal = (await get<Removal[]>(REMOVED_KEY).catch(() => undefined))?.find((r) => r.infoHash === entry.infoHash)
   const added = { ...entry, addedAt: Math.max(entry.addedAt, (removal?.removedAt ?? 0) + 1) }
   const list = await changeList((list) => {
@@ -386,18 +315,14 @@ const upsertList = async (entry: Persisted, over?: Partial<Persisted>) => {
   post({ type: 'list', list })
 }
 
-// `quiet` skips the broadcast: a lastUsedAt touch changes nothing any tab renders, and every `list`
-// message arms a debounced cloud backup write
+// `quiet` skips the broadcast, as every `list` message arms a debounced cloud backup write
 const patchEntries = async (patches: ReadonlyMap<string, Partial<Persisted>>, quiet = false) => {
   const list = await changeList((list) => list.map((e) => ({ ...e, ...patches.get(e.infoHash) })))
   if (!quiet) post({ type: 'list', list })
 }
 const patchList = (ih: string, patch: Partial<Persisted>, quiet = false) => patchEntries(new Map([[ih, patch]]), quiet)
 
-/**
- * Every pump goes through here. Of what it hands out, only who sent wrong bytes is heard: every other failure worth
- * acting on arrives attributed on the status.
- */
+/** Every pump goes through here. Only who sent wrong bytes is heard, as other failures arrive on the status. */
 const pumpAlerts = (live: Session) => plugins.hear(live.popAlerts())
 
 /**
@@ -424,7 +349,6 @@ const keepPlaces = async (ih: string, places: Places) => {
   placesByPath.set(nativeSavePathFor(ih), places)
   await set(placesKey(ih), places).catch(() => {})
 }
-/** For a torrent that leaves the folder: where its files were, and when they were written. */
 const forgetPlaces = async (ih: string) => {
   placesByPath.delete(nativeSavePathFor(ih))
   writtenByPath.delete(nativeSavePathFor(ih))
@@ -442,22 +366,21 @@ const forgetStored = async (ih: string) => {
   await forgetPlaces(ih)
 }
 const removeFromList = async (ih: string) => {
-  // out of the copy too
+  // the list's copy must lose it now too
   copyDue = 0
   let addedAt = 0
   const list = await changeList((list) => {
     addedAt = list.find((e) => e.infoHash === ih)?.addedAt ?? 0
     return list.filter((e) => e.infoHash !== ih)
   })
-  // for the cloud backup to carry, or its next write puts the entry straight back: see Removal. Not dated before the add,
-  // which a clock that was ahead can have dated later than now
+  // for the cloud backup, whose next write would put the entry back. Not dated before the add, which a clock that was
+  // ahead can have dated later than now
   await update<Removal[]>(REMOVED_KEY, (prev) => mergeRemovals(prev, [{ infoHash: ih, removedAt: Math.max(Date.now(), addedAt) }]))
   await forgetStored(ih)
   post({ type: 'list', list })
 }
 
-// Torrents the player asked for rather than the user. Their bytes are the cache the budget pass
-// reclaims from, and they are the only ones it will ever delete.
+// temporary torrents: their bytes are a cache, the only ones the budget pass ever deletes
 const ephemeralHandles = new Set<number>()
 const COMPLETE_STATES = new Set([4, 5])
 let seedingPolicy: SeedingPolicy = DEFAULT_SEEDING_POLICY
@@ -467,54 +390,33 @@ const run = (h: number) => {
   if (skipsQueue(h)) session?.setFlags(h, 0, TORRENT_FLAG.paused | TORRENT_FLAG.autoManaged)
   else session?.resumeTorrent(h)
 }
-// When a torrent last served a read made without a viewer. The library's save to disk and zip and
-// the auto-save folder mirror read that way, so a viewer check alone would call them idle and delete
-// the file out from under them mid-copy. A read under a viewer is held by that viewer's claim, and a
-// player that has let its film go must not keep it from the release opened next.
+// When a torrent last served a read without a viewer, as the library's save, zip and folder mirror do: a viewer check
+// alone would have it evicted mid-copy. A read under a viewer is held by that viewer's claim.
 const lastReadAt = new Map<number, number>()
-// Parked torrents a read woke, as the library's Save of a file not wholly on disk does, which nothing
-// else parks again. The pump does, unless one is watched, once no read waits for somebody and none
-// without a viewer has come for PARK_AFTER_READ_MS: a save asks for its next chunk within moments of
-// the last, and for a failed one again within 3 s.
+// Parked torrents a read woke, which nothing else parks again. The pump does once no read waits and none without a
+// viewer has come for PARK_AFTER_READ_MS: a save asks for its next chunk at once, or for a failed one within 3 s.
 const wokenByRead = new Set<number>()
 const PARK_AFTER_READ_MS = 5_000
-// Waiting to have their one top-level name written into the list, which needs the file layout.
 const needsRootEntry = new Set<number>()
 
 
-// The torrent a detail panel is showing, or null when none is. See TorrentDetail for why this is
-// scoped to one rather than computed for the whole library.
 let inspecting: number | null = null
 let trackersPolledAt = 0
-// Trackers move on the announce interval, which is minutes, so re-asking twice a second would be
-// pure waste. Peers ride the ordinary 500ms broadcast because they genuinely change that fast.
 const TRACKER_POLL_MS = 5_000
-// what the inspected torrent takes in browser storage, measured on that poll: a measure reads every file with no handle open
+// measured on that poll, as a measure reads every file with no handle open
 let inspectedBytes: { handle: number, bytes: number | null } | null = null
-// The same for every WATCHED torrent, for the player's download count. Not through `inspect`, which
-// has one subject per engine and belongs to the library's detail panel, possibly in another tab.
+// for every watched torrent, whose download count the player shows: `inspect` has one subject per engine
 let swarmPolledAt = 0
 
-/**
- * How often every torrent is asked for its peer list, for the live inbound count on the strip.
- *
- * Not the 500ms broadcast, which is what the INSPECTED torrent's peers ride. This asks every torrent
- * in the library, and a peer list is fifteen fields per peer: a library of thirty torrents with forty
- * peers each is over a thousand records crossing the wasm boundary per pass, to produce two small
- * integers. Two seconds is far inside how fast anybody reads a strip cell, and the last answer is
- * held between polls so the number never blinks.
- *
- * `peers()` posts a request and the answer lands with the next alert pump, so this is a post per
- * torrent rather than a synchronous read; `lastPeers` below reads whatever arrived.
- */
+// Slower than the 500 ms pass, as it asks every torrent: thirty with forty peers each are over a thousand records
+// across the wasm boundary. The last answer holds between polls.
 const PEER_POLL_MS = 2_000
 let peersPolledAt = 0
 let inboundNow = NO_INBOUND
-// the nodes the DHT knows, 0 while it is off, read once a second for the strip
 let dhtNodes = 0
 let dhtReadAt = 0
 
-// a pack of many thousand files takes longer to measure than the poll, so a torrent is never measured twice at once
+// a pack of many thousand files takes longer to measure than the poll
 const measuring = new Set<number>()
 
 const measureInspected = async (handle: number) => {
@@ -530,13 +432,8 @@ const measureInspected = async (handle: number) => {
 }
 
 /**
- * The detail for the inspected torrent, or null.
- *
- * The engine's peers() and trackers() are asynchronous: they post a request and the answer lands
- * with the next alert pump, because the synchronous getters underneath are sync_calls on an
- * io_context that only this thread ticks and would deadlock. So this asks and does NOT wait, then
- * reads the last answer that arrived. The panel runs one broadcast behind, which at 500ms nobody
- * can see, and the alternative is blocking the tick loop on a round trip through itself.
+ * Asks without waiting and reads the last answer: peers() and trackers() are answered by the next alert pump, and the
+ * synchronous getters under them would deadlock on this thread, which is the one that ticks.
  */
 const inspectDetail = (now: number): TorrentDetail | null => {
   const handle = inspecting
@@ -559,12 +456,11 @@ const inspectDetail = (now: number): TorrentDetail | null => {
   }
 }
 
-// With no relay nothing reaches libtorrent's own trackers: each ask fails at once on the offline host, which says
-// nothing about the tracker, so the row says it was not contacted.
+// with no relay each ask of libtorrent's own trackers fails at once on the offline host, which says nothing about them
 const notContacted = (tracker: TrackerInfo): TrackerInfo => ({ ...tracker, message: '', fails: -1, updating: false, nextAnnounceIn: -1 })
 
-// Every state message is built here: the page reads a missing `detail` as none, which empties an open detail
-// panel for an update.
+// Every state message is built here: the page reads a missing `detail` as none, which empties an open panel. The limits
+// ride it so that every tab shows those in force, as idb-keyval has no change notification.
 const postState = () => {
   const detail = inspectDetail(Date.now())
   post({
@@ -573,13 +469,12 @@ const postState = () => {
   }, detail?.availability ? [detail.availability.buffer] : [])
 }
 
-/** Looks for WebRTC peers once a torrent is to run. Behind the relay that takes a 1 MB file, a socket and a connection. */
+/** Only once a torrent is to run: behind the relay it takes a 1 MB file, a socket and a connection. */
 const findWebrtcPeers = () => {
   if (!WEBRTC_PEERS || webrtc || closing || !session || !(reading.size || handles.some((h) => !isStoppedOnPurpose(h)))) return
   webrtc = relay ? relayPeers(session, relay) : directPeers(session, post)
 }
 
-/** The names this torrent occupies directly inside its save path. Empty until the layout lands. */
 const rootEntriesOf = (h: number): string[] => {
   const files = session?.files(h)
   if (!files) return []
@@ -611,12 +506,9 @@ const untrack = (h: number) => {
   resumingCommands.delete(h)
 }
 
-/** The torrent that runs under an infohash, whichever way each of them is spelled. */
 const handleOf = (ih: string | null | undefined): number | undefined =>
   handles.find((h) => sameInfoHash(infoHashByHandle.get(h), ih))
 
-// A read or a viewer means someone wants these bytes now, so an idle-paused cache torrent goes back
-// to work. Without this a paused torrent would park a read on pieces that can never arrive.
 const wake = (h: number, stopped: StopReason = 'cache-idle') => {
   if (!clearStopReason(h, stopped)) return
   wantStart(h)
@@ -624,83 +516,55 @@ const wake = (h: number, stopped: StopReason = 'cache-idle') => {
   recovery.hold(h, Date.now())
 }
 
-// Piece priorities ride along inside resume data, so a torrent whose resume was saved while a file
-// was being streamed comes back with every other file still skipped. Put them back to default once
-// the layout lands, unless a viewer got there first and already planned a window.
+// Priorities ride in resume data, so a torrent saved while one file streamed comes back with the others skipped. The
+// pump writes its own once the layout lands, unless a viewer has planned a window by then.
 const needsPriorityReset = new Set<number>()
-// Held adds, in upload mode from the add until the pass above parks them. Without it libtorrent asks
-// a webseed for 16 MiB ranges within about 50 ms of the metadata, up to a pump before that pass: 1 to
-// 7 MB sent by a webseed paced like one behind the relay, measured on the swarm rig 2026-11-14.
+// Held adds, in upload mode until the pass above parks them. Without it libtorrent asks a webseed for 16 MiB ranges
+// within about 50 ms of the metadata: 1 to 7 MB sent before that pass (swarm rig, 2026-11-14).
 const holdingUpload = new Set<number>()
-// After the park's pause and before its save: out of upload mode, a running torrent with its layout
-// asks for pieces at once, and a blob saved in upload mode brings it back stuck on the next load.
+// After the park's pause and before its save: out of upload mode a running torrent asks for pieces at once, and a blob
+// saved in it brings the torrent back stuck.
 const releaseHold = (h: number) => {
   if (holdingUpload.delete(h)) session?.setFlags(h, 0, TORRENT_FLAG.uploadMode)
 }
-/*
- * Folder torrents whose files are to be looked for: restored, checked again, or with a read that found no file. The
- * engine trusts a saved state without asking the storage (`no_verify_files`), so one whose files were deleted outside
- * Ripple came back seeding at progress 1 (libtorrent-wasm 0.3.28, node, 2026-11-16), a check stops at a file it cannot
- * read, and a running one stays at 100% while each request of a peer is refused (0.3.37, node, 2026-12-23).
- */
+// Folder torrents whose files are to be looked for: restored, checked again, or with a read that found no file. The
+// engine trusts a saved state without asking the storage (`no_verify_files`): with its files deleted, a torrent came
+// back seeding at progress 1 (libtorrent-wasm 0.3.28), and a running one stays at 100% while each peer's request is
+// refused (0.3.37).
 const folderUnchecked = new Set<number>()
 /** Those with a read that found no file, checked whole again even when it is back: another may have taken its name. */
 const lost = new Set<number>()
 /**
- * When a read may have a torrent looked for again that was left as it was, as a folder refused to be read. A peer asks for
- * it many times a second, and each look goes through every file of the other folders.
+ * When a read may have a torrent looked for again that was left as it was, as a folder refused to be read. A peer asks
+ * many times a second, and each look goes through every file of the other folders.
  */
 const nextLook = new Map<number, number>()
 const LOOK_AGAIN_MS = 10 * 60_000
 
 /**
- * What each torrent's piece priorities should be when nobody is watching it.
- *
- * Kept here AND in the list entry, because the engine's copy does not survive: `applyViewing` calls
- * `clearStreamWindow` for any torrent with no viewers, which fills the whole map with normal, and
- * that runs on restore too. A selection living only in libtorrent's head was therefore undone by the
- * next reload, quietly turning "just this subtitle" back into the whole torrent.
+ * What each torrent downloads when nobody is watching it. Kept here and in the list entry, as the engine's copy does
+ * not survive: `applyViewing` clears the priorities of any torrent with no viewer, on a restore too.
  */
 const planByHandle = new Map<number, { wanted?: number[], firstLast?: boolean }>()
 
 /**
- * The session-wide ceilings currently in force, and the only record of them that exists.
- *
- * The engine cannot be asked. `Session.setRateLimits` is write-only by construction, because the
- * matching getters are sync calls into an io_context that only runs inside a tick, so asking from
- * here would block the thread that has to tick for the answer. Anything the UI shows is derived from
- * this object, never from the engine.
- *
- * Owned by the WORKER rather than pushed down by a page, and that is what makes it survive. The
- * engine moves between tabs, and a setting a page pushes down reaches only the engine running at
- * the time, so every page would have to offer it again to each new engine, as `setFolders` is
- * offered. Reading this out of IndexedDB in the worker ties its lifetime to the session's by
- * construction, so there is no window in which an engine is running without the limits the user
- * chose, whichever tab happens to be hosting it and whether or not that tab has a settings screen at
- * all. A `/watch` tab has none.
+ * The session-wide ceilings in force, and the only record of them: the engine's getters would deadlock this thread. The
+ * worker reads them from IndexedDB itself, so an engine started in any tab has them.
  */
 let sessionLimits: RateLimits = { down: 0, up: 0 }
 
-// Per-torrent ceilings, kept because the engine's limits are write-only and a trickle or prepare cap sits on top of them.
+// kept because the engine's limits are write-only and a trickle or prepare cap sits on top of them
 const limitsByHandle = new Map<number, { down?: number, up?: number }>()
-// The switches the person turned on in each torrent's options, as libtorrent's flags.
 const switchesByHandle = new Map<number, number>()
 const PREPARE_BYTES_PER_SECOND = 128 * 1024
 const prepareCap = new Map<number, number>()
 
-/**
- * How often the accumulated counters are allowed to reach the cloud.
- *
- * Not a display cadence: the numbers on screen come from the snapshot twice a second either way.
- * This only decides how often a whole-library upload is armed on behalf of figures that changed
- * without anything else changing. See the broadcast at the end of the persist loop.
- */
+/** How often counters that changed alone may arm a whole-library cloud upload. */
 const COUNTER_BROADCAST_MS = 5 * 60_000
 let lastCounterBroadcast = 0
 
-/** What the engine's counters read as each torrent joined, which is where its share of this session is counted from. */
 const uptimeAtAdd = new Map<number, Totals>()
-/** The lifetime totals last written for each torrent, and what the engine read then: a total is the first plus what came since. */
+/** The lifetime totals last written, and what the engine read then: a total is the first plus what came since. */
 const totalsStored = new Map<number, Totals>()
 const totalsAtWrite = new Map<number, Totals>()
 
@@ -714,7 +578,6 @@ const readingOf = (st: {
   wasted: st.wasted,
 })
 
-/** What an entry has stored, in the accumulator's shape. Absent fields are zero, not unknown. */
 const storedTotals = (e: Partial<Persisted> | undefined): Totals => ({
   activeSeconds: e?.activeSeconds ?? 0,
   seedingSeconds: e?.seedingSeconds ?? 0,
@@ -730,13 +593,7 @@ const totalsOf = (h: number): Totals => {
   return accumulate(totalsStored.get(h), atWrite, readingOf(now))
 }
 
-/**
- * Remember what this torrent should be held to, and apply it.
- *
- * Merged field by field rather than by spreading the pair, because a spread carries an explicit
- * `undefined` over the top of a real value: changing only the upload ceiling would quietly forget
- * the download one this map was holding.
- */
+// field by field, as a spread would put an explicit `undefined` over the ceiling not being changed
 const wantLimits = (h: number, limits: { down?: number, up?: number }) => {
   const merged = { ...limitsByHandle.get(h) }
   if (isLimit(limits.down)) merged.down = limits.down
@@ -761,17 +618,13 @@ const applyLimits = (h: number) => {
   if (isLimit(limits.up)) session.setUploadLimit(h, limits.up)
 }
 
-/** Turn a torrent's switches on or off, and remember the ones its entry keeps. */
 const setSwitches = (h: number, flags: number, mask: number) => {
   session?.setFlags(h, flags, mask)
   const kept = mask & (TORRENT_FLAG.sequentialDownload | TORRENT_FLAG.disableDht | TORRENT_FLAG.disablePex | TORRENT_FLAG.superSeeding)
   if (kept) switchesByHandle.set(h, ((switchesByHandle.get(h) ?? 0) & ~kept) | (flags & kept))
 }
 
-/**
- * Give a torrent just added what its entry holds of the last time: its lifetime totals and what the person chose for
- * it. The engine forgets both with the torrent, and a saved state brings back only a part.
- */
+/** The engine forgets with the torrent what its entry holds, and a saved state brings back only a part. */
 const applyEntry = (h: number, e: Partial<Persisted> | undefined) => {
   totalsStored.set(h, storedTotals(e))
   // written to the engine by the pass over needsPriorityReset, which clears the window first
@@ -783,23 +636,20 @@ const applyEntry = (h: number, e: Partial<Persisted> | undefined) => {
   }).catch(() => {})
 }
 
-// one attempt is short enough that a plan that starved a read gets rewritten quickly; the longest
-// read, (18 + 20) attempts, stays under the caller's own 240s ceiling in client.ts
+// short, so a plan that starved a read is rewritten quickly; the longest read, (18 + 20) attempts, stays under the
+// caller's 240 s in client.ts
 const READ_ATTEMPT_MS = 6_000
 const READ_ATTEMPTS = 18
 // attempts that end while the engine's sockets are being reopened, not counted in READ_ATTEMPTS
 const READ_RECONNECTING_ATTEMPTS = 20
 const healing = (s: Session) => s.reachable().listeners?.some((l) => l.healing) === true
-// How many of a stalled read's missing pieces get taken back from their peers per attempt. A read
-// covers a handful of pieces at the sizes that occur in the wild, so this is a bound for the small-
-// piece case rather than a policy; anything past it is left alone and named in the stall message.
+// how many of a stalled read's missing pieces are taken back from their peers per attempt, a bound for small pieces
 const CANCEL_PER_STALL = 16
 
 // why a read failed, which the download page shows the viewer after "The download stopped:"
 const TORRENT_REMOVED = forPage.formatMessage({ id: 'torrent removed', defaultMessage: 'torrent removed' })
 const TORRENT_PAUSED = forPage.formatMessage({ id: 'torrent paused', defaultMessage: 'torrent paused' })
 
-// the reads waiting on each torrent, by id, with the bytes each one asked for
 const readsByHandle = new Map<number, Map<number, { fileIndex: number, offset: number, len: number, viewer?: string }>>()
 // a player that closes cancels none of its reads, so a read whose viewer has left waits for nobody
 const waitedOn = (h: number) => [...readsByHandle.get(h)?.values() ?? []].some((r) => !r.viewer || viewers.get(h)?.has(r.viewer))
@@ -813,9 +663,8 @@ const failReads = (h: number, error: Said) => {
 }
 
 /**
- * Makes a save path's directory in OPFS when it is not there. A magnet has none until its first write, and
- * the restore reads a resume blob with no directory behind it as storage the browser cleared (`opfsHasData`):
- * it stopped a torrent that had found nobody yet at the next start of an engine, which a change of the VPN is.
+ * A magnet has no directory in OPFS until its first write, and the restore reads a resume blob with none behind it as
+ * storage the browser cleared (`opfsHasData`), which stops the torrent.
  */
 const ensureSavePath = async (savePath: string | undefined) => {
   if (!savePath || isGrantedSavePath(savePath)) return
@@ -824,9 +673,8 @@ const ensureSavePath = async (savePath: string | undefined) => {
 }
 
 /**
- * Keeps a .torrent for a torrent added by magnet, from the info dictionary its resume data carries, so a move, a
- * Download on another device and Save .torrent need no peer to send the metadata. Never over a file already kept,
- * which may be the one the torrent was added from, with trackers a rebuild cannot know.
+ * Keeps a .torrent for a torrent added by magnet, so a move, a Download on another device and Save .torrent need no
+ * peer. Never over one already kept, which may have trackers a rebuild cannot know.
  */
 const keepTorrentFile = async (ih: string, resume: Uint8Array, magnet: string) => {
   if ((await get(torrentKey(ih)))?.byteLength) return
@@ -838,18 +686,15 @@ const keepTorrentFile = async (ih: string, resume: Uint8Array, magnet: string) =
 }
 
 /**
- * The magnets a page asks a person about, by hex infohash. A `reader` is the torrent that fetches the metadata of one
- * nothing else runs: it is in the session and in none of the maps above, so no list, state, save or budget has it.
+ * The magnets a page asks a person about, by hex infohash. A `reader` is a torrent that only fetches metadata: it is in
+ * the session and in none of the maps above, so no list, state, save or budget has it.
  */
 type Reading = { until: number, file?: Promise<Uint8Array | null>, reader?: number }
 const reading = new Map<string, Reading>()
 // longer than the page waits for one answer, as it asks again for as long as its question is open
 const READ_LEASE_MS = 130_000
 
-/**
- * Before every add. The engine holds one torrent per hash, so the add would get the reader, which never asks for a
- * piece. The question is then answered from the torrent added.
- */
+/** Before every add: the engine holds one torrent per hash, so it would get the reader, which asks for no piece. */
 const dropReader = (live: Session, ih: string | null | undefined) => {
   const read = ih ? reading.get(hexInfoHash(ih)) : undefined
   if (read?.reader === undefined) return
@@ -891,8 +736,8 @@ const readMagnet = (live: Session, magnet: string, ih: string): Promise<Uint8Arr
 }
 
 type ResumeResult = 'saved' | 'full' | 'failed'
-// Firefox shares temporary quota between OPFS and IndexedDB, and closes the IDB connection after a
-// QuotaExceededError abort so the next write before `onclose` clears idb-keyval's handle throws InvalidStateError.
+// Firefox closes the IndexedDB connection after a QuotaExceededError abort, so the next write, before idb-keyval drops
+// its handle in `onclose`, throws InvalidStateError
 const isIdbFull = (err: unknown) => {
   const name = (err as { name?: string })?.name
   return name === 'QuotaExceededError' || name === 'InvalidStateError'
@@ -930,40 +775,26 @@ const finishFullDrop = async (h: number, before: number | undefined) => {
   if ((await persistResume(h)) !== 'saved') await clearResumeIfSafe(h)
 }
 
-// saveResumeData gives up after 8s, longer than the loops that call this, so a second snapshot must not stack on the first
+// saveResumeData gives up after 8 s, longer than the loops that call this, so a second must not stack on the first
 const resumeInFlight = new Map<number, Promise<ResumeResult>>()
 const persistResume = async (h: number): Promise<ResumeResult> => {
   const ih = infoHashByHandle.get(h)
   if (!ih || !session || resumeInFlight.has(h)) return 'failed'
-  /*
-   * A created torrent never gets a resume blob.
-   *
-   * It has nothing to remember: it holds every byte from the moment it is added, and the have-set is
-   * rediscovered by hashing the source, which is reads alone. What a blob WOULD carry is a paused
-   * flag and a piece map describing somebody's own files, and both are liabilities. The restore path
-   * for one of these is a fresh add behind a fresh permission grant, so a blob could only ever be
-   * consulted in the one case it must not be: after the source moved.
-   */
+  // a created torrent gets no blob: it holds every byte already, and a blob would only matter after its files moved
   if (isSourceSavePath(savePathByHandle.get(h))) return 'failed'
-  /*
-   * Nor a torrent mid-check. libtorrent then writes only the pieces it has checked so far, none at all
-   * before the check starts or while it checks resume data, and the restore trusts the blob without
-   * hashing (`no_verify_files`): a torrent paused before its check came back owning nothing, and its
-   * Resume downloaded from zero. The blob from before the check stays, and with none the next load checks.
-   */
+  // Nor a torrent mid-check: libtorrent writes only the pieces checked so far, and the restore trusts the blob without
+  // hashing (`no_verify_files`), so the rest would download again. The blob from before the check stays.
   const st = session.status(h)
-  // Nor one the engine has not reported on, which may not have started its check: a save asked with the
-  // add of a .torrent whose files were on disk held none of its 16 pieces (libtorrent-wasm, node, 2026-11-15).
+  // Nor one the engine has not reported on, which may not have started its check: a save asked with the add of a
+  // .torrent whose files were on disk held none of its 16 pieces (libtorrent-wasm, node, 2026-11-15).
   if (!st || CHECKING_STATES.has(st.state)) return 'failed'
-  // Nor a held add still in upload mode, as a page closing before the park flushes it: the blob
-  // would bring upload mode back on the next load, where nothing clears it.
+  // nor a held add, as a page closing before the park flushes it: nothing would clear its upload mode on the next load
   if (holdingUpload.has(h)) return 'failed'
   const from = savedFrom(st)
   const saving = (async (): Promise<ResumeResult> => {
     try {
       const blob = await session.saveResumeData(h)
-      // a snapshot that lands after the torrent was given up describes files that no longer exist,
-      // and the next reload would restore a have-set the disk cannot back
+      // given up meanwhile, and its blob would restore a have-set the disk cannot back
       if (!handles.includes(h)) return 'failed'
       await ensureSavePath(savePathByHandle.get(h))
       if (!handles.includes(h)) return 'failed'
@@ -991,7 +822,7 @@ const persistResume = async (h: number): Promise<ResumeResult> => {
   resumeInFlight.set(h, saving)
   return saving
 }
-// for a change to be saved: a save under way was asked before it, and a second one is refused while that one runs
+// for a change to be saved: a save under way was asked before it, and a second is refused while that one runs
 const saveChanged = async (h: number) => { await resumeInFlight.get(h); await persistResume(h) }
 
 const filePieceRange = (h: number, fileIndex: number) => {
@@ -1004,34 +835,13 @@ const filePieceRange = (h: number, fileIndex: number) => {
 }
 
 /**
- * `held` is a claim on the TORRENT without a claim on its bytes.
- *
- * A download page registers one for as long as it is open, so the budget pass can see that somebody
- * has this torrent in front of them, while the priority map and the idle pause still behave as
- * though nobody is watching. Without it the page's own torrent becomes an ordinary eviction
- * candidate fifteen seconds after it is added, and evicting it untracks the handle, which the page
- * cannot come back from: its add runs once per magnet and the row it was showing simply stops
- * existing.
- */
-/**
- * `bulk` marks a claim that wants THROUGHPUT rather than low latency: a save to disk or a zip, as
- * opposed to playback. It decides whether this torrent gets piece deadlines, and that is worth far
- * more than it sounds. A deadline enlists libtorrent's time-critical rescue, which races several
- * peers for the same block and discards every copy that loses. MEASURED 2026-09-02 on a 1446 MB
- * torrent through the download page: 879 MB wasted and 1.617x the payload fetched with deadlines,
- * 8 MB and 1.011x without, the latter being exactly what the same torrent costs as a library add.
- * On a metered relay the user pays for both copies.
- */
-/**
- * `prepare` marks the file an embedder expects to play next: only its head and last `READ_SIZE` are
- * wanted (`deadlines: false`). A prepare on a separate torrent activates at once under a steady
- * `prepareCap` (`PREPARE_BYTES_PER_SECOND`) while active players are still downloading, and uncaps
- * once every active player holds its remaining bytes (`playersHeld()`). A prepare inside a playing
- * torrent still waits for `playersHeld()` before adding bands alongside it.
- */
-/**
- * `needs` names the files a save has yet to read, in its order. It reads each once, so one it has written may give its
- * room to those to come; a bulk claim without it keeps the whole torrent.
+ * `held` claims the torrent without wanting its bytes: an open download page, whose torrent must not be evicted.
+ * `bulk` is a save or a zip, which wants throughput and gets no piece deadlines: with them libtorrent asks several
+ * peers for one block and discards the losers, 879 MB of a 1446 MB torrent against 8 MB without (2026-09-02).
+ * `prepare` marks the file a page expects to play next: only its head and last `READ_SIZE` are wanted. On a torrent of
+ * its own it starts at once, under `prepareCap` while players still download; in a playing one it waits for them.
+ * `needs` names the files a save has yet to read, in its order, so those it has written may give up their room. A bulk
+ * claim without it keeps the whole torrent.
  * `index` is where a player's read of the index at the end of its file starts, until its playhead moves.
  */
 type Viewer = { fileIndex: number, fromOffset: number, index?: number, held?: boolean, bulk?: boolean, prepare?: boolean, needs?: number[] }
@@ -1081,48 +891,35 @@ const resolveAutoViewers = (h: number, files: TorrentFiles) => {
     v.fileIndex = picked
   }
 }
-// torrents owed a budget pass with the layout known: one a first viewer claims, so the cache is given
-// up before the tail write the stream plan asks for alongside the head, and one a new player claim joins
-// while files it left could give room, as Stub's move to the next episode beside the one it prepared
-// makes, so they give it now rather than at the next pass
+// torrents owed a budget pass with the layout known: one a first viewer claims, so the cache goes before the tail write
+// planned beside the head, and one a new player joins while files it left could give room
 const newlyWatched = new Set<number>()
-// the layout arrives with the torrent-ready record, later than the first watch, so a plan that
-// could not be built yet is retried from the pump instead of being dropped
+// watched before the layout was known, so planned again from the pump
 const pendingViewing = new Set<number>()
 
-/**
- * The window over each watched cache file bigger than the room a known ceiling leaves it
- * (`window-plan.ts`). Absent means the whole file is wanted, as for any other torrent.
- */
+// over each watched cache file bigger than its room (`window-plan.ts`); absent, the whole file is wanted
 type Windowed = WindowPlan & { fileIndex: number, file: FileGeometry, chunkBytes: number }
 const windows = new Map<number, Windowed>()
-// what each watched cache file may take on disk, from the last budget pass, while the ceiling is known
 const roomByHandle = new Map<number, number>()
-// torrents whose watched file that pass found bigger than all the room it could make
 const tooBig = new Set<number>()
-// torrents whose unwatched files the last budget pass gave up, for a watched file short of room
+// torrents whose unwatched files the last pass gave up, for a watched file short of room
 const giving = new Set<number>()
 const trickling = new Set<number>()
 /**
- * The usage a pass read after the browser first refused a temporary film's write: the real ceiling from then on, so a
- * watched film is windowed into it, a batch's left episodes are given back, and the downloads the person keeps are held
- * to it. No stated figure is a ceiling before that: Brave states a fixed 2 GiB and refuses nothing past it, and Chrome
- * with StaticStorageQuota states a headroom that never moves (2026-12-05). The limit is never taken under the usage,
- * as writes can still land past it, and it holds until a new session.
+ * The usage a pass read after the browser first refused a temporary film's write: the real ceiling for this session. No
+ * stated figure is one before that: Brave states a fixed 2 GiB and refuses nothing past it, and Chrome with
+ * StaticStorageQuota a headroom that never moves (2026-12-05). Never taken under the usage, as writes can still land.
  */
 let refusedCeiling: number | undefined
-// whether the ceiling is known, so a watched cache file is windowed and left-behind drops run
 const bounded = () => refusedCeiling !== undefined
-// whether downloads the person keeps are held short of the reserve: once a refusal shows the ceiling on any browser,
-// and from the start on Firefox, whose stated quota is a real fixed limit (APP-1300)
+// whether kept downloads are held short of the reserve: from the start on Firefox, whose stated quota is a real limit
 const keptBounded = () => bounded() || isFirefox()
 // the last estimate, and the cache's own count when it was read, for the room left between passes
 let lastMeasured: { space: Space, footprint: number } | null = null
 
 /**
- * The pieces of one file that something is reading now: every viewer's head and every read waiting.
- * A window plans around one reader, and these keep the others from having their chunks dropped and
- * their requests taken back under them.
+ * The pieces something reads now, every viewer's head and every waiting read. A window plans around one reader, and
+ * these keep the others from losing their chunks and requests.
  */
 const pinnedOf = (h: number, fileIndex: number, file: FileGeometry): Range[] => [
   ...activeViewers(h).filter((v) => v.fileIndex === fileIndex)
@@ -1164,17 +961,16 @@ const roomLeft = () => lastMeasured
   : Infinity
 
 /**
- * Cache torrents the player is handing to Ripple's own tab: how many handovers are running, and until
- * when. While one is, its window gives back no chunk and forgets no slack, so what a tab was offered
- * is still there to send. A lease rather than a flag: every chunk read renews it, and a page gone
- * mid-copy lets it lapse. Counted, because two tabs can take the same torrent at once.
+ * Cache torrents the player is handing to Ripple's own tab: how many handovers run, as two tabs can take one at once,
+ * and until when. Meanwhile the window gives back no chunk it offered. A lease each chunk read renews, so that a page
+ * gone mid-copy lets it lapse.
  */
 const EXPORT_LEASE_MS = 30_000
 const exporting = new Map<number, { running: number, until: number }>()
 const exported = (h: number) => (exporting.get(h)?.until ?? 0) > Date.now()
 
-// never while a read waits: a piece it is waiting on would arrive at the trickle's rate, and the
-// stall rescue takes its requests back every attempt, so it would never arrive at all
+// never while a read waits: its piece would come at the trickle's rate, and the stall rescue takes the requests back
+// every attempt, so it would never arrive
 const trickle = (h: number) => {
   const w = windows.get(h)
   const on = !!w && !waitedOn(h) && shouldTrickle(allHeld(h, w.ahead), roomLeft(), w.chunkBytes)
@@ -1184,16 +980,10 @@ const trickle = (h: number) => {
 }
 
 /**
- * Forget the slack again before it is all held, since a torrent with no wanted piece missing finishes
- * and drops its seeds, and a seek then waits for peers again (28 to 34 s measured on the local swarm,
- * libtorrent-wasm, 2026-10-19). Its bytes stay where they are; only the engine's claim goes. The
- * window can also be planned over data already downloaded, which is how a slack starts out held.
- *
- * At half, as the trickle holds back nothing while a read waits: at 14 MB/s the last pieces of a slack of
- * 64 MiB came in between two passes, and the only peer was gone for a minute (a private window, 2026-12-23).
- *
- * Not on a torrent that holds every piece (libtorrent's seeding, 5): a seek there waits on no peer, and since
- * libtorrent-wasm 0.3.36 a seed forgets pieces too, which would fetch again the bytes it has.
+ * Forgets the slack again before it is all held: a torrent with no wanted piece missing drops its seeds, and a seek
+ * then waits for peers (28 to 34 s, 2026-10-19). At half, as at 14 MB/s the last pieces of a 64 MiB slack came in
+ * between two passes. Not on a torrent that holds every piece (state 5): a seek there waits on no peer, and since
+ * libtorrent-wasm 0.3.36 a seed forgets pieces too and would fetch them again.
  */
 const keepSlackMissing = (h: number) => {
   const w = windows.get(h)
@@ -1208,16 +998,15 @@ const claimsOn = (h: number) => [...viewers.get(h)?.values() ?? []]
 
 const claimedFiles = (h: number) => new Set(claimsOn(h).flatMap((v) => [v.fileIndex, ...v.needs ?? []]))
 
-// a cache torrent nothing writes a file of but the claimed ones: a held claim, a bulk one that names no files, or a
-// stored plan no save is at, is a download page still wanting the others
+// a cache torrent only the claimed files are written of: a held claim, a bulk one that names no files, or a stored plan
+// no save is at, is a download page still wanting the others
 const onlyViewed = (h: number) => isCacheSavePath(savePathByHandle.get(h)) && ephemeralHandles.has(h)
   && claimsOn(h).every((v) => !v.held && (!v.bulk || v.needs))
   && (claimsOn(h).some((v) => v.needs) || planIsDefault(planByHandle.get(h) ?? {}))
 
 /**
- * The chunks of a watched cache torrent's files that no claim is on, as an episode left for the next one in a batch, or
- * one already in the zip being saved.
- * A piece can span two files, so a chunk with a piece reaching into a claimed file or a read in flight stays.
+ * The chunks of a watched cache torrent's files that no claim is on, as an episode left for the next one. A chunk with
+ * a piece that reaches into a claimed file or a read in flight stays.
  */
 const leftBehind = (h: number) => {
   const files = session?.files(h)
@@ -1232,21 +1021,14 @@ const leftBehind = (h: number) => {
     .filter(({ pieces }) => !guarded.some((g) => g.start < pieces.end && pieces.start < g.end))))
 }
 
-// how soon a drop that found a piece in flight, or a save already running, tries again
 const DROP_RETRY_MS = 1_000
 const dropsRunning = new Set<number>()
 const dropsAgain = new Set<number>()
 /**
- * Give back the chunks of a windowed file that its window no longer keeps.
- *
- * A film that holds every piece gives them back too, since libtorrent-wasm 0.3.36 forgets a seed's pieces: no chunk
- * dropped has a piece the window or a claim wants, so none is fetched again while the plan stands.
- *
- * In this order, because a restore trusts the resume blob without checking the files: the engine
- * forgets each chunk's pieces (a chunk with a piece in flight waits for the next pass), the blob is
- * saved without them, and only then, in one synchronous step per chunk, the pieces are forgotten
- * again and the chunk deleted if none of them came back. A read can bring one back in between, and
- * only the engine's answer can say so: the bitfield here lags it by several pieces.
+ * Gives back the chunks its window no longer keeps, in this order, because a restore trusts the resume blob without
+ * checking the files: the engine forgets each chunk's pieces (one with a piece in flight waits for the next pass), the
+ * blob is saved without them, and then, in one synchronous step per chunk, they are forgotten again and the chunk is
+ * deleted if none came back. Only the engine's answer says so, as the bitfield here lags it.
  */
 const dropOutside = async (h: number) => {
   if (dropsRunning.has(h)) { dropsAgain.add(h); return }
@@ -1305,8 +1087,8 @@ const dropOutside = async (h: number) => {
 }
 
 /**
- * Each file left out whose last piece a chosen file shares keeps its tail in a parts file (`cutFile`), so the writes
- * of that piece are not charged the file's whole extent. Only in a torrent's own directory in browser storage.
+ * Each file left out whose last piece a chosen file shares keeps its tail in a parts file (`cutFile`), so the writes of
+ * that piece are not charged the file's whole extent. Only in a torrent's own directory in browser storage.
  */
 const splitTails = (h: number) => {
   const files = session?.files(h)
@@ -1326,10 +1108,8 @@ const deleting = new Map<number, Set<number>>()
 const deletesRunning = new Set<number>()
 const deletesAgain = new Set<number>()
 /**
- * Delete the bytes of each file in `deleting` that no chosen or watched file shares, in `dropOutside`'s order: the
- * engine forgets the file's own pieces, the resume blob is saved without them, they are forgotten again, and only
- * then do the bytes go. A file a player or a read is on, a torrent handed to a tab, a piece in flight or a check
- * waits for the next pass.
+ * Deletes the bytes of each file in `deleting` that no chosen or watched file shares, in `dropOutside`'s order. A file
+ * a player or a read is on, a torrent handed to a tab, a piece in flight or a check waits for the next pass.
  */
 const deleteOwn = async (h: number) => {
   if (deletesRunning.has(h)) { deletesAgain.add(h); return }
@@ -1382,13 +1162,7 @@ const deleteOwn = async (h: number) => {
   }
 }
 
-/**
- * Write this torrent's own priorities over whatever the engine holds, the ordinary map included: a plan back to every
- * file has to undo the skips the one before it wrote.
- *
- * The layout is required rather than waited for: with no file list there are no piece ranges to compute, and
- * `needsPriorityReset` brings the handle back once the metadata lands.
- */
+/** Writes the ordinary map too: a plan back to every file has to undo the skips of the one before it. */
 const applyPiecePlan = (h: number) => {
   const plan = planByHandle.get(h)
   if (!session || !plan) return
@@ -1404,11 +1178,7 @@ const applyPiecePlan = (h: number) => {
   splitTails(h)
 }
 
-/**
- * The person's choice of files, stored as well as applied, and that is the point rather than bookkeeping: the engine's
- * copy is overwritten by clearStreamWindow on the next restore, so a selection kept only there is undone by a reload
- * with nothing on screen to say so. A file it wants again is no longer deleted.
- */
+/** Stored as well as applied, as the engine's copy does not survive a restore. A file wanted again is not deleted. */
 const setPlan = async (h: number, plan: { wanted?: number[], firstLast?: boolean }) => {
   planByHandle.set(h, plan)
   for (const i of deleting.get(h) ?? []) if (!plan.wanted || plan.wanted.includes(i)) deleting.get(h)?.delete(i)
@@ -1422,14 +1192,7 @@ const setPlan = async (h: number, plan: { wanted?: number[], firstLast?: boolean
 /** For a temporary torrent the person adds themselves, without saying which files: see {@link keptChoice}. */
 const wantAll = (h: number) => setPlan(h, { firstLast: planByHandle.get(h)?.firstLast })
 
-/**
- * The claims that are actually asking for bytes.
- *
- * A held claim keeps the torrent alive without wanting any of it, so every priority and pause
- * decision is made from these alone and a page that is only holding reads exactly like no page at
- * all. Anything asking "is this torrent in front of somebody", the eviction pass above, reads
- * `viewers` instead, which is the whole point of the distinction.
- */
+/** The claims asking for bytes, which priorities and pauses follow. Whether anybody has it open is `viewers`. */
 const activeViewers = (h: number): Viewer[] => {
   const watching = viewers.get(h)
   if (!watching) return []
@@ -1437,13 +1200,12 @@ const activeViewers = (h: number): Viewer[] => {
   return [...watching.values()].filter((v) => !v.held && (!v.prepare || allowPrepare))
 }
 
-// torrents whose first viewer still waits on its first read's pieces
 const headFirst = new Set<number>()
 
 /**
- * The pieces a first watch's first read covers, while they are not all in, and null for any other plan. Until they
- * are in, the band is exactly those pieces: libtorrent picks top-priority pieces in shuffled order, and the band's
- * last piece came in before the first read's own in nearly every first watch on the swarm rig (2026-11-17).
+ * The pieces a first watch's first read covers, until they are all in, and null for any other plan. The band is exactly
+ * those: libtorrent picks top-priority pieces in shuffled order, and the band's last piece came in before the first
+ * read's own in nearly every first watch (swarm rig, 2026-11-17).
  */
 const firstReadOf = (h: number, files: TorrentFiles, active: Viewer[]): Range | null => {
   const [only] = active
@@ -1455,7 +1217,6 @@ const firstReadOf = (h: number, files: TorrentFiles, active: Viewer[]): Range | 
   return read
 }
 
-// the band's last piece joins a first watch's plan the moment its first read's pieces are in
 const planPastFirstRead = () => {
   for (const h of [...headFirst]) {
     const files = session?.files(h)
@@ -1529,7 +1290,7 @@ const applySeedingPolicy = () => {
   if (!hasSeedingLimit(seedingPolicy) && !hasAnySeedStopped()) return
   for (const h of handles) {
     if (savePathByHandle.get(h) === DEMO_SAVE_PATH) continue
-    // Closed ephemeral torrents stay parked in cache-idle and must never be woken by a policy edit.
+    // parked in cache-idle, which a policy edit must never wake
     if (isCacheIdle(h) || isUserPaused(h)) continue
     if (isForced(h) || hasSeedBypass(h)) {
       if (clearStopReason(h, 'seed-policy')) resumeFromPolicy(h)
@@ -1553,13 +1314,12 @@ const applySeedingPolicy = () => {
   }
 }
 
-// Look back one MiB for the index. Skip the extra request if even one piece is larger.
+// how far before its end a Matroska file's index is looked for
 const MATROSKA_TAIL_BYTES = 1024 * 1024
 
 const applyViewing = (h: number) => {
   if (!session) return
-  // a handle the engine no longer has is not a torrent with no viewers, it is not a torrent at all;
-  // parking it in pendingViewing would retry it on every pump for the life of the session
+  // a handle the engine no longer has: left in pendingViewing it would be retried on every pump for good
   if (!handles.includes(h)) { viewers.delete(h); pendingViewing.delete(h); return }
   const active = activeViewers(h)
   if (!active.length) {
@@ -1568,8 +1328,7 @@ const applyViewing = (h: number) => {
     if (setCtrlFlag(h, 'watchedPastQueue', false) && !isForced(h) && !isStoppedOnPurpose(h)) {
       session.setFlags(h, TORRENT_FLAG.autoManaged, TORRENT_FLAG.autoManaged)
     }
-    // Wait for the file layout before resetting priorities and parking: `prioritizePieces` sizes
-    // `new Uint8Array(layout.numPieces)` from it, and a paused torrent connects to nobody.
+    // `prioritizePieces` needs the layout, and a paused torrent connects to nobody, so it would never get one
     if (!session.files(h)) { pendingViewing.add(h); return }
     pendingViewing.delete(h)
     windows.delete(h)
@@ -1581,7 +1340,7 @@ const applyViewing = (h: number) => {
     if (!planIsDefault(planByHandle.get(h) ?? {})) applyPiecePlan(h)
     if (canAutoParkEphemeral(h) && !isCacheIdle(h)) {
       const st = session.status(h)
-      // Wait for checking to finish before parking so we never freeze an incomplete piece-check state.
+      // a park now would stop the check where it is
       if (!st || CHECKING_STATES.has(st.state)) { pendingViewing.add(h); return }
       if (clearStopReason(h, 'seed-policy')) {
         const ih = infoHashByHandle.get(h)
@@ -1615,9 +1374,8 @@ const applyViewing = (h: number) => {
   }
   wake(h)
   if (!isUserPaused(h) && !isSeedStopped(h) && setCtrlFlag(h, 'watchedPastQueue', true)) run(h)
-  // Watched, so nothing is left to hold back, and not at the layout: in upload mode libtorrent drops every
-  // seed the moment the metadata lands (`upload_upload_connection`). With the VPN off the one WebRTC peer
-  // came back at the tracker's next announce, and the player's read gave up first (swarm rig, 2026-11-14).
+  // Watched, so nothing is held back, and before the layout: in upload mode libtorrent drops every seed the moment the
+  // metadata lands (`upload_upload_connection`), and with the VPN off the one WebRTC peer comes back too late.
   releaseHold(h)
   if (!files) { pendingViewing.add(h); return }
   if (newlyWatched.delete(h)) void runStorageBudget()
@@ -1629,8 +1387,8 @@ const applyViewing = (h: number) => {
     if (bulk || !file?.size) return [head]
     const tail = { fileIndex, offset: file.size - 1 }
     if (index !== undefined) return [head, { fileIndex, offset: index }, tail]
-    // Matroska can read across the last piece boundary before the first frame.
-    // Keep the last piece due immediately too: a claim's later pieces get staggered deadlines.
+    // Matroska can read across the last piece boundary before the first frame. The last piece is claimed too, as a
+    // claim's later pieces get staggered deadlines.
     const offset = file.size - MATROSKA_TAIL_BYTES
     if (fromOffset === 0 && offset > 0 && files.pieceLength <= MATROSKA_TAIL_BYTES && /\.(mkv|webm)$/i.test(file.path)) {
       const { start, end } = piecesOf({ ...file, pieceLength: files.pieceLength }, offset, file.size)
@@ -1639,17 +1397,10 @@ const applyViewing = (h: number) => {
     return [head, tail]
   })
   const players = active.filter((viewer) => !viewer.prepare)
-  // Skipping the unwatched files is not a bandwidth optimization: libtorrent's sequential cursor
-  // sits at the first piece the torrent does not have, so without it the capacity beyond the
-  // deadline window goes to the first file in the torrent rather than the one being watched.
-  //
-  // The window is sized from the piece length, not fixed: the band is picked in shuffled order and
-  // the in-order walk skips it, so it wants to be barely wider than one demuxer read.
-  //
-  // Deadlines only when somebody is WAITING on one. `bulk` claims are saves and zips, which want the
-  // priorities and the sequential order and nothing else; see the note on `Viewer`. Every active
-  // claim has to agree, because one player watching the same torrent is enough to make the clock
-  // real, and the priorities the window writes are shared by all of them.
+  // The unwatched files are skipped because libtorrent's sequential cursor sits at the first piece the torrent lacks,
+  // so capacity past the window would go to its first file. The band is picked in shuffled order, so it is sized from
+  // the piece length to barely more than one demuxer read. Deadlines only when a player waits on one: see `bulk` on
+  // `Viewer`.
   const timed = players.some((viewer) => !viewer.bulk)
   const window = windowFor(h, files, players)
   if (window) windows.set(h, window); else windows.delete(h)
@@ -1673,7 +1424,6 @@ const applyViewing = (h: number) => {
   trickle(h)
 }
 
-/** Plan a watched torrent again after a pass moved its room, and give back what its window and its viewers left. */
 const replan = (h: number) => {
   const files = session?.files(h)
   const players = activeViewers(h).filter((viewer) => !viewer.prepare)
@@ -1687,10 +1437,8 @@ const replan = (h: number) => {
 }
 
 const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number, held = false, bulk?: boolean, prepare = false, needs?: number[]) => {
-  // A read is dispatched without waiting on the command queue, so one issued against a torrent the
-  // budget pass has just evicted arrives here afterwards. Recreating the entry would resurrect a
-  // dead handle, and the engine reuses a handle number for the same infohash, so the entry would
-  // then attach to whatever is added under it next.
+  // A read does not wait on the command queue, so one can arrive after its torrent was evicted. The engine reuses a
+  // handle number for the same infohash, so an entry made here would attach to the next add.
   if (!handles.includes(h)) return
   const files = session?.files(h)
   const resolvedIndex = fileIndex < 0 && files
@@ -1699,15 +1447,11 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
   let watching = viewers.get(h)
   const first = !watching?.size
   if (!watching) viewers.set(h, watching = new Map())
-  // Carried forward when the caller does not say, because the re-anchor path does not: every 8 MiB
-  // chunk of an export calls this through `anchorSequential` with no flag, and a claim that forgot
-  // it was bulk would put the deadlines straight back and take the waste with them.
+  // carried forward, as a re-anchor passes no flag: a save that forgot it was bulk would get its deadlines back
   const was = watching.get(viewer)
   const kind = bulk ?? was?.bulk
   // its reads moving on to a file say that the ones before it are done
   const toRead = needs ?? was?.needs?.slice(Math.max(0, was.needs.indexOf(resolvedIndex)))
-  // `held: undefined` rather than `false`, so the entry a real claim writes is shaped exactly as it
-  // was before holds existed and nothing downstream has to know the difference
   watching.set(viewer, {
     fileIndex: resolvedIndex,
     fromOffset,
@@ -1717,7 +1461,6 @@ const watch = (viewer: string, h: number, fileIndex: number, fromOffset: number,
     ...(toRead ? { needs: toRead } : {}),
   })
   if (first) { touchUsed(h); newlyWatched.add(h); headFirst.add(h) }
-  // a seek, or a second viewer, is planned whole at once
   else if (was?.fromOffset !== fromOffset) headFirst.delete(h)
   if (!first && !was && !prepare && leftBehind(h).length) newlyWatched.add(h)
   // read now rather than at the next pump, which may be half a second away and from before this player
@@ -1731,7 +1474,6 @@ const unwatch = (matches: (viewer: string) => boolean) => {
   for (const [h, watching] of [...viewers]) {
     let changed = false
     for (const viewer of [...watching.keys()]) if (matches(viewer)) { watching.delete(viewer); changed = true }
-    // when it stopped being watched is the truest thing to order the cache by
     if (!watching.size) { viewers.delete(h); if (changed) { touchUsed(h); released = true } }
     if (changed) applyViewing(h)
   }
@@ -1758,10 +1500,9 @@ const hasBytes = (h: number, fileIndex: number, offset: number, len: number) => 
 }
 
 /**
- * How much of a `partial` read to answer: the run of downloaded pieces from `offset`, or the rest of the piece holding
- * `offset` while that piece is missing. A player's demuxer asks again for the rest, so it starts on the first piece in,
- * not the last of the five a 2.5 MB read covers. On 4 seeders at 250 kB/s with 512 KiB pieces a seek took 4.4 s instead
- * of 6.6 s in Chrome and 5.3 s instead of 6.9 s in Firefox (medians, n=18 each, 2026-11-17).
+ * How much of a `partial` read to answer: the run of downloaded pieces from `offset`, or the rest of the first piece
+ * while it is missing. A demuxer asks again for the rest, so it starts on the first piece in: a seek took 4.4 s instead
+ * of 6.6 s in Chrome and 5.3 s instead of 6.9 s in Firefox (4 seeders at 250 kB/s, medians, n=18, 2026-11-17).
  */
 const partialLen = (h: number, fileIndex: number, offset: number, len: number) => {
   const files = session?.files(h)
@@ -1777,7 +1518,6 @@ const partialLen = (h: number, fileIndex: number, offset: number, len: number) =
   return to - offset
 }
 
-// which pieces of a read's range are still missing, so a stalled read can say what it is waiting on
 const missingPieces = (h: number, fileIndex: number, offset: number, len: number): number[] => {
   const files = session?.files(h)
   const file = files?.files[fileIndex]
@@ -1792,8 +1532,7 @@ const missingPieces = (h: number, fileIndex: number, offset: number, len: number
 
 /**
  * What a prepared file is charged on disk once its two bands land. OPFS charges a file from its start, so the tail
- * costs its chunk from that chunk's start (all of it for a few MiB fetched), and all of the file when it is one
- * file on disk (no `chunkBytes`) or the head shares the tail's chunk.
+ * costs its chunk from that chunk's start, and the whole file when it is one file on disk (no `chunkBytes`).
  */
 const bandsCharge = (size: number, pieceLength: number, chunkBytes?: number) => {
   const tailFrom = Math.max(0, size - READ_SIZE - pieceLength)
@@ -1802,30 +1541,17 @@ const bandsCharge = (size: number, pieceLength: number, chunkBytes?: number) => 
 }
 
 /**
- * What the files someone is watching still have to grow by, and what the file each of those
- * torrents last had a write refused to still owes, and the room each watched cache file may take
- * while the ceiling is known, which is what its window is sized to.
+ * What the watched files still have to grow by, and the room each watched cache file may take.
  *
- * Each file owes its size less its size on disk, not its missing pieces: OPFS charges the extent
- * (see storage-budget.ts), so a film whose tail has landed owes nothing more however many pieces it
- * still lacks. A windowed file owes only what its room still has free, and its refusals are the
- * window's to absorb. A file claimed by several viewers is counted once. The refused file is not
- * always a watched one: a download page holds the first file of a pack and writes the rest.
- *
- * A file only prepared owes what its two bands are charged ({@link bandsCharge}), not its size.
- *
- * The room counts the cold cache the pass may give up, not only what is free: with it left out, a
- * cache holding the room leaves less than a window needs, the film then owes its whole size, which
- * giving up the cache cannot cover, so the cache is kept and the film never starts. `laterBytes` and
- * the refusals are judged once the cache still in its grace has gone too, so a film that gets its
- * window then is not called too big meanwhile.
- *
- * `keptRefusedBytes` is the share of `refusedBytes` owed by downloads the person keeps.
- *
- * `tooBig` is each torrent whose watched cache file keeps its window even then.
- *
+ * Each file owes its size less its size on disk, not its missing pieces, as OPFS charges the extent. A windowed file
+ * owes only what its room still has free, and one only prepared what its bands are charged ({@link bandsCharge}).
+ * `rooms` count the cold cache the pass may give up: left out, a cache holding the room leaves less than a window
+ * needs, the film owes its whole size, and it never starts.
+ * `laterBytes`, `tooBig` and the refusals are judged as if the cache still in its grace had gone too.
+ * `refusedBytes` is owed by the file each torrent last had a write refused to, which is not always a watched one, and
+ * `keptRefusedBytes` is the part of it owed by kept downloads.
  * `left` is what giving up the files no viewer is on ({@link leftBehind}) returns, by torrent, and only when a watched
- * cache file does not fit without it. The rooms count it, and `pendingBytes` does not owe it.
+ * file does not fit without it. The rooms count it, and `pendingBytes` does not owe it.
  */
 type Owed = { pendingBytes: number, laterBytes: number, refusedBytes: number, keptRefusedBytes: number, rooms: Map<number, number>, tooBig: ReadonlySet<number>, left: Map<number, number> }
 const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[], graced: EvictionCandidate[] } = { evictable: [], graced: [] }): Promise<Owed> => {
@@ -1869,7 +1595,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
   }
   const owedBy = (list: { size: number, held: number }[]) => list.reduce((sum, f) => sum + owes(f), 0)
   const others = watched.filter((f) => !f.cache)
-  // a download the person keeps grows no further than `admit` lets it, so it owes no more than the room past the reserve
+  // a kept download grows no further than `admit` lets it, so it owes no more than the room past the reserve
   const keptOwe = owedBy(others.filter((f) => !ephemeralHandles.has(f.h)))
   const keptCap = Math.max(0, keptRoom({ ...space, candidates: [...cold.evictable, ...cold.graced] }, keptBounded()))
   const othersOwe = owedBy(others) - keptOwe + Math.min(keptOwe, keptCap)
@@ -1884,7 +1610,7 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
     return { shares, windowed, owed }
   }
   const fits = owing(0)
-  // only for a file that neither fits whole nor has an ample window, so going back an episode finds it still there when it can
+  // only for a file that neither fits whole nor has an ample window, so the episode before stays when it can
   const spare = mine.some((f, i) => f.size > (fits.shares[i] ?? 0) && !isAmple(fits.shares[i] ?? 0, f.chunkBytes)) ? [...left.values()].reduce((sum, b) => sum + b, 0) : 0
   if (!spare) left.clear()
   const now = owing(spare)
@@ -1900,39 +1626,26 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
 const anchorSequential = (viewer: string | undefined, h: number, fileIndex: number, offset: number, len: number) => {
   if (!viewer || !handles.includes(h)) return
   const current = viewers.get(h)?.get(viewer)
-  // `current.held` too: a read IS the reader asking for bytes, so a claim that was only holding the
-  // torrent has to be promoted here. Without it a read landing on the file the hold happened to name
-  // takes the re-anchor test instead, keeps the claim held, and the swarm is never planned around a
-  // download that has already started.
+  // `held` too: a read asks for bytes, so a claim that only held the torrent becomes a real one here
   if (!current || current.held || current.fileIndex !== fileIndex) { watch(viewer, h, fileIndex, offset); return }
   const r = filePieceRange(h, fileIndex)
   if (!r) return
   const span = { fileOffset: r.file.offset, pieceLength: r.pieceLength, p1: r.p1 }
   if (shouldReanchor(span, current.fromOffset, offset, len)) { watch(viewer, h, fileIndex, offset); return }
-  // A read of the index at the file's end. A partial read asks for one piece at a time, and no window covers these, so
-  // each piece came only after the one before it: 14.6 s for the five of a 129 MB film (Firefox 159, 2026-12-23).
+  // A read of the index at the file's end. A partial read asks for one piece at a time, and no window covers these:
+  // 14.6 s for the five of a 129 MB film, each after the one before it (Firefox 159, 2026-12-23).
   const asked = current.index ?? r.p1 * r.pieceLength - r.file.offset
   if (offset - current.fromOffset < windowBytes(r.pieceLength) || offset >= asked || hasBytes(h, fileIndex, offset, len)) return
   current.index = offset
   applyViewing(h)
 }
 
-// the directory existing is the signal, not what is inside it: OPFS creates the save path on add but its files only on the first write; on any error assume data is present
 /**
- * Whether the origin still holds the bytes the library says it does, used to notice that a browser
- * cleared OPFS out from under the app.
+ * Whether the browser still has the library's files, or cleared its storage. The save path's directory is the sign, as
+ * a torrent with nothing downloaded has no file yet (`ensureSavePath`).
  *
- * ONLY OPFS PATHS COUNT, and "no OPFS paths at all" is not evidence of anything. A `/native` or
- * `/source` path never exists in OPFS by construction: those bytes are in the user's own folder, or
- * are their own files that Ripple only reads. So a library made entirely of those would report
- * false, the restore loop would read that as cleared storage, and it would delete every resume blob
- * and set every entry to `started: false`: a whole library switched off by a check that was right
- * about OPFS and wrong about the question.
- *
- * That is reachable today with a library of folder-located torrents, and becomes the ordinary first
- * run once somebody can create a torrent from their own files and have nothing else. Returning true
- * when there is nothing to ask about is the safe direction: the cost of a false "not cleared" is one
- * torrent that has to recheck, and the cost of a false "cleared" is the library.
+ * A folder's or a created torrent's path is never in OPFS, so a library of only those says nothing. With nothing to
+ * ask, or on an error, the answer is true: a wrong true costs a recheck, a wrong false switches the whole library off.
  */
 const opfsHasData = async (savePaths: string[]): Promise<boolean> => {
   const opfsPaths = savePaths.filter((sp) => !isGrantedSavePath(sp))
@@ -1950,7 +1663,8 @@ const opfsHasData = async (savePaths: string[]): Promise<boolean> => {
   } catch { return true }
 }
 
-// Firefox private windows throw SecurityError from getDirectory(), others reject createSyncAccessHandle, which otherwise surfaces as a silent WASI EIO
+// Firefox private windows throw SecurityError from getDirectory(), and others reject createSyncAccessHandle, which
+// would reach the engine as a silent WASI EIO
 const opfsAvailable = async (): Promise<boolean> => {
   let root: FileSystemDirectoryHandle | undefined
   let probe: string | undefined
@@ -1967,30 +1681,26 @@ const opfsAvailable = async (): Promise<boolean> => {
   }
 }
 
-// libtorrent keeps auto_managed set through an error and Ripple's own pause clears it, so paused + autoManaged + no error is the queue, not a user pause
+// libtorrent keeps auto_managed through an error and Ripple's own pause clears it, so paused, autoManaged and no error
+// is the queue
 const observed = (h: number, st: TorrentStatus): ObservedStatus => ({
   paused: st.paused,
   state: st.state,
   totalDone: st.totalDone,
   downloadRate: st.downloadRate,
-  // a plugin knows of no other peers, so with nobody beside it the trackers are asked again as with nobody at all
+  // a plugin's peers know no others, so with only them the trackers are asked again as with nobody at all
   numPeers: Math.max(0, st.numPeers - plugins.on(h)),
   queued: st.paused && st.autoManaged && !st.errorCode,
   error: st.error,
 })
 
-// How often the origin's storage budget is checked. The engine runs in exactly one tab, so this
-// runs once per browser however many tabs are open.
 const EVICT_INTERVAL_MS = 10_000
-// How long after its last read without a viewer (`lastReadAt`) a torrent still counts as in use: a
-// copy that pauses between chunks must not be deleted out from under itself.
+// after its last read without a viewer (`lastReadAt`), as a copy pauses between chunks
 const READ_GRACE_MS = 60_000
-// A torrent used this recently is in use, whoever is holding it. /watch re-opening one it played
-// before touches it and only then attaches a viewer, once the layout arrives, and a pass landing
-// inside that gap would delete exactly the thing the person just asked to watch.
+// /watch re-opening a torrent touches it and attaches a viewer only once the layout arrives: a pass in between must not
+// delete it
 const RECENT_USE_MS = 15_000
-// A delete lands asynchronously, so the estimate is given time to move before the next eviction is
-// decided against it. Without this one pass reads its own stale usage and cascades through the cache.
+// a delete lands asynchronously, and a pass that read its own stale usage would go through the whole cache
 const RECLAIM_POLL_MS = 250
 const RECLAIM_WAIT_MS = 4_000
 
@@ -2000,15 +1710,10 @@ type Space = { usedBytes: number, limitBytes: number, grownAt: number }
 const measureSpace = async (): Promise<Space | null> => {
   const grownAt = grown
   try {
-    /**
-     * `@banou/ponyfill` rather than `navigator.storage`, and this is the reader that matters most:
-     * `planEviction` decides from it. The browser's own usage figure came back as 752 bytes for a
-     * verified 1.78 GB on Chrome 151, which would have the budget pass conclude there is room
-     * forever. What happens then is not a full disk, it is a write failing with QuotaExceededError,
-     * which opfs-storage classifies as fatal and stops the torrent.
-     */
+    // through `@banou/ponyfill`: Chrome 151's own usage said 752 bytes for a verified 1.78 GB, by which there is always
+    // room until a write fails with QuotaExceededError, which stops the torrent
     const { usage, quota } = await originStorage.estimate()
-    // an unknown quota is not a full disk; use-storage-usage.ts guards the page side the same way
+    // an unknown quota is not a full disk
     if (!quota || usage === undefined) return null
     return { usedBytes: usage, limitBytes: quota, grownAt }
   } catch { return null }
@@ -2026,22 +1731,10 @@ const settleAfterDelete = async (before: number, freed = 0): Promise<Space | nul
 }
 
 /**
- * Give up the bytes and keep the row.
- *
- * The list entry SURVIVES. It is the user's library row and it is mirrored to their other devices,
- * so removing it would propagate a deletion they never asked for; only the bytes behind it were ever
- * replaceable, and the row goes back to the same "files missing" state a wiped site leaves, with the
- * same Download button.
- *
- * Order is not arrangeable. The torrent is removed BEFORE anything else so libtorrent closes its
- * sync access handles and deletes the files itself: while those handles are open, OPFS refuses the
- * removal outright, and a file deleted out from under a live torrent is re-created empty on the next
- * read (`opfs.ts` opens with `create: true` and zero-fills a short read), so the engine would hand
- * back zeros with no error anywhere.
- *
- * The resume blob has to go with it, and this is the one step where forgetting is silent rather than
- * loud: `check()` answers no_error when no file holds bytes, which means "trust what you have" and
- * NOT "verify", so a surviving have-set is believed rather than caught.
+ * Gives up the bytes and keeps the row, which is mirrored to the person's other devices. The torrent is removed first,
+ * so that libtorrent closes its sync access handles and deletes the files itself: OPFS refuses to remove a file with an
+ * open handle, and one deleted under a live torrent is made again empty on the next read, as zeros. The resume blob
+ * goes too: with no file there, `check()` answers no_error, and the saved have-set is believed.
  */
 const releaseStorage = async (live: Session, h: number, ih: string, reason: Said, patch: Partial<Persisted> = {}) => {
   const pendingResume = resumeInFlight.get(h)
@@ -2049,7 +1742,6 @@ const releaseStorage = async (live: Session, h: number, ih: string, reason: Said
   failReads(h, reason)
   live.removeTorrent(h, true)
   untrack(h)
-  // the saved have-set now describes files that do not exist
   await withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
   // downloaded again, it is copied to the person's folder again
   await del(copiedKey(ih)).catch(() => {})
@@ -2071,16 +1763,16 @@ const releaseStorage = async (live: Session, h: number, ih: string, reason: Said
 const evict = (live: Session, h: number, ih: string) =>
   releaseStorage(live, h, ih, forPage.formatMessage({ id: 'torrent removed to make room', defaultMessage: 'torrent removed to make room' }))
 
-/** The files a torrent has to have in a folder: pads and empty files are not there, and those left out may not be. */
+/** The files a torrent has to have in a folder: not pads and empty files, and not those left out. */
 const needed = (files: (Film['files'][number] & { pad?: boolean })[], wanted?: number[]): Film['files'] =>
   files.filter(({ index, size, pad }) => !pad && size > 0 && (!wanted || wanted.includes(index)))
 const neededHere = (h: number) =>
   needed(session?.files(h)?.files.map((file, index) => ({ ...file, index })) ?? [], planByHandle.get(h)?.wanted)
 
 /**
- * Whether a file of the person's own is still the one its pieces were checked in. One that another program wrote to since
- * may hold anything, and a peer would be given it as the torrent's. A check goes on to its end over one still being written,
- * held to the time it found first: refused, it would start over at every write.
+ * Whether a file of the person's own is still the one its pieces were checked in, as a peer would be given whatever
+ * another program wrote to it since. A check over one still being written is held to the time it found first: refused,
+ * it would start over at every write.
  */
 const asChecked = (savePath: string, fileIndex: number, written: number): boolean => {
   let checked = writtenByPath.get(savePath)
@@ -2096,7 +1788,6 @@ const asChecked = (savePath: string, fileIndex: number, written: number): boolea
   return true
 }
 
-/** A torrent made here with a file that was written to is checked whole again, and one with a file gone or cut short is given up. */
 const checkSource = async (h: number) => {
   const ih = infoHashByHandle.get(h)
   // a read before this one had it added again
@@ -2112,10 +1803,8 @@ const checkSource = async (h: number) => {
 }
 
 /**
- * What the storage asks when a read finds a file of the person's own gone, written to since its check or too short: whether
- * the torrent does without it.
- *
- * One the person left out then reads as zeroes, which no piece of it passes, and a check goes on past it. Never for bytes
+ * What the storage asks when a read finds a file of the person's own gone, changed or too short: whether the torrent
+ * does without it. One the person left out then reads as zeroes, so that a check goes on past it, but never for bytes
  * the torrent says it holds, as those go to a peer. Any other file is looked for.
  */
 const doesWithout = (savePath: string, fileIndex: number, offset: number, len: number): boolean => {
@@ -2131,13 +1820,13 @@ const doesWithout = (savePath: string, fileIndex: number, offset: number, len: n
 }
 
 /**
- * Files missing for a torrent in the person's own files with one that is nowhere or was changed. The Download of one in a
- * folder fetches into browser storage, as a folder takes no writes, and the move into the folder follows when it finishes.
+ * For a torrent in the person's own files with one that is nowhere or was changed. A folder takes no writes, so its
+ * Download fetches into browser storage, and the move into the folder follows when it finishes.
  */
 const releaseMissing = (live: Session, h: number, ih: string) =>
   releaseStorage(live, h, ih, forPage.formatMessage({ id: 'Files missing', defaultMessage: 'Files missing' }))
 
-/** Whether the check of the person's own files ended with a byte of a wanted one missing, which nothing can fetch there. */
+/** Whether the check of the person's own files ended with a wanted byte missing, which nothing can fetch there. */
 const failedCheck = (h: number): boolean => {
   const savePath = savePathByHandle.get(h)
   return (isSourceSavePath(savePath) || (!waiting && isNativeSavePath(savePath)))
@@ -2147,9 +1836,8 @@ const failedCheck = (h: number): boolean => {
 
 let looking = false
 /**
- * Looks for the files of the torrents in `folderUnchecked`, without holding up the commands. One whose files were found
- * elsewhere, or that a read found gone, is checked whole before it is shared again, and one with a file nowhere is Files
- * missing.
+ * Looks without holding up the commands. A torrent whose files were found elsewhere, or that a read found gone, is
+ * checked whole before it is shared again.
  */
 const lookForFiles = async (live: Session) => {
   const films = [...folderUnchecked].flatMap((h) => {
@@ -2176,30 +1864,17 @@ const lookForFiles = async (live: Session) => {
 }
 
 /**
- * Point a torrent at the other storage, with its files already there, or at the person's own again, where they moved or were
- * written to.
+ * Points a torrent at the other storage, or at the person's own files again where they moved or were written to. The
+ * page has copied the files by now, as it has the folder's handle.
  *
- * The COPY is not done here. A page does it, because the mirror that writes into the user's folder
- * already exists there, already verifies content, and already has the directory handle. By the time
- * this runs the bytes are in both places, and all that is left is to make the engine agree.
- *
- * `deleteFiles` is the line to read twice. It is true only when leaving BROWSER storage, where the
- * copy being dropped is Ripple's own. Leaving a folder passes false, because those files are the
- * user's and the hybrid backend refuses to delete them anyway: two independent guards on the one
- * mistake in here that cannot be undone.
- *
- * The resume blob always goes. It describes a have-set for files at the old path, and after the move
- * it is a claim about somewhere else. Without it the re-add asks the storage to check, which for a
- * folder means hashing what is there and building the have-set from it: reads only, no network.
+ * `removeTorrent` deletes the files only when leaving browser storage, where they are Ripple's own copy: in a folder
+ * they are the person's. The resume blob always goes, as it describes the old path, and the re-add then checks the
+ * files.
  */
 const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) => {
   const from = currentLocation(savePathByHandle.get(h))
   const magnet = magnetByHandle.get(h) ?? ''
   const savePath = savePathIn(to, ih)
-  // Carried across the re-add for the same reason `wasPaused` is. `track` defaults it to false, so
-  // a moved cache torrent used to come back as a library one in the engine while the list still had
-  // it as cache: it stopped being idle-parked, and the budget pass went on treating it as an
-  // eviction candidate, which is a torrent that looks kept and is deleted anyway.
   const wasPaused = isUserPaused(h)
   const prevCtrl = handleControl.get(h)
   const wasSeedStopped = prevCtrl?.stop === 'seed-policy'
@@ -2211,9 +1886,8 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   const saveTo = from === to ? entry?.saveTo : to
   const isPriv = isPrivateEntry(h, entry, live)
 
-  // A private torrent must never fall back to a bare magnet (which announces its infohash on the
-  // public DHT), and must not tear down the running handle or browser files before a .torrent copy
-  // is confirmed on disk.
+  // a private torrent never falls back to a bare magnet, which announces its infohash on the public DHT, so nothing is
+  // torn down before its .torrent is known to be stored
   const resume = await get(resumeKey(ih)).catch(() => undefined)
   if (resume?.byteLength) await keepTorrentFile(ih, resume, magnet).catch(() => {})
   const bytes = await get(torrentKey(ih)).catch(() => undefined)
@@ -2230,7 +1904,7 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   if (from !== to) await forgetPlaces(ih)
 
   dropReader(live, ih)
-  // from the kept .torrent when there is one, as the restore does: `isPriv` already returned above if absent.
+  // `isPriv` returned above when there is none
   const next = bytes?.byteLength
     ? live.addTorrentFile(bytes, savePath)
     : addMagnet(live, magnet, savePath)
@@ -2242,9 +1916,8 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   track(next, magnet, ih, savePath, wasEphemeral)
   applyEntry(next, { ...entry, ...totals })
   needsPriorityReset.add(next)
-  // Upload only, outside browser storage. There is no way to write there that is safe for the user's own files,
-  // so a torrent that could ask for a piece would eventually ask this backend to write and be
-  // refused, which reaches libtorrent as a fatal disk error.
+  // Upload only outside browser storage: that backend refuses every write, and a refused write reaches libtorrent as a
+  // fatal disk error.
   if (to !== 'browser') live.setFlags(next, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
   if (wasPaused) { setStopReason(next, 'user'); wantPause(next) }
   else if (wasSeedStopped) { setStopReason(next, 'seed-policy'); wantPause(next) }
@@ -2253,8 +1926,6 @@ const relocate = async (live: Session, h: number, ih: string, to: SaveLocation) 
   if (wasForced && !wasPaused) { setCtrlFlag(next, 'forced', true); run(next) }
   if (wasSeedBypass && !wasPaused && !wasSeedStopped) setCtrlFlag(next, 'seedBypass', true)
   recovery.hold(next, Date.now())
-  // no message of its own: patchList broadcasts the list, and the next state tick carries the new
-  // handle, so every tab learns about the move through the two channels it already watches
   await patchList(ih, { savePath, saveTo, started: true })
 }
 
@@ -2274,14 +1945,9 @@ const moveUnread = async (live: Session) => {
 }
 
 /**
- * Add a torrent that is served from the user's own files, and make it upload only.
- *
- * The order matters in two places. The handles are registered BEFORE the add, because the engine
- * constructs the torrent's storage inside that call and `onNewStorage` looks them up there. And
- * `uploadMode` is set immediately after, before the first alert pump, exactly as `relocate` does it:
- * this backend refuses every write by construction, so a torrent that could still request a piece
- * would eventually ask it to write and be refused, and a refused write reaches libtorrent as a fatal
- * disk error rather than as a skipped piece.
+ * Adds a torrent served from the person's own files. The handles are registered before the add, as the engine builds
+ * the torrent's storage inside that call and `onNewStorage` looks them up. `uploadMode` is set before the first alert
+ * pump, as this backend refuses every write and a refused write is a fatal disk error.
  */
 const addSource = (
   live: Session,
@@ -2301,11 +1967,7 @@ const addSource = (
   return h
 }
 
-/**
- * The cold cache a pass may give up, and the cold cache still inside its grace, which it may not give
- * up yet but which a verdict on the room counts: it goes once the grace ends, and the torrent
- * restarted after that finds the room.
- */
+// what a pass may give up, and what is still in its grace, which only a verdict on the room counts
 const collectCandidates = async (list: Persisted[], now: number) => {
   const byHash = new Map(list.map((e) => [e.infoHash, e]))
   const evictable: EvictionCandidate[] = []
@@ -2327,8 +1989,7 @@ const collectCandidates = async (list: Persisted[], now: number) => {
   return { evictable, graced }
 }
 
-// Reported from the estimate AFTER a pass, never from the plan: a pass that just freed 10 GB
-// announcing the origin as full is worse than saying nothing.
+// from the estimate after a pass, never from the plan: a pass that just freed 10 GB must not call the origin full
 let storageFull: StorageFull = false
 const reportSpace = (verdict: Verdict, keptRefusedBytes: number) => {
   const full = isOriginFull(verdict) && (isOriginFull({ ...verdict, refusedBytes: verdict.refusedBytes - keptRefusedBytes }) || 'kept')
@@ -2337,28 +1998,13 @@ const reportSpace = (verdict: Verdict, keptRefusedBytes: number) => {
   post({ type: 'storage-full', full, usedBytes: verdict.usedBytes, limitBytes: verdict.limitBytes })
 }
 
-// Slow on purpose: this walks directories and its whole job is tidying, so it is never in the way
-// of a download. It also runs from the budget pass when the origin is full, because bytes nothing
-// owns are the one thing there that can always be given back.
 const SWEEP_INTERVAL_MS = 10 * 60_000
 const SWEEP_FIRST_MS = 60_000
 
 /**
- * Save directories a page is WRITING into and the sweep must not touch.
- *
- * The orphan sweep deletes any hash-named child of the save root that no list entry and no live
- * handle claims (`planSweep`, `opfs-sweep.ts:65`, recursively, with failures swallowed). That is
- * exactly the state a created torrent's directory is in while its bytes are being copied in: the
- * copy happens BEFORE the add, so for the whole of it there is no entry and no handle.
- *
- * Without this, any pick that takes longer than a minute to copy can have its directory deleted out
- * from under it mid-write, and a multi-gigabyte copy is also precisely what makes the budget pass
- * call the origin full and run an extra sweep. The window is minutes, not milliseconds; a small
- * fixture never sees it.
- *
- * IN MEMORY on purpose. A tab that dies mid-copy loses its reservation, and the partial directory it
- * left behind then IS an orphan and should be reclaimed. Held by the page rather than inferred, and
- * re-asserted after a handover, because a new leader's worker starts with an empty set.
+ * Save directories a page is writing into. The copy comes before the add, so for minutes the directory has no list
+ * entry and no handle, which is what the orphan sweep deletes. In memory only: a tab that dies mid-copy leaves a real
+ * orphan. A page asserts its own again after a handover, as a new engine starts with none.
  */
 const reservedHashes = new Set<string>()
 
@@ -2373,9 +2019,8 @@ const runOrphanSweep = async (): Promise<number> => {
     const claimedNames = new Set<string>()
     let attributable = true
 
-    // Anything in the session counts as known even before its entry lands: add-magnet writes the
-    // list after the engine has already created the directory, and a sweep inside that window would
-    // delete the torrent it is being asked to start.
+    // an add writes the list after the engine has made the directory, so what runs counts as known before its entry
+    // lands
     for (const h of handles) {
       const ih = infoHashByHandle.get(h)
       if (ih) listedHashes.add(ih.toLowerCase())
@@ -2391,15 +2036,13 @@ const runOrphanSweep = async (): Promise<number> => {
 
     for (const e of list) {
       const savePath = e.savePath || SHARED_ROOT
-      // its own directory under the cache root, which the second walk below accounts for by name
+      // its own directory under the cache root, which the second sweep below judges by name
       if (isCacheSavePath(savePath)) continue
-      // a save path outside the root this sweeps is territory it knows nothing about
       if (savePath !== SHARED_ROOT && !savePath.startsWith(SHARED_ROOT + '/')) { attributable = false; continue }
       if (savePath !== SHARED_ROOT) continue
       if (e.rootEntry) { claimedNames.add(e.rootEntry); continue }
       const live = handles.some((h) => infoHashByHandle.get(h) === e.infoHash)
-      // Should be running but is not, and never recorded what it occupies. A torrent that has never
-      // started here has written nothing, so only one that was expected to be live is a problem.
+      // Should run but does not, and never recorded what it occupies. One that never started here has written nothing.
       if (!live && e.started !== false) attributable = false
     }
 
@@ -2410,7 +2053,6 @@ const runOrphanSweep = async (): Promise<number> => {
       ...await sweepSaveRoot(root, CACHE_ROOT, { listedHashes, claimedNames: new Set(), attributable: false }),
     ]
     await sweepProbes(root).catch(() => 0)
-    // one line, only when something actually went: this deletes data, so it leaves a trace
     if (removed.length) console.log('[worker] removed storage nothing owns', removed)
     return removed.length
   } catch (err) {
@@ -2420,30 +2062,21 @@ const runOrphanSweep = async (): Promise<number> => {
 }
 
 let budgetPassRunning = false
-// a pass asked for while one runs, most often by a viewer attaching after that pass read what the
-// watched files owe, so it is run again rather than dropped
+// asked for while a pass runs, mostly by a viewer attaching after it read what the watched files owe, so it runs again
 let budgetPassAgain = false
 const runStorageBudget = async () => {
   const live = session
   if (!live) return
   if (budgetPassRunning) { budgetPassAgain = true; return }
   budgetPassRunning = true
-  /*
-   * The last thing this pass actually measured, reported in `finally` rather than at the end.
-   *
-   * `reportSpace` used to sit on the happy path alone, and there are three ways out above it: an
-   * origin that cannot be measured, a delete whose effect cannot be read back, and a throw anywhere
-   * in the pass. All three skipped the one call that raises "Out of storage space", which is the
-   * notice a player shows instead of stalling with nothing on screen. A pass that fails part way is
-   * exactly when a full origin most needs saying, so the report is owed on every exit that still
-   * knows an honest figure.
-   */
+  // the last figure this pass measured, reported in `finally`: a pass that fails part way is when a full origin most
+  // needs saying
   let measured: Space | null = null
   let owed: Owed = { pendingBytes: 0, laterBytes: 0, refusedBytes: 0, keptRefusedBytes: 0, rooms: new Map(), tooBig: new Set(), left: new Map() }
   let candidates: EvictionCandidate[] = []
   let graced: EvictionCandidate[] = []
-  // Until a write is refused the numbers cannot say it: the ponyfill latches the first quota, so a file that grows
-  // past it reads as owing more than is free while every write still lands.
+  // Until a write is refused the numbers cannot say it: the ponyfill latches the first quota, so a file that grows past
+  // it reads as owing more than is free while every write still lands.
   const verdict = (space: Space): Verdict => ({
     ...space,
     pendingBytes: bounded() ? owed.laterBytes : 0,
@@ -2464,12 +2097,11 @@ const runStorageBudget = async () => {
     let space = await measureSpace()
     if (!space) return
     measured = space
-    // the space the pass judges by, with the limit a refused write showed
     let earlier = 0
     const seen = (now: Space): Space => {
       const footprint = cache.footprint()
-      // a cache write grows by a chunk at most, so the browser refuses it within a chunk of the ceiling, where a write
-      // of a download the person keeps can grow its file by gigabytes at once
+      // a cache write grows by a chunk at most, so it is refused within a chunk of the ceiling, where a write of a kept
+      // download can grow its file by gigabytes at once
       const refused = [...viewers.keys()].some((h) => {
         const id = session?.files(h)?.storageIndex
         return id !== undefined && ephemeralHandles.has(h) && isCacheSavePath(savePathByHandle.get(h)) && storage?.refusedFile(id) !== undefined
@@ -2490,9 +2122,8 @@ const runStorageBudget = async () => {
     graced = collected.graced
     owed = await owedByViewers(space, collected)
     let gaveUp = false
-    // One at a time, re-measured in between. The plan's sizes decide the ORDER and whether to start
-    // at all; the browser's own accounting decides when there is enough room. A size that is wrong
-    // then costs one extra pass rather than the whole cache.
+    // One at a time, measured again in between: the plan's sizes decide the order and whether to start, and the
+    // browser's own accounting when there is room, so a wrong size costs one more pass rather than the whole cache.
     while (candidates.length) {
       const [next] = planEviction({ ...space, pendingBytes: owed.pendingBytes, candidates })
       if (!next) break
@@ -2500,38 +2131,23 @@ const runStorageBudget = async () => {
       candidates = candidates.filter((c) => c.infoHash !== next)
       const h = handles.find((x) => infoHashByHandle.get(x) === next)
       if (h === undefined) continue
-      // Re-checked at the moment of deletion, not only when the list was collected: measuring every
-      // candidate and waiting out each previous delete takes seconds, and a player can attach inside
-      // that window. Commands do not queue behind this pass, so nothing else would notice.
+      // asked again right before the delete: measuring takes seconds, and commands do not wait for this pass
       if (viewers.get(h)?.size || waitedOn(h)) continue
       const before = space.usedBytes
-      /*
-       * From HERE until the delete is read back, nothing knows the origin's state, so there is no
-       * honest figure to report and `measured` says so.
-       *
-       * Clearing it after `evict` instead would leave a real hole rather than a theoretical one:
-       * `releaseStorage` awaits `patchList`, which is an IndexedDB read-modify-write, which is
-       * exactly the kind of write that fails on a full origin. A throw there escapes to the catch
-       * with the bytes ALREADY gone and the pre-delete figure still in hand, and `finally` would
-       * then announce a full origin having just given up a torrent's worth of bytes: the one thing
-       * the note on `reportSpace` says it must never do.
-       */
+      // No honest figure until the delete is read back. Cleared before `evict`, whose list write can fail on a full
+      // origin with the bytes already gone: `finally` would then report the usage of before.
       measured = null
       await evict(live, h, next)
       gaveUp = true
       const after = await settleAfterDelete(before, freed)
-      // the delete landed and its effect cannot be read back, so there is still nothing honest to say
       if (!after) return
       space = measured = seen(after)
-      // the tail may have landed while the delete settled, and then the film owes nothing more
       owed = await owedByViewers(space, { evictable: candidates, graced })
     }
-    // A watched torrent stopped on a refused write restarts into the room now, not at its backoff's
-    // next try, which can be minutes away.
+    // a watched torrent stopped on a refused write restarts now, not at its backoff's next try, minutes away
     if (gaveUp) for (const h of viewers.keys()) recovery.retry(h, Date.now())
     replanAll()
-    // Out of torrents it may give up, but bytes nothing owns are always fair game and are exactly
-    // what an account switch leaves behind, so sweep before calling the origin full.
+    // bytes nothing owns, as an account switch leaves behind, can always go, so sweep before calling the origin full
     if (isOriginFull(verdict(space)) && await runOrphanSweep()) {
       space = seen((await settleAfterDelete(space.usedBytes)) ?? space)
       owed = await owedByViewers(space, { evictable: candidates, graced })
@@ -2552,13 +2168,9 @@ const runStorageBudget = async () => {
 }
 
 /**
- * While a read waits on pieces, or a player waits on a torrent's file list, the engine is pumped every
- * FAST_PUMP_MS and not only by the 500 ms pass: a read learns its pieces are in only from a status a pump
- * drains, and a page learns a file list only from a state message. A film already on the device played its first
- * frame 452 ms after the add with this and 1,176 ms without (medians, n=12 each, alternated, 2026-11-14).
- *
- * The WebRTC swarm is not refreshed here. It reads the statuses a pump leaves, and the 500 ms pass refreshes
- * it when it always did, with statuses at least as fresh.
+ * The engine is pumped this often while a read waits on pieces or a player on a file list, as both arrive only with a
+ * pump: a film already on the device played its first frame 452 ms after the add, 1,176 ms with the 500 ms pass alone
+ * (medians, n=12, 2026-11-14). The WebRTC swarm needs no refresh here, as the 500 ms pass does it.
  */
 const FAST_PUMP_MS = 50
 let fastPump: ReturnType<typeof setInterval> | undefined
@@ -2595,34 +2207,14 @@ const init = async () => {
     return
   }
 
-  /**
-   * The library, sent before the engine exists, because it does not need the engine.
-   *
-   * MEASURED, and the gap is the whole reason this line is here. On a reload the list is readable
-   * from IndexedDB in ONE millisecond, and it used to be posted at 1555ms because it sat behind
-   * `createSession`. That call is not slow for the reason it looks: the engine chunk fetches in 13ms
-   * and the wasm compiles in about 115, while the remaining ~1.36 SECONDS is the relay port
-   * reservation, two round trips to whichever region the tunnel landed in.
-   *
-   * The engine genuinely has to wait for that: libtorrent snapshots a listen socket's endpoint
-   * between bind and listen and never refreshes it, so a port discovered later can never be
-   * announced, which is why the reservation happens up front rather than in the background. The
-   * LIBRARY has no such excuse, so it goes out now and the rows render while the engine is starting.
-   *
-   * Deliberately not awaited. Nothing on the path to `ready` may block: every command in every tab
-   * parks behind that message, so a slow or broken IndexedDB here must cost a late list and nothing
-   * else.
-   *
-   * An empty library is sent as well: the question about a link waits to hear that its torrent is not here.
-   */
+  // The library needs no engine, so it is sent now. `createSession` takes over a second to reserve the relay's port,
+  // which cannot come later: libtorrent never refreshes a listen socket's endpoint, so a later port is never announced.
+  // An empty list is sent too: the question about a link waits to hear that its torrent is not here.
   void firstList()
     .then((list) => { post({ type: 'list', list }) })
     .catch(() => { /* the post-restore list below is the second chance */ })
 
-  // Started before the session is built so the read overlaps the wasm load, and bounded, because
-  // nothing on the path to `ready` may hang: every command in every tab parks behind that message,
-  // so a blocked IndexedDB here would freeze the whole app rather than merely lose a setting. A
-  // timeout means unlimited, which is the same thing a first run means.
+  // read while the wasm loads, and bounded, as every command in every tab waits for `ready`; a timeout means unlimited
   const storedLimits = Promise.race([
     get(RATE_LIMITS_KEY).catch(() => undefined),
     new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2_000)),
@@ -2632,7 +2224,7 @@ const init = async () => {
     new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2_000)),
   ])
 
-  // persistent storage is asked for on the main thread, in use-storage-usage.ts: a worker's StorageManager has no persist
+  // persistent storage is asked for on the page (use-persistent-storage.ts): a worker's StorageManager has no persist
   storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout, asChecked)
   session = await createSession(relay
     // the relay looks names up: with no `dnsLookup` the engine asks 1.1.1.1 itself, from the person's own address
@@ -2640,8 +2232,7 @@ const init = async () => {
     : { ...offlineHost(), storage, enableDht: false, reserveListenPort: false })
   for (let i = 0; i < 30; i++) session.tick()
 
-  // before the restore loop below adds anything, so a stored ceiling is in force from the first byte
-  // rather than from a tick later
+  // before the restore adds anything, so a stored ceiling holds from the first byte
   sessionLimits = normalizeLimits(await storedLimits)
   seedingPolicy = normalizeSeedingPolicy(await storedSeedingPolicy)
   session.setRateLimits({ download: sessionLimits.down, upload: sessionLimits.up })
@@ -2655,20 +2246,9 @@ const init = async () => {
     let changed = false
     const restore = async (session: Session, e: Persisted) => {
       if (e.started === false) return
-      /*
-       * A created torrent is NOT added here, whatever its entry says.
-       *
-       * It can only be read through a permission grant that does not survive a reload, and regaining
-       * one needs a user gesture, which a worker does not have. Adding it before the grant is back
-       * would not degrade, it would go actively wrong: the first read throws, and native reads do not
-       * pass through the retry guard in `createResilientStorage` (that wraps the OPFS delegate only),
-       * so the throw reaches libtorrent as a FATAL disk error. `recovery` then latches that error
-       * text and renders a red retrying row on a backoff up to five minutes, about a torrent where
-       * nothing is wrong except that nobody has clicked Allow yet.
-       *
-       * So the page owns starting these: it holds the stored handle, it can ask for the grant, and it
-       * sends `start-source` once it has one.
-       */
+      // Not a created torrent: it is read through a grant a reload ends, and only a gesture on the page brings it back.
+      // Without it the first read throws, which libtorrent takes as a fatal disk error (the retries in
+      // `createResilientStorage` wrap OPFS alone). The page sends `start-source` once it has the grant.
       if (e.saveTo === 'source') return
       const savePath = e.savePath || SHARED_ROOT
       // one the browser cannot read back is one it no longer has
@@ -2697,7 +2277,6 @@ const init = async () => {
       // never a private one by its bare magnet, which asks the public DHT
       if (addFailed(h) && !isPriv) h = addMagnet(session, e.magnet, savePath)
       if (addFailed(h)) {
-        // a ghost, which can be removed or given its .torrent file
         e.started = false
         changed = true
         return
@@ -2713,22 +2292,10 @@ const init = async () => {
       // so the entry decides, and an entry with no limit gets 0, which is none
       applyEntry(h, { ...e, downloadLimit: e.downloadLimit ?? 0 })
       needsPriorityReset.add(h)
-      /*
-       * The ENTRY decides, both ways.
-       *
-       * A resume blob carries libtorrent's own `paused` flag and `addTorrentWithResume` restores
-       * it, so a torrent that was stopped when its blob was written comes back stopped. That is
-       * right for a pause the user asked for and wrong for every other kind: an idle-parked cache
-       * torrent, or one parked and later kept, has `paused: false` in the list and a paused blob on
-       * disk, and nothing here used to reconcile the two. Ten seconds later, exactly the hold
-       * placed below, `recovery` read that as a torrent that had stopped on its own.
-       *
-       * Ephemeral entries are started too rather than left as they are. `applyViewing` re-parks
-       * them on the first pump that has their layout and no check running, which costs a fraction
-       * of a second of downloading, and it needs them running to get that layout at all: a paused torrent
-       * connects to nobody, so one restored paused with no metadata could never fetch any and
-       * would sit stopped for the life of the session.
-       */
+      // The entry decides, as the resume blob restores libtorrent's own `paused`: a cache torrent parked when its blob
+      // was written, and kept since, would come back stopped. A temporary one is started too, since a paused torrent
+      // connects to nobody and could never fetch its metadata. `applyViewing` parks it once its layout is in and its
+      // check is over.
       if (e.paused) { setStopReason(h, 'user'); wantPause(h) }
       else if (e.seedStopped) { setStopReason(h, 'seed-policy'); wantPause(h) }
       else wantStart(h)
@@ -2736,27 +2303,24 @@ const init = async () => {
       if (e.forced && !e.paused) { setCtrlFlag(h, 'forced', true); run(h) }
       if (e.seedBypass && !e.paused && !e.seedStopped) setCtrlFlag(h, 'seedBypass', true)
       recovery.hold(h, Date.now())
-      // Held like a page's add until the pump at its layout, or past its check, which parks it or, for one the person
-      // started, only releases it: it comes back running, with no saved state or one saved while it ran, and asked a
-      // web source for up to 16 MiB before that pump (swarm rig, 2026-11-14). A saved state only under
-      // /cache, and none in a folder, as releasing the hold would clear its upload mode.
+      // Held like a page's add until the pump at its layout or past its check, as it comes back running and asked a web
+      // source for up to 16 MiB before that pump (swarm rig, 2026-11-14). A saved state only under /cache, and none in
+      // a folder, as releasing the hold would clear its upload mode.
       if (e.ephemeral && !isNativeSavePath(savePath) && (!resumed || isCacheSavePath(savePath))) {
         holdingUpload.add(h)
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
       }
     }
-    // one that fails leaves the others alone
     for (const e of list) await restore(session, e).catch((err) => { console.error('[worker] restore failed', err) })
     if (changed) await set(LIST_KEY, list)
   } catch (err) { console.error('[worker] restore failed', err) }
 
-  // ready posts before any IndexedDB read: a blocked or corrupted list read would leave every command queued behind a promise that never settles
+  // before the list is read again: a blocked read would leave every command waiting for good
   post({ type: 'ready' })
   readyPosted = true
   post({ type: 'list', list: await loadList().catch(() => []) })
 
-  // One state straight away, with each restored torrent's status and files in it: the loop below brings those half a
-  // second and a second from now, and until then a finished film would read as a download at 0%.
+  // with each restored torrent's status and files, or a finished film reads as a download at 0% until the loop's passes
   for (const h of handles) session.postStatus(h)
   session.tick()
   pumpAlerts(session)
@@ -2773,17 +2337,11 @@ const init = async () => {
     webrtc?.refresh()
     plugins.refresh(session)
 
-    // both of these need the file layout, which only exists once the torrent-ready record has been
-    // decoded, so they wait here rather than being dropped at the call that wanted them
     for (const h of [...needsPriorityReset]) {
       if (!session.files(h)) continue
       needsPriorityReset.delete(h)
-      // applyViewing, not clearStreamWindow alone: a restored cache torrent nobody is watching has
-      // to be stopped here too, or every reload restarts the whole set at full speed.
-      //
-      // ACTIVE viewers, because a download page holds a claim from the moment its handle exists and
-      // a plain size check would read that as "somebody is watching" and skip the very pass the
-      // hold was asked for.
+      // Not clearStreamWindow alone: a restored cache torrent nobody watches has to be parked here too, or every reload
+      // restarts them all. Active viewers, as a download page's held claim is no reason to skip this.
       if (!activeViewers(h).length) applyViewing(h)
     }
     const live = session
@@ -2817,13 +2375,8 @@ const init = async () => {
     }
     for (const h of [...windows.keys()]) { keepSlackMissing(h); trickle(h) }
 
-    /*
-     * The engine's counters as they were when this torrent joined the session.
-     *
-     * Captured here rather than at the add, because a status does not exist until the alert pump
-     * has reported on the torrent. Everything after this is a delta against it, which is what keeps
-     * a resume-restored counter from being counted a second time.
-     */
+    // Here rather than at the add, as a status exists only once a pump has reported on the torrent. Totals are a delta
+    // from this, so a counter a resume blob restored is not counted twice.
     for (const h of handles) {
       if (uptimeAtAdd.has(h)) continue
       const st = session.status(h)
@@ -2832,15 +2385,8 @@ const init = async () => {
       totalsAtWrite.set(h, readingOf(st))
     }
 
-    /*
-     * Metadata lands here, once, and is written to the library entry.
-     *
-     * `rootEntry` is what the torrent occupies inside its save path, so the orphan sweep can
-     * account for it later even when it is no longer in the session to be asked. The rest is what
-     * the torrent IS, and it is recorded for a reader that has no engine: another device signed
-     * into the same account restores the list from the cloud and has only the magnet, so without
-     * this its rows show eight hex characters and a size of zero.
-     */
+    // Metadata lands here once. `rootEntry` lets the orphan sweep account for the torrent when it does not run, and the
+    // rest gives another device of the account, which has only the magnet, a name and a size to show.
     const landed = new Map<string, Partial<Persisted>>()
     for (const h of [...needsRootEntry]) {
       const [name] = rootEntriesOf(h)
@@ -2852,85 +2398,49 @@ const init = async () => {
       landed.set(ih, {
         rootEntry: name,
         name,
-        /*
-         * CONTENT bytes. `totalSize` is what the pieces cover, pads included, and this used to
-         * write that over the content total `create-source` had already stored. A created hybrid
-         * torrent then failed its own size check on the next load, threw inside `startFrom`, and sat
-         * at "needs access" forever with the Allow button doing nothing and saying nothing.
-         */
+        // not `totalSize`, which covers the pads: a created hybrid torrent would fail its size check on the next load
         size: files?.contentSize,
-        /*
-         * Capped, because this is mirrored into ONE json blob holding the whole library and a
-         * torrent with thousands of files would dominate it. A reader must therefore treat a list
-         * of exactly the cap as possibly incomplete, which is why `size` is stored separately
-         * rather than summed from the list: the total stays right even when the list is cut.
-         */
-        // pads excluded, so a file after one says its number in the engine's list, by which a share link and a plugin name it
+        // Capped, as the whole library is mirrored in one json blob. A reader takes a list of exactly the cap as
+        // incomplete, which is why `size` is stored apart.
+        // pads excluded, so a file after one says its number in the engine's list, by which a link and a plugin name it
         files: files?.files.map((f, index) => ({ ...f, index })).filter((f) => !f.pad).slice(0, SYNCED_FILE_CAP)
           .map(({ path, size, index }, place) => ({ name: path, size, ...(index === place ? {} : { index }) })),
         ...(session.isPrivate?.(h) === true ? { private: true } : {}),
-        // Announced, not quiet. It was quiet while this wrote only rootEntry, which nothing renders
-        // and no other device reads. It now carries the name, size and file list, and the cloud
-        // write is scheduled off this broadcast: without it the metadata sits on disk until the
-        // next page load, which is exactly the device that already knew it.
       })
     }
-    // one write for all of them: a start learns them all in one pass, and each write has every tab draw the whole list again
+    // one write for all, as each has every tab draw the list again; not quiet, as the cloud write follows the broadcast
     if (landed.size) void patchEntries(landed).catch(() => {})
 
     applySeedingPolicy()
 
     for (const h of wantPaused) {
       const st = session.status(h)
-      /*
-       * The pump leaves a check to finish before it pauses the torrent. A pause stops a check where
-       * it is, and a torrent restored with no resume blob knows what it holds only once checked.
-       * Every such restore checks, so this is not an exotic path.
-       */
+      // a pause would stop the check, and a torrent restored with no blob knows what it holds only once checked
       if (!st || CHECKING_STATES.has(st.state)) continue
-      /*
-       * QUEUED IS NOT PAUSED, and reading it as such loses the pause.
-       *
-       * libtorrent's own queue parks whatever sits past its active limits, and a parked torrent
-       * reports `paused` with `autoManaged` still set. Ripple's pause clears auto-management, so
-       * `paused && !autoManaged` is the shape being asked for while `paused && autoManaged` is the
-       * queue, which libtorrent unparks again a tick later.
-       *
-       * Treating a queue park as satisfying the want drops it, and then nothing pauses the torrent
-       * when the queue starts it again: the row goes back to Downloading on its own.
-       */
+      // Queued is not paused: libtorrent's queue parks a torrent as `paused` with `autoManaged` still set, and starts
+      // it again itself. Taken for the pause it would drop the want, and the torrent would go back to downloading on
+      // its own.
       if (pauseLanded(st)) wantPaused.delete(h)
       else session.pauseTorrent(h)
     }
     for (const h of wantStarted) {
-      // Stopped on purpose since the want was recorded, so the want is stale. Asked here rather
-      // than withdrawn at every pause site, so this reads the same stop state `recovery.observe` sees.
+      // stopped on purpose since, asked here rather than withdrawn at every place that pauses
       if (isStoppedOnPurpose(h)) { wantStarted.delete(h); continue }
       const st = session.status(h)
-      // the state it came back in is not known before the engine reports on it, and a check waiting
-      // its turn reports itself paused until libtorrent's queue starts it
+      // a check waiting its turn reports itself paused until libtorrent's queue starts it
       if (!st || CHECKING_STATES.has(st.state)) continue
       if (!st.paused) { wantStarted.delete(h); continue }
-      /*
-       * Auto-management off and no error is the shape a stale blob comes back in, MEASURED: a
-       * torrent restored from a blob written while it was parked reports `paused` with
-       * `autoManaged` false and an empty error. Only that shape is corrected here.
-       *
-       * The other two are not Ripple's to undo. libtorrent's queue parks whatever sits past its
-       * active limits and starts it again itself, so resuming that would fight it every half second
-       * and jump the queue. An errored torrent belongs to `recovery`, which retries it on a growing
-       * backoff rather than twice a second against a disk that is already refusing.
-       */
+      // Paused with auto-management off and no error is how a blob written while parked comes back, and only that is
+      // corrected. A queued torrent is started by libtorrent's own queue, and one with an error by `recovery`, on a
+      // growing backoff.
       if (st.autoManaged || st.errorCode) { wantStarted.delete(h); continue }
       session.resumeTorrent(h)
     }
 
-    // a stalled torrent needs the stop first, since that is what makes libtorrent announce to its trackers again instead of waiting out the interval
     recovery.retain(new Set(handles))
     for (const h of handles) {
       const st = session.status(h)
-      // an idle-paused cache torrent or policy-stopped library torrent is stopped on purpose too, so recovery must not read it as a
-      // failure and start it again five seconds later
+      // one stopped on purpose must not be read as a failure and started again
       recovery.observe(h, st && observed(h, st), isStoppedOnPurpose(h), now)
       if (!st || st.paused || !ACTIVE_STATES.has(st.state) || st.numPeers > 0) noPeersSince.delete(h)
       else if (!noPeersSince.has(h)) noPeersSince.set(h, now)
@@ -2957,21 +2467,12 @@ const init = async () => {
       }
     }
     for (const { handle, reason } of recovery.due(now)) {
+      // a stalled one is stopped first, as that makes libtorrent announce to its trackers again
       if (reason === 'stalled') session.pauseTorrent(handle)
       run(handle)
     }
 
-    // the limits ride the existing broadcast rather than getting a channel of their own, so every
-    // tab renders the value actually in force. idb-keyval has no change notification, so without
-    // this two settings panels would silently disagree.
-    /*
-     * The live inbound count, which the engine cannot be asked for directly.
-     *
-     * `Reachability.inbound` is a running total since the session started, by its own definition, and
-     * it was read as a live peer count and reported as a bug twice. There is no session-level live
-     * figure, so it is counted off the peer lists here, in the one place that already has every
-     * handle.
-     */
+    // counted off the peer lists, as `Reachability.inbound` is a running total since the session began
     if (now - peersPolledAt >= PEER_POLL_MS) {
       peersPolledAt = now
       for (const h of handles) void session.peers(h)
@@ -2981,7 +2482,6 @@ const init = async () => {
       dhtReadAt = now
       dhtNodes = session.dhtNodes()
     }
-    // timed from the first viewer, so a torrent whose trackers already answered shows its count at once
     if (viewers.size && now - swarmPolledAt >= TRACKER_POLL_MS) {
       swarmPolledAt = now
       for (const h of viewers.keys()) void session.trackers(h)
@@ -2990,16 +2490,8 @@ const init = async () => {
     postState()
     for (const h of handles) {
       const st = session.status(h)
-      /*
-       * Once per pause state, not once per torrent.
-       *
-       * A finished torrent's PIECES never change, which is what made one snapshot and then silence
-       * look safe. Its `paused` flag does change, and the blob carries that too, so a torrent
-       * parked as cache and then kept by the user had a blob still saying paused with nothing left
-       * that would ever rewrite it: the 15s saver below is for state 3 alone. Every later reload
-       * brought it back stopped, which is what made this bug repeat on every single refresh rather
-       * than once.
-       */
+      // Again when its pause changes too, though a finished torrent's pieces do not: the blob carries `paused`, so one
+      // parked as cache and then kept would come back stopped on every load. The 15 s saver below is for state 3 alone.
       if (!st || (st.state !== 4 && st.state !== 5) || resumeSaved.get(h) === savedFrom(st) || resumeInFlight.has(h)) continue
       const retry = resumeRetry.get(h)
       if (retry && now < retry.at) continue
@@ -3017,17 +2509,8 @@ const init = async () => {
       const st = session.status(h)
       if (st?.state === 3 && resumeSaved.get(h) !== savedFrom(st)) void persistResume(h)
     }
-    /*
-     * Fold this session's run time into the library, and REBASE.
-     *
-     * Both halves matter. Writing the total without moving the base would count the same seconds
-     * again on the next write, and moving the base without writing would lose them. Done together
-     * the invariant holds either side of it: total is always stored plus the delta since the last
-     * rebase.
-     *
-     * Quiet, because a run time nobody is looking at changing by thirty seconds is not news any tab
-     * needs re-rendering for, and every `list` broadcast arms a debounced cloud write.
-     */
+    // The total is written and the base moved together: without the second the same seconds count again, without the
+    // first they are lost. Quiet, as every `list` broadcast arms a cloud write.
     let wroteCounters = false
     const patches = new Map<string, Totals>()
     for (const h of handles) {
@@ -3045,23 +2528,9 @@ const init = async () => {
     }
     if (patches.size) void patchEntries(patches, true).catch(() => {})
 
-    /*
-     * One LOUD broadcast every few minutes, which is the only thing that gets a counter into the cloud.
-     *
-     * The writes above are quiet on purpose: a run time nobody is looking at is not worth re-rendering
-     * for, and every `list` message arms a debounced full-library upload. But the cloud hook only ever
-     * learns the list from a `list` message, so with every counter write quiet it uploads whatever the
-     * numbers were at the last add or pause. A torrent left seeding for a week would publish the
-     * totals it had when it was added, and would go on doing so forever.
-     *
-     * Rare rather than never: a whole-library upload every five minutes while something is running is
-     * a cost worth paying to have the figures agree between devices, where one per thirty seconds per
-     * torrent is not. Nothing here is lost by the delay, because the numbers are on disk locally
-     * either way and the merge that receives them takes a maximum.
-     *
-     * With every torrent paused too: the pass it arms also brings a page left open the groups, looks and order of
-     * the account's other devices, and the next few pictures and .torrent files.
-     */
+    // One loud broadcast every few minutes, as the cloud hook learns the list only from a `list` message and the writes
+    // above are quiet. With every torrent paused too: the pass it arms also brings an open page what the account's
+    // other devices changed, and the next few pictures and .torrent files.
     if (wroteCounters && Date.now() - lastCounterBroadcast >= COUNTER_BROADCAST_MS) {
       lastCounterBroadcast = Date.now()
       void loadList().then((list) => post({ type: 'list', list })).catch(() => {})
@@ -3071,8 +2540,7 @@ const init = async () => {
   setInterval(() => { void runStorageBudget() }, EVICT_INTERVAL_MS)
   void runStorageBudget()
 
-  // the first pass waits for metadata to land, or every magnet still resolving reads as a torrent
-  // that cannot be accounted for and the shared root is skipped for nothing
+  // after metadata has had time to land, as a magnet still resolving has the shared root skipped
   setTimeout(() => {
     void runOrphanSweep()
     setInterval(() => { void runOrphanSweep() }, SWEEP_INTERVAL_MS)
@@ -3082,21 +2550,20 @@ const init = async () => {
 }
 
 /**
- * Whether a row this device is not running fetches into browser storage rather than at its save path: a folder and picked
- * files take no writes, and a synced row carries the other device's path. A torrent made here reads its own files, unless
- * it is not started: the browser could keep no way back to them.
+ * Whether a row this device is not running fetches into browser storage rather than at its save path: a folder and
+ * picked files take no writes, and a synced row has the other device's path. A torrent made here reads its own files,
+ * unless it is not started, as the browser could keep no way back to them.
  */
 const fetchesToBrowser = (e: Persisted) => isGrantedSavePath(e.savePath) && (e.saveTo !== 'source' || e.started === false)
-// one meant for the folder keeps that choice, and moves there once it finishes; a page's own only where it was chosen
+// one meant for the folder keeps that choice and moves there once it finishes; a page's own only where it was chosen
 // here, as another device's folder says nothing of what to keep on this one
 const keptSaveTo = (e: Persisted, ephemeral = false) =>
   e.saveTo === 'source' ? undefined : e.saveTo ?? (isNativeSavePath(e.savePath) && !ephemeral ? 'folder' : undefined)
 
 /**
- * Download on rows this device is not running, in the order asked: one read of the list, one state and one write of it
- * for any number of rows, so Download all of a large group has each tab draw the list once rather than once per torrent.
- *
- * With `places`, from the files the person has in a folder instead, some of them found elsewhere than at their path there.
+ * Download on any number of rows this device is not running, with one read of the list, one state and one write, so
+ * each tab draws the list once. With `places`, from files the person has in a folder, some elsewhere than at their path
+ * there.
  */
 const startEntries = async (session: Session, infoHashes: unknown[], places?: Places) => {
   const byHash = new Map((await loadList()).map((e) => [e.infoHash, e]))
@@ -3104,20 +2571,9 @@ const startEntries = async (session: Session, infoHashes: unknown[], places?: Pl
   for (const infoHash of infoHashes) {
     const e = typeof infoHash === 'string' ? byHash.get(infoHash) : undefined
     if (!e) continue
-    /*
-     * A CREATED SOURCE IS NOT FETCHABLE, and adding one here is worse than doing nothing.
-     *
-     * Its bytes were never in a swarm: this device was the only seed, and its `savePath` is
-     * `/source/<hash>`, which is not a directory but a key into handles the page registers for one
-     * session through `create-source`. This handler registers none, so the storage resolves with
-     * `handles: null` and the first read throws a FATAL disk error, which is a red retrying row
-     * backing off to five minutes. Then the write below sets `started: true`, which hides the
-     * entry from every list again, this time with the Remove option that was on its row gone with
-     * it. The restore loop refuses these for the same reason; see the note there.
-     *
-     * The UI does not offer the button for one of these, and this is the second lock on the same
-     * door: the message can also arrive from a stale tab or a keyboard shortcut.
-     */
+    // A created torrent was never in a swarm, and its `savePath` is a key into handles the page registers with
+    // `create-source`. Added here with none, its first read is a fatal disk error, and `started: true` would hide the
+    // row and its Remove. The UI has no button for it, but a stale tab can still ask.
     if (e.saveTo === 'source') {
       post({ type: 'add-failed', message: forPage.formatMessage({ id: 'Nothing to download this from. Create it again from the same files.', defaultMessage: 'Nothing to download this from. Create it again from the same files.' }) })
       continue
@@ -3135,10 +2591,8 @@ const startEntries = async (session: Session, infoHashes: unknown[], places?: Pl
       ? session.addTorrentFile(bytes, savePath)
       : addMagnet(session, e.magnet, savePath)
     if (addFailed(h)) { post({ type: 'add-failed', message: forPage.formatMessage({ id: 'That torrent could not be read', defaultMessage: 'That torrent could not be read' }) }); continue }
-    // Pressing Download is the user claiming this torrent, so it stops being cache. Without the
-    // promotion an evicted item re-downloads straight back into the front of the eviction queue
-    // and the button spends the user's metered quota in a loop. A Start it had as cache goes too:
-    // the entry of one deleted for room or cleared by the browser still carries `resumed`.
+    // Pressing Download keeps the torrent. Left temporary, it would download straight back into the front of the
+    // eviction queue. A Start it had as cache goes too, as the entry of an evicted one still carries `resumed`.
     track(h, e.magnet, e.infoHash, savePath, false)
     const wantedFiles = keptChoice(e, false)
     applyEntry(h, { ...e, wantedFiles })
@@ -3151,16 +2605,13 @@ const startEntries = async (session: Session, infoHashes: unknown[], places?: Pl
     })
   }
   if (!patches.size) return
-  // post state before flipping the entries so the live rows dedup the ghosts in the same render
+  // before the entries change, so the live rows replace the ghosts in the same render
   postState()
   // a patch, as an upsert keeps the save path the entry had
   await patchEntries(patches)
 }
 
-/**
- * Adds a listed torrent that does not run here from the files the person pointed at, when each one it needs is found by
- * its place, its path or a search, and says whether it runs. The check that follows decides whether they are the right ones.
- */
+// whether each file it needs is found; the check that follows decides whether they are the right ones
 const startFromFolders = async (live: Session, ih: string): Promise<boolean> => {
   const entry = (await loadList()).find((e) => e.infoHash === ih)
   const bytes = await get<Uint8Array>(torrentKey(ih))
@@ -3177,13 +2628,12 @@ const startFromFolders = async (live: Session, ih: string): Promise<boolean> => 
   return handleOf(ih) !== undefined
 }
 
-// an add a plugin made carries an id, and its answer names it, so the tab that asked can settle it and no tab shows it;
-// `already` says the library kept the torrent before this add
+// an add a plugin made carries an id its answer names, so the tab that asked settles it and no tab shows it; `already`
+// says the library kept the torrent before this add
 const answerAdd = (m: { addId?: unknown }, msg: { type: 'added' | 'add-failed', [key: string]: unknown }, already = false) =>
   post(typeof m.addId === 'string' ? { ...msg, addId: m.addId, ...(already && { already }) } : msg)
 
-// a deliberate re-add promotes a cache entry to a library one, which is the only gesture there is for keeping
-// something the budget pass would otherwise be free to reclaim
+// a deliberate add of a torrent held as cache keeps it
 const keepInLibrary = async (
   h: number,
   ih: string,
@@ -3192,16 +2642,8 @@ const keepInLibrary = async (
   ephemeralHandles.delete(h)
   clearStopReason(h, 'seed-policy')
   setCtrlFlag(h, 'seedBypass', false)
-  /**
-   * And it has to START it, because a cache torrent is very likely parked.
-   *
-   * `applyViewing` idle-pauses an ephemeral torrent as soon as its last viewer leaves, and
-   * promotion cleared the flag that made it a cache entry without touching the pause that
-   * flag had already caused. So watching something in /watch, closing it, and then adding
-   * the same magnet to the library gave a row that sat at Queued for good: not user-paused,
-   * so no Resume was offered, and `recovery` reads `cache-idle` as stopped on purpose and
-   * leaves it alone.
-   */
+  // Started too, as `applyViewing` parked it when its last viewer left: it would sit at Queued for good, with no Resume
+  // and with `recovery` reading `cache-idle` as stopped on purpose.
   if (options?.paused) {
     setStopReason(h, 'user')
     wantPause(h)
@@ -3227,17 +2669,12 @@ const handleMessage = async (session: Session, m: any) => {
         }
         answerAdd(m, { type: 'added', handle: existing, magnet: magnetByHandle.get(existing) || m.magnet }, already)
       } else {
-        // bytes already on disk stay where they were written, so a re-add never moves a torrent to
-        // a fresh directory and orphans the old one
+        // bytes already on disk stay where they were written, so a re-add never orphans the old directory
         const known = asked ? (await loadList()).find((e) => sameInfoHash(e.infoHash, asked)) : undefined
-        // the entry keeps its own spelling of the hash, and its magnet with it: the page joins a running torrent to its
-        // entry by the hash the running torrent's magnet names
+        // the entry's own spelling of the hash, and its magnet with it, as the page joins the two by that hash
         const ih = known?.infoHash ?? asked
         const magnet = known && known.infoHash !== asked ? known.magnet : m.magnet
-        // `known`, not the incoming flag alone: a torrent already in the library is not cache,
-        // whatever opened it. The list has always applied this rule through mergeEntry; the engine
-        // did not, so a watch link on a torrent the user owns used to hand its handle to
-        // ephemeralHandles and get it idle-parked the moment the player closed.
+        // a torrent already in the library is not cache, whatever opened it, or it would park when the player closes
         const ephemeral = staysEphemeral(known, m.ephemeral === true)
         const elsewhere = !!known && fetchesToBrowser(known)
         const savePath = m.savePath || (!elsewhere && known?.savePath) || (ephemeral && ih ? cacheSavePathFor(ih) : savePathFor(ih))
@@ -3260,20 +2697,9 @@ const handleMessage = async (session: Session, m: any) => {
         applyEntry(h, known && { ...known, wantedFiles: keptChoice(known, ephemeral) })
         // the pass writes the files the person chose; it never parks a library torrent
         if (known && !ephemeral) needsPriorityReset.add(h)
-        /**
-         * A hold settles this torrent's priorities the moment its layout lands.
-         *
-         * That happens in the first pump after the metadata; `holdingUpload` covers the gap before
-         * it. What it buys is the pass at the bottom of the pump: with no viewer it calls
-         * `applyViewing`, which writes the stored plan and, for a CACHE torrent, parks it. That is
-         * what makes a page-opened torrent fetch its file list and then stop, instead of pulling
-         * the whole release at full speed while a Download button sits unpressed.
-         *
-         * Asked for rather than applied to every add, because a torrent somebody is about to WATCH
-         * wants none of it: the player claims its viewer a round trip after the same pump publishes
-         * the layout, so a park here would land in between and cost the swarm it had just built for
-         * nothing anybody would ever see.
-         */
+        // A hold settles the priorities in the first pump after the metadata, where `applyViewing` parks a cache
+        // torrent with no viewer: a page-opened one gets its file list and stops. Only when asked for: a player claims
+        // its viewer a round trip after that pump, and a park in between would cost the swarm just built.
         if (m.hold === true) {
           needsPriorityReset.add(h)
           if (ephemeral) {
@@ -3284,45 +2710,31 @@ const handleMessage = async (session: Session, m: any) => {
         recovery.hold(h, Date.now())
         if (elsewhere) await forgetPlaces(known.infoHash)
         const at = Date.now()
-        // started/paused written explicitly: this add is what clears an eviction's tombstone
+        // started and paused written out, as this add is what clears an eviction's tombstone
         if (ih) await upsertList({ infoHash: ih, magnet, savePath, addedAt: at, lastUsedAt: at, ephemeral, started: true, paused: false }, elsewhere ? { savePath, saveTo: keptSaveTo(known, ephemeral) } : undefined)
         answerAdd(m, { type: 'added', handle: h, magnet })
-        // listed now rather than on the next pass: a player claims a torrent from a state, and its claim is what
-        // starts the torrent past the engine's queue (494 ms of a first watch's 588 ms from the add to the first
-        // connection on the swarm rig, 2026-11-17)
+        // now rather than on the next pass: a player claims a torrent from a state, and its claim starts it past the
+        // engine's queue (494 ms of a first watch's 588 ms from the add to the first connection, swarm rig, 2026-11-17)
         postState()
         findWebrtcPeers()
         void runStorageBudget()
       }
     } else if (m.type === 'create-source') {
-      /*
-       * A torrent the person just made from their own file or folder.
-       *
-       * The metainfo arrives finished: the page walked the pick, hashed it, built the bencode and
-       * checked the result back through the share dialog's own decoder before sending it. Nothing
-       * here re-derives any of that, and nothing here writes to the source.
-       *
-       * The `.torrent` bytes are stored, and they are the only copy of this torrent's metadata that
-       * will ever exist: a created torrent has no swarm to fetch metadata from, so a magnet alone
-       * could never resolve it on the next load.
-       */
+      // A torrent made from the person's own files, hashed and checked by the page. The stored .torrent is the only
+      // copy of its metadata: with no swarm to ask, a magnet alone could never resolve on the next load.
       const ih: string = m.infoHash
-      // named for what it holds: `handles` alone means ENGINE handles everywhere else in this file
       const fileHandles = (m.handles ?? []) as (SourceRef | null)[]
       const bytes = m.bytes as Uint8Array
       if (typeof ih !== 'string' || !ih || !fileHandles.length || !bytes?.byteLength) {
         post({ type: 'add-failed', message: forPage.formatMessage({ id: 'That torrent could not be created', defaultMessage: 'That torrent could not be created' }) })
         return
       }
-      // a `null` here is a PAD FILE and is expected; the page throws before sending if a real file
-      // is missing, so what this guards against is a message with nothing usable in it at all
+      // a `null` is a pad file, and the page throws before sending if a real one is missing
       if (!fileHandles.some((handle) => handle)) {
         post({ type: 'add-failed', message: forPage.formatMessage({ id: 'Some of those files could not be opened', defaultMessage: 'Some of those files could not be opened' }) })
         return
       }
-      // The handle count is NOT compared against `m.files` here: that list is capped when it is
-      // written, so it is not the whole of the torrent. The comparison that matters happens in
-      // hybrid-storage against libtorrent's own file list, which is authoritative and complete.
+      // not compared with `m.files`, which is capped: hybrid-storage compares the count with libtorrent's own file list
       await set(torrentKey(ih), bytes)
       const h = addSource(session, { infoHash: ih, magnet: m.magnet, bytes, handles: fileHandles, paused: false })
       if (h === null) {
@@ -3337,23 +2749,14 @@ const handleMessage = async (session: Session, m: any) => {
         savePath: sourceSavePathFor(ih),
         addedAt: at,
         lastUsedAt: at,
-        // never cache, never evicted, and never moved: `saveTo: 'source'` is what says so
         ephemeral: false,
-        /*
-         * `started: false` for a source the page could NOT keep a handle for, which is what makes it
-         * a ghost on the next load instead of nothing at all.
-         *
-         * A source entry is excluded from every live row on purpose, because the waiting list is
-         * meant to carry it and offer the access button. That list reads the stored handle, so an
-         * entry without one is dropped from it too and renders nowhere: not live, not starting, not
-         * a ghost, and with no row there is nothing to remove it from the library with. Absent means
-         * true, so an older client that does not send this keeps the behaviour it had.
-         */
+        // False when the page could keep no handle, which makes it a ghost on the next load. Started, it would show
+        // nowhere and could not be removed, as the page's waiting list skips a source with no stored handle. Absent
+        // means true, for an older client.
         started: m.reopenable !== false,
         paused: false,
         saveTo: 'source',
-        // the format decides where the pads fall, and a later load has to rebuild the same file
-        // list to keep the handle array index-aligned with libtorrent's
+        // the format decides where the pads fall, which a later load needs to keep the handles aligned
         format: m.format ?? 'v1',
         pieceLength: typeof m.pieceLength === 'number' ? m.pieceLength : undefined,
         ...syncedMetadata({ name: m.name, size: m.size, files: m.files }),
@@ -3361,25 +2764,15 @@ const handleMessage = async (session: Session, m: any) => {
       })
       post({ type: 'added', handle: h, magnet: m.magnet })
     } else if (m.type === 'start-source') {
-      /*
-       * The same torrent on a later load, once the page has a live read grant again.
-       *
-       * The page drives this rather than the restore loop, because a picker grant does not survive a
-       * reload and getting it back needs a user gesture that a worker cannot make. See the restore
-       * loop for what adding one without a grant does, which is worse than not adding it.
-       */
+      // sent by the page on a later load, once it has a read grant again: see the restore loop
       const ih: string = m.infoHash
-      // named for what it holds: `handles` alone means ENGINE handles everywhere else in this file
       const fileHandles = (m.handles ?? []) as (SourceRef | null)[]
       if (typeof ih !== 'string' || !ih || !fileHandles.length) return
-      // as in create-source above, a `null` is a pad file rather than a file that failed to open
       if (!fileHandles.some((handle) => handle)) {
         post({ type: 'add-failed', message: forPage.formatMessage({ id: 'Some of those files could not be opened', defaultMessage: 'Some of those files could not be opened' }) })
         return
       }
-      // Already running with its files is not an error. Every tab holding the stored handle regains the grant on
-      // its own and asks, so the second and third asks are ordinary; answering with the handle it
-      // already has lets the caller carry on without a special case.
+      // not an error: every tab with the stored handle regains the grant on its own and asks
       const running = [...infoHashByHandle].find(([, hash]) => hash === ih)?.[0]
       if (running !== undefined && sourceHandles.has(sourceSavePathFor(ih))) {
         post({ type: 'added', handle: running, magnet: magnetByHandle.get(running) ?? '' })
@@ -3391,7 +2784,7 @@ const handleMessage = async (session: Session, m: any) => {
         return
       }
       const entry = (await loadList()).find((e) => e.infoHash === ih)
-      // its own link was opened before its files were allowed again, and what that link added has none of them
+      // its own link was opened before its files were allowed again, and the torrent that added has none of them
       if (running !== undefined && handles.includes(running)) {
         failReads(running, TORRENT_REMOVED)
         session.removeTorrent(running, false)
@@ -3425,14 +2818,13 @@ const handleMessage = async (session: Session, m: any) => {
       if (addFailed(h)) { answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'That file is not a valid .torrent', defaultMessage: 'That file is not a valid .torrent' }) }); return }
       const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
       const firstLast = m.firstLast === true
-      // `saveTo` here rather than through a following `set-location`: this handler is UNQUEUED, so a
-      // command sent after it would run first and find no entry to patch. See client.addTorrentFile.
+      // here and not in a `set-location` after it: this handler is unqueued, so that would find no entry
       const saveTo = m.saveTo === 'browser' || m.saveTo === 'folder' ? { saveTo: m.saveTo as SaveLocation } : {}
       // somebody answered, so what it was set to before goes: with every file ticked, none left out earlier stays out
       const answered = typeof m.firstLast === 'boolean'
-      // The engine answers a torrent it already holds with that torrent's handle, whose entry stays as it is. The page is
-      // told, since its own check cannot see a torrent whose hash the poll below has not found yet. A non-temporary add
-      // keeps one the player holds, as a magnet's add does.
+      // The engine answers a torrent it already holds with that torrent's handle, whose entry stays as it is. The page
+      // is told, as it cannot see one whose hash the poll below has yet to find. A non-temporary add keeps one the
+      // player holds.
       if (handles.includes(h)) {
         const cached = !m.ephemeral && ephemeralHandles.has(h) ? infoHashByHandle.get(h) : undefined
         if (cached) {
@@ -3462,15 +2854,11 @@ const handleMessage = async (session: Session, m: any) => {
         }
         return
       }
-      // ephemeral is passed through: the first-run sample belongs in the cache the budget pass may
-      // reclaim rather than in the library for good
-      // Its hashes alone, which are what its file's magnet starts with. Known from the first state on, since the page
-      // draws a torrent without them beside its own entry, as two.
+      // its hashes alone, from the first state on: the page draws a torrent without them beside its own entry, as two
       let made = file?.magnet.replace(/&dn=.*/, '') ?? ''
       track(h, made, named, savePath, m.ephemeral === true)
-      // The add dialog's answers, as a restore applies an entry's: nothing could be sent for this handle before it existed.
-      // Held in upload mode until the pump writes the plan, as a page's magnet is: a .torrent has its layout from the
-      // add, so libtorrent would ask for pieces before that pump, which is also where the pause lands.
+      // The add dialog's answers. Held in upload mode until the pump writes the plan: a .torrent has its layout from
+      // the add, so libtorrent would ask for pieces before that pump, which is also where the pause lands.
       if (wanted || firstLast || m.paused === true) {
         planByHandle.set(h, { wanted, firstLast })
         needsPriorityReset.add(h)
@@ -3481,15 +2869,14 @@ const handleMessage = async (session: Session, m: any) => {
       if (m.paused === true) { setStopReason(h, 'user'); wantPause(h) }
       if (m.top === true) session.moveInQueue(h, 'top')
       recovery.hold(h, Date.now())
-      // a tick brings its add alert, and with that its files, so its row has its name at once
+      // a tick brings its add alert with its files, so its row has its name at once
       session.tick()
       pumpAlerts(session)
-      // the alert has the infohash too, for a file only the engine can read
       let hash = named
       for (let i = 0; i < 40 && !hash && !(hash = session.infohash(h)); i++) await new Promise((r) => setTimeout(r, 250))
       // read before the check below, as nothing may wait between that check and the track
       const known = (await loadList()).find((e) => sameInfoHash(e.infoHash, hash))
-      // a remove or an account switch during the poll already tore this handle down, and re-tracking would resurrect a torrent with no persisted entry
+      // removed during the poll, and tracking it again would bring back a torrent with no entry
       if (!handles.includes(h)) return
       if (!hash) {
         session.removeTorrent(h, true)
@@ -3497,26 +2884,13 @@ const handleMessage = async (session: Session, m: any) => {
         answerAdd(m, { type: 'add-failed', message: forPage.formatMessage({ id: 'Could not read that torrent', defaultMessage: 'Could not read that torrent' }) })
         return
       }
-      // under the listed spelling of its hash, else the one it was asked for by, as an add by magnet is
+      // the listed spelling of its hash, else the one it was asked for by, as with an add by magnet
       const asked = typeof m.magnet === 'string' ? magnetInfoHash(m.magnet) : null
       const ih = known?.infoHash ?? (asked && sameInfoHash(asked, hash) ? asked : hash)
-      /*
-       * The magnet is the torrent's identity everywhere (list, /watch URL, player match): the one it came
-       * by, else the listed one, for the name and the trackers they carry. The page joins a running torrent
-       * to its entry by the hash its magnet names, so one spelled otherwise will not do.
-       *
-       * Without either it is made of the hashes, and has to be a magnet a client can actually resolve.
-       *
-       * `session.infohash` answers with the v1 hash when there is one and the v2 hash otherwise, so a
-       * V2-ONLY torrent comes back as 64 hex characters. Pasting those after `urn:btih:` produces a
-       * string libtorrent's own parser rejects (`parse_magnet_uri` takes 40 hex or 32 base32 and
-       * nothing else), which is silent until something feeds the magnet back in: pressing Download on
-       * a second device, which has the list and no `.torrent` bytes, answers "could not be read",
-       * permanently.
-       *
-       * The v1 form is left EXACTLY as it was, because every entry already in somebody's library
-       * carries that string and it is compared, not re-derived.
-       */
+      // The magnet is the torrent's identity in the list, the /watch url and the player: the one it came by, else the
+      // listed one, and only if spelled as `ih`, by which the page joins a running torrent to its entry. Else it is
+      // made of the hashes. `session.infohash` gives 64 hex characters for a v2-only torrent, which `parse_magnet_uri`
+      // refuses after `urn:btih:`. The v1 form must not change, as stored entries are compared with it.
       if (!made) {
         const v2 = session.infohashV2(h)
         made = 'magnet:?' + [
@@ -3551,14 +2925,8 @@ const handleMessage = async (session: Session, m: any) => {
       // the row its entry stands for, or the page draws it as one still starting until the next state
       postState()
       if (m.top === true) await keepQueueOrder(session)
-      /*
-       * Released HERE and not by the page, because the gap is between the two.
-       *
-       * The page cannot know when to let go: this handler is unqueued and spends up to ten seconds
-       * polling for the infohash, so a release sent right after the add runs on the command queue
-       * FIRST, and the directory would sit unclaimed for that whole poll. The entry above is what
-       * makes it claimed, so the reservation ends on the line after it and not before.
-       */
+      // Here and not by the page: this handler is unqueued and polls for up to ten seconds, so the page's release would
+      // run before the entry above, which is what claims the directory.
       reservedHashes.delete(hash)
       answerAdd(m, { type: 'added', handle: h, magnet })
     } else if (m.type === 'read') {
@@ -3574,16 +2942,14 @@ const handleMessage = async (session: Session, m: any) => {
           waitingReads.delete(m.id)
         }
       }
-      // The engine reuses a handle number for the same infohash, so a read that arrives after the
-      // budget pass evicted its torrent would otherwise attach to whatever is added under it next.
+      // the engine reuses a handle number for the same infohash, so a read after an eviction would join the next add
       if (!handles.includes(m.handle)) {
         post({ type: 'read-error', id: m.id, error: TORRENT_REMOVED })
         return
       }
-      // Wanting bytes the disk lacks is what puts a torrent back to work, whether or not the reader is a
-      // player. A read of bytes on disk leaves a parked one parked: the library's pictures and its Save
-      // woke every one, and a 276 MB film downloaded its last 56 MB (swarm rig, 2026-11-14). A quiet
-      // read of bytes not on disk is refused below.
+      // Wanting bytes the disk lacks puts a torrent back to work, whoever reads. A read of bytes on disk leaves a
+      // parked one parked: the library's pictures and its Save woke every one, and a 276 MB film downloaded its last 56
+      // MB (swarm rig, 2026-11-14).
       if (m.prioritize !== false && !hasBytes(m.handle, m.fileIndex, m.offset, m.len)) {
         if (isCacheIdle(m.handle)) wokenByRead.add(m.handle)
         wake(m.handle)
@@ -3605,25 +2971,13 @@ const handleMessage = async (session: Session, m: any) => {
       pumpWhileWaiting()
       try {
         let reconnecting = 0
-        // Bound each attempt so stalled requests can be reassigned while the rest keeps downloading.
         for (let attempt = 0; ; attempt++) {
-          // A partial read waits on just its first missing piece. Reassigning the
-          // rest of the original request too would interrupt the next reads.
+          // a partial read waits on its first missing piece alone, and taking back the rest would interrupt the next
           const len = m.partial ? partialLen(m.handle, m.fileIndex, m.offset, m.len) : m.len
           try {
-            /*
-             * `deadlineMs: null` for a bulk reader, and it is the larger half of the fix.
-             *
-             * The default is 0, which asks libtorrent to treat every piece covering this read as due
-             * NOW. An export reads 8 MiB at a time, so that is dozens of pieces marked maximally
-             * urgent at once, and the time-critical rescue answers by requesting them from several
-             * peers each and discarding the copies that arrive second. MEASURED on a 1446 MB torrent:
-             * turning this one option off took the waste from 879 MB to 148 MB. The window ladder
-             * above accounts for the rest.
-             *
-             * A player keeps the deadline. It is reading 2.5 MB at the playhead with a frame due, and
-             * a duplicated block that arrives in time is exactly the trade the rescue exists to make.
-             */
+            // No deadline for a bulk reader: the default of 0 marks the dozens of pieces of an 8 MiB read as due now,
+            // and libtorrent asks several peers for each (879 MB wasted of a 1446 MB torrent, 148 MB without). A player
+            // keeps it, as a duplicate that arrives in time is worth it there.
             const bulk = m.viewer ? viewers.get(m.handle)?.get(m.viewer)?.bulk === true : false
             const data = await session.read(m.handle, m.fileIndex, m.offset, len, {
               timeoutMs: READ_ATTEMPT_MS,
@@ -3650,46 +3004,26 @@ const handleMessage = async (session: Session, m: any) => {
               downloadRate: session.status(m.handle)?.downloadRate ?? null,
               numPeers: session.status(m.handle)?.numPeers ?? null,
             })
-            // Take the blocking pieces back from whatever peers are sitting on them.
-            //
-            // Nothing else does, and that is the whole reason a read can stall while the torrent
-            // runs at full speed. Once every block of a piece is outstanding, libtorrent's rescue
-            // for a late time-critical piece is gated behind `m_average_piece_time > 0`, which
-            // stays 0 until a deadlined piece has completed ONCE, so it is inert for exactly the
-            // first pieces of a file. `cancel_non_critical` would reclaim them but deliberately
-            // skips pieces with a deadline, i.e. the ones playback is blocked on. And the sequential
-            // walk cannot cover for it either: `piece_picker::pick_pieces` skips `top_priority`
-            // pieces in its in-order loop, and a deadline sets exactly that priority, so the walk
-            // steps over the window and downloads the rest of the file instead. That is what
-            // "168 MB downloaded, still 0:00" is: the head is stranded, everything after it is not.
-            //
-            // Cancelling only drops OUTSTANDING requests, so no received block is thrown away, and
-            // it is done after a full attempt has already elapsed rather than on a merely slow peer.
+            // Nothing else takes the blocking pieces back from their peers. libtorrent's rescue of a late piece waits
+            // for `m_average_piece_time > 0`, so for one deadlined piece to complete, and is inert for a file's first
+            // ones. `cancel_non_critical` skips pieces with a deadline, and the sequential walk skips `top_priority`
+            // ones, which a deadline makes them. Only outstanding requests are dropped, never a received block.
             for (const piece of missing.slice(0, CANCEL_PER_STALL)) {
               session.cancelPieceRequests(m.handle, piece)
             }
-            // Keep the current playhead: a stalled index probe or an old read must not undo a seek.
+            // the current playhead, as a stalled index probe or an old read must not undo a seek
             const claim = m.viewer ? viewers.get(m.handle)?.get(m.viewer) : undefined
             if (m.prioritize !== false && m.viewer && claim && !claim.held) {
               applyViewing(m.handle)
             }
           }
         }
-      // the handle check keeps a torrent that was given up mid-read from leaving an entry behind
+      // the check keeps a torrent given up mid-read from leaving an entry behind
       } finally { inFlight.delete(m.id); if (!m.viewer && handles.includes(m.handle)) lastReadAt.set(m.handle, Date.now()) }
     } else if (m.type === 'cancel-read') {
       waitingReads.delete(m.id)
-      /**
-       * The reader has gone away, so the read stops rather than going on planning the swarm.
-       *
-       * Dropping the id is the whole mechanism: the read loop above re-checks `inFlight` after every
-       * attempt and returns the moment its id is missing, which happens at most one attempt later.
-       *
-       * What that prevents is not wasted work, it is a claim coming back from the dead. A stalled
-       * read re-anchors its viewer between attempts, and an export's reads travel under the PAGE's
-       * viewer id, so an abandoned read promoted the page's held claim back to an active one and the
-       * torrent carried on downloading a file somebody had already cancelled.
-       */
+      // Dropping the id is what stops the read: its loop looks for it after every attempt. Left to run, a stalled read
+      // anchors its viewer again, which makes a page's held claim active and goes on downloading a cancelled file.
       const inFlight = readsByHandle.get(m.handle)
       if (inFlight) {
         inFlight.delete(m.id)
@@ -3747,27 +3081,16 @@ const handleMessage = async (session: Session, m: any) => {
         seedBypass: false,
       })
     } else if (m.type === 'set-folders' || m.type === 'set-folder') {
-      // A page offers the folders it may read. Last one wins, deliberately, because the newest offer is the one whose
-      // grants were checked most recently. A page of an older version offers one or null, and knows of no film elsewhere.
+      // The last offer wins, as its grants were checked most recently. A page of an older version offers one or null.
       folders = m.folders ?? (m.folder ? [m.folder] : [])
       waiting = m.waiting !== false
       nextLook.clear()
-      // what stopped for want of a folder goes on at once
       if (folders.length) recovery.retryNow(Date.now())
     } else if (m.type === 'find-files') {
       post({ type: 'answer', id: m.id, value: await startFromFolders(session, m.infoHash) })
     } else if (m.type === 'set-temporary') {
-      /**
-       * The one place a PERSON changes this, and the only writer that has to move both halves.
-       *
-       * The list entry and the engine's `ephemeralHandles` are two records of one fact, and the last
-       * two bugs here were both of them drifting apart. So this writes both, in one handler, with no
-       * await between them that a page could observe half of.
-       *
-       * `staysEphemeral` cannot serve this and must not be wired into it. That function answers
-       * "does an ADD leave this in the cache", so it can clear the flag and can never set it:
-       * routing a demote through it would be a silent no-op that looks like a working button.
-       */
+      // The list entry and `ephemeralHandles` are two records of one fact, so both are written here. Not through
+      // `staysEphemeral`, which can clear the flag and never set it.
       if (typeof m.infoHash === 'string') {
         const temporary = m.temporary === true
         const h = handles.find((x) => infoHashByHandle.get(x) === m.infoHash)
@@ -3775,10 +3098,6 @@ const handleMessage = async (session: Session, m: any) => {
           if (temporary) { ephemeralHandles.add(h); setCtrlFlag(h, 'seedBypass', false) }
           else {
             ephemeralHandles.delete(h)
-            // Kept, so the reason it was parked no longer applies. `wake` is what a read or a viewer
-            // already uses for this: it clears the idle pause, resumes, and holds off recovery.
-            // Without it a promoted torrent would sit paused for a rule it is no longer under, which
-            // is the exact state this whole feature exists to make visible.
             wake(h)
           }
           if (activeViewers(h).length) applyViewing(h)
@@ -3786,9 +3105,8 @@ const handleMessage = async (session: Session, m: any) => {
         await patchList(m.infoHash, { ephemeral: temporary, ...(temporary ? { seedBypass: false } : {}) })
       }
     } else if (m.type === 'export-start') {
-      // a fresh blob for the metadata and the chunk files holding bytes; only a chunked cache torrent
-      // can be handed over, since the tab keeps what it receives as the same chunk files, and not a held
-      // one, whose blob would bring the tab's copy back in upload mode
+      // A fresh blob for the metadata, and the chunk files holding bytes. Only a chunked cache torrent, as the tab
+      // keeps the same chunk files, and not a held one, whose blob would bring the tab's copy back in upload mode.
       const h = handles.find((x) => infoHashByHandle.get(x) === m.infoHash)
       const savePath = h === undefined ? undefined : savePathByHandle.get(h)
       const files = h === undefined ? null : session.files(h)
@@ -3816,15 +3134,14 @@ const handleMessage = async (session: Session, m: any) => {
       lease.running -= 1
       if (!lease.running) exporting.delete(h)
     } else if (m.type === 'import-start') {
-      // the row a tab shows while it copies a torrent in from the player, which also keeps the orphan
-      // sweep off the directory it copies into, so the tab writes nothing before this answers
+      // the row a tab shows while it copies a torrent in from the player. It also keeps the orphan sweep off the
+      // directory, so the tab writes nothing before this answers.
       if (typeof m.infoHash !== 'string' || typeof m.magnet !== 'string') throw new Error('nothing to list')
       const at = Date.now()
       await upsertList({ infoHash: m.infoHash, magnet: m.magnet, savePath: cacheSavePathFor(m.infoHash), addedAt: at, lastUsedAt: at, ephemeral: false, started: true, paused: false })
       post({ type: 'answer', id: m.id, value: true })
     } else if (m.type === 'import') {
-      // the copy that landed, added with a blob claiming only the pieces the tab checked, which
-      // libtorrent believes without reading the files
+      // the blob claims only the pieces the tab checked, as libtorrent believes it without reading the files
       const ih = m.infoHash
       if (typeof ih !== 'string' || !(m.resume instanceof Uint8Array) || handles.some((x) => infoHashByHandle.get(x) === ih)) return
       const savePath = cacheSavePathFor(ih)
@@ -3840,15 +3157,12 @@ const handleMessage = async (session: Session, m: any) => {
       recovery.hold(h, Date.now())
       post({ type: 'added', handle: h, magnet: m.magnet })
     } else if (m.type === 'reserve-storage') {
-      // a page is about to write into `/dl/<infoHash>` before any torrent exists there; see
-      // `reservedHashes`. Idempotent, and releasing one that was never held is not an error.
       if (typeof m.infoHash === 'string' && m.infoHash) {
         if (m.on === false) reservedHashes.delete(m.infoHash)
         else reservedHashes.add(m.infoHash)
       }
     } else if (m.type === 'set-location') {
-      // intent only. The move that follows is decided by a page, which is the realm that can see
-      // whether the torrent has finished and whether the folder is reachable right now.
+      // intent only: a page decides on the move, as it can see whether the folder is reachable now
       if (typeof m.infoHash === 'string') await patchList(m.infoHash, { saveTo: m.to === 'folder' ? 'folder' : 'browser' })
     } else if (m.type === 'relocate') {
       if (typeof m.infoHash === 'string') movesDue.set(m.infoHash, m.to === 'folder' ? 'folder' : 'browser')
@@ -3871,16 +3185,8 @@ const handleMessage = async (session: Session, m: any) => {
           const meta = syncedMetadata(e)
           const mine = byHash.get(e.infoHash)
           if (mine) {
-            /*
-             * Already here, so this device's entry wins: everything else on it describes what THIS
-             * browser is doing and must not be replaced by another machine's view.
-             *
-             * Metadata is the exception, and only to FILL A GAP. An entry added before metadata was
-             * synced, or on a device that never reached the swarm, has no name and no size, and the
-             * incoming copy is the only place either exists. Never an overwrite: a local value was
-             * read off the torrent itself and is at least as good as a mirrored one, but for a file
-             * list stored before 2026-12-23, which does not say its files' numbers in the engine's list.
-             */
+            // This device's entry wins, as it describes this browser. Metadata only fills a gap, but for a file list
+            // stored before 2026-12-23, which lacks its files' numbers in the engine's list.
             if (mine.name === undefined && meta.name !== undefined) { mine.name = meta.name; changed = true }
             if (mine.size === undefined && meta.size !== undefined) { mine.size = meta.size; changed = true }
             const numbered = (files?: Persisted['files']) => files?.some((f) => f.index !== undefined)
@@ -3890,22 +3196,11 @@ const handleMessage = async (session: Session, m: any) => {
               newlyPrivate.push(mine.infoHash)
               changed = true
             }
-            /*
-             * THE COUNTERS ARE THE SECOND EXCEPTION, and they are merged rather than filled.
-             *
-             * Local-wins is right for everything that describes what this browser is doing, and wrong
-             * for a total that both machines have been adding to: whichever device mounted last would
-             * discard the other's count and then publish that discard, which is worse than not
-             * syncing at all because there would be something to lose.
-             *
-             * `mergeTotals` takes the HIGHEST of each, which is the merge the owner asked for and the
-             * only one that survives whole-file writes racing each other: a maximum is commutative,
-             * associative and idempotent, so a write lost to a race is republished in full by the
-             * next one. See uptime.ts.
-             */
+            // The counters take the highest of each instead, as both devices add to them: a maximum survives whole-file
+            // writes racing each other, where a lost one is published in full by the next.
             const merged = mergeTotals(storedTotals(mine), storedTotals(e))
             const higher = TOTAL_KEYS.filter((key) => (mine[key] ?? 0) !== merged[key])
-            // each pass of an open page imports, and starting a running torrent's count over at every one puts off its writes
+            // each pass of an open page imports, and starting a running torrent's count over puts off its writes
             if (!higher.length) continue
             // or the next write puts a running torrent's lower totals back
             const running = handles.find((h) => infoHashByHandle.get(h) === mine.infoHash)
@@ -3918,9 +3213,7 @@ const handleMessage = async (session: Session, m: any) => {
             changed = true
             continue
           }
-          // a library entry from another device, never a cache one: the cache is device-local and is not backed up
-          // ...including the counters it arrives with: this device has never run it, so the other
-          // machine's totals are the whole of what is known about it
+          // a library entry, as a cache one is device-local, with the counters the other device has of it
           const entry: Persisted = { infoHash: e.infoHash, magnet: e.magnet, savePath: e.savePath || SHARED_ROOT, addedAt: e.addedAt || Date.now(), started: false, ephemeral: false, ...meta, ...storedTotals(e), ...(e.private === true ? { private: true } : {}) }
           list.push(entry)
           byHash.set(entry.infoHash, entry)
@@ -3954,12 +3247,7 @@ const handleMessage = async (session: Session, m: any) => {
         await removeFromList(m.infoHash)
       }
     } else if (m.type === 'clear-list') {
-      // The list, its resume/torrent blobs AND the payload. This used to leave the bytes on disk so
-      // that switching back to the account that owns them adopted the data instead of downloading
-      // it again, but the list is the only record there is: once the entry is gone nothing can show
-      // that data, restart it, export it or reclaim it, and it counts against the origin's budget
-      // for good. The orphan sweep would take it minutes later regardless, so it goes here, at the
-      // moment and for the reason a person could understand.
+      // the payload goes too: with the list gone nothing could show those bytes, restart them or give them back
       for (const h of [...handles]) { failReads(h, TORRENT_REMOVED); session.removeTorrent(h, true); untrack(h) }
       let dropped: Persisted[] = []
       copyDue = 0
@@ -3970,7 +3258,6 @@ const handleMessage = async (session: Session, m: any) => {
       post({ type: 'list', list: [], synced: true })
     } else if (m.type === 'pause') {
       setStopReason(m.handle, 'user')
-      // whatever happens next, it is the user's decision now and not an idle cache torrent's
       setCtrlFlag(m.handle, 'userStarted', false)
       setCtrlFlag(m.handle, 'forced', false)
       setCtrlFlag(m.handle, 'seedBypass', false)
@@ -3998,15 +3285,14 @@ const handleMessage = async (session: Session, m: any) => {
       const ih = infoHashByHandle.get(m.handle)
       if (ih) await patchList(ih, { paused: false, resumed: sticks, forced: force, seedStopped: false, seedBypass: hasSeedBypass(m.handle) })
     } else if (m.type === 'recheck') {
-      // the engine forgets every piece before it starts hashing, so the saved blob now describes a have-set that no longer exists
+      // the engine forgets every piece before it hashes, so the saved blob describes a have-set that is gone
       const ih = infoHashByHandle.get(m.handle)
       if (ih) await del(resumeKey(ih)).catch(() => {})
-      // lets the finished torrent snapshot itself again after the check, rather than leaving the resume key deleted for good
+      // or the finished torrent would not be saved again after the check
       resumeSaved.delete(m.handle)
       failReads(m.handle, forPage.formatMessage({ id: 'torrent rechecking', defaultMessage: 'torrent rechecking' }))
-      // pausing takes a torrent out of the only rotation that starts checks, so wantPaused has to go
-      // too. Neither want is recorded in its place: forceRecheck clears the pause itself, and the
-      // check is libtorrent's queue to start.
+      // a paused torrent is out of the only rotation that starts checks, so wantPaused goes too; neither want replaces
+      // it, as forceRecheck clears the pause itself and libtorrent's queue starts the check
       clearStopReason(m.handle)
       wantPaused.delete(m.handle)
       wantStarted.delete(m.handle)
@@ -4022,17 +3308,14 @@ const handleMessage = async (session: Session, m: any) => {
     } else if (m.type === 'retry-now') {
       recovery.retryNow(Date.now())
     } else if (m.type === 'retry') {
-      // only the schedule moves: a stalled torrent is not paused, so resuming it here would do nothing at all
       recovery.retry(m.handle, Date.now())
     } else if (m.type === 'flush-resume') {
-      // the page replaces this engine as soon as it is answered, and answered at once it left a download that
-      // had just completed with the blob of before its first piece
+      // answered only once saved, as the page then replaces this engine: a download that just completed would keep the
+      // blob of before its first piece
       await Promise.all(handles.map(saveChanged))
-      // a page that asked waits for this before it replaces the engine
       if (m.id !== undefined) post({ type: 'answer', id: m.id })
     } else if (m.type === 'watch') {
-      // a move carrying a read length is a reader advancing, so it takes the same re-anchor test a read
-      // takes; without one it is a user seek, which moves the anchor unconditionally
+      // with a read length it is a reader advancing, held to a read's re-anchor test; without one, a seek
       if (m.readLen != null) anchorSequential(m.viewer, m.handle, m.fileIndex, m.fromOffset ?? 0, m.readLen)
       else watch(m.viewer, m.handle, typeof m.fileIndex === 'number' ? m.fileIndex : (m.prepare === true ? -1 : 0), m.fromOffset ?? 0, m.held === true, m.bulk === true ? true : undefined, m.prepare === true, Array.isArray(m.needs) ? m.needs : undefined)
       pumpWhileWaiting()
@@ -4040,11 +3323,9 @@ const handleMessage = async (session: Session, m: any) => {
       unwatch((viewer) => viewer === m.viewer)
       await moveUnread(session)
     } else if (m.type === 'set-flags') {
-      // The engine owns the result, not the caller: some combinations are refused and `paused` is
-      // also driven by auto-management, so nothing is echoed back here. The next status broadcast
-      // carries the torrent's real flags and the UI reads its checkboxes from that.
+      // Not echoed: the engine refuses some combinations and drives `paused` itself, so the UI reads the flags off the
+      // next status.
       setSwitches(m.handle, m.flags >>> 0, m.mask >>> 0)
-      // a flag change is worth persisting, and the engine sets need_save_resume for exactly that
       void saveChanged(m.handle)
       const ih = infoHashByHandle.get(m.handle)
       const switches = switchesByHandle.get(m.handle)
@@ -4060,16 +3341,14 @@ const handleMessage = async (session: Session, m: any) => {
       if (ih && taken.length) {
         await update<string[]>(addedTrackersKey(ih), (prev) => [...new Set([...prev ?? [], ...taken])]).catch(() => {})
       }
-      // nothing else would: they are no part of what tells a blob from the one before it
+      // nothing else would, as they are no part of what tells a blob from the one before it
       void saveChanged(m.handle)
       post({ type: 'answer', id: m.id, value: refused })
     } else if (m.type === 'queue-move') {
       session.moveInQueue(m.handle, m.where)
       await keepQueueOrder(session)
     } else if (m.type === 'set-limits') {
-      // Stored as well as applied, for the same reason the piece plan is: the engine's copy does not
-      // outlive the session, and a handle names a different torrent after a handover, so a ceiling
-      // kept only in libtorrent's head is gone on the next reload with nothing on screen to say so.
+      // stored as well as applied, as the engine's copy does not outlive the session
       const down = isLimit(m.down) ? m.down : undefined
       const up = isLimit(m.up) ? m.up : undefined
       wantLimits(m.handle, { down, up })
@@ -4081,9 +3360,9 @@ const handleMessage = async (session: Session, m: any) => {
         if (Object.keys(patch).length) await patchList(ih, patch)
       }
     } else if (m.type === 'set-session-limits') {
-      // When a worker runs, it is the sole writer of RATE_LIMITS_KEY on the serialized command lane so two tabs cannot
-      // interleave a read-modify-write; settings sync writes IDB only when no engine session is running.
-      // Persist to IndexedDB before updating `sessionLimits` and pushing `postState()`, ignoring an IDB write error so live rate limits still apply.
+      // While a worker runs it is the only writer of RATE_LIMITS_KEY, so two tabs cannot interleave a
+      // read-modify-write: settings sync writes it only with no engine running. A failed write still applies the
+      // limits.
       const next = {
         down: isLimit(m.down) ? m.down : sessionLimits.down,
         up: isLimit(m.up) ? m.up : sessionLimits.up,
@@ -4103,15 +3382,13 @@ const handleMessage = async (session: Session, m: any) => {
       await set(SEEDING_POLICY_KEY, seedingPolicy).catch(() => {})
       applySeedingPolicy()
     } else if (m.type === 'inspect') {
-      // a panel closing must clear this, or the engine keeps paying for a list nobody reads
       const next = typeof m.handle === 'number' ? m.handle : null
       if (next !== inspecting) {
         inspecting = next
-        // the new subject's trackers are wanted immediately rather than up to TRACKER_POLL_MS later
         trackersPolledAt = 0
       }
     } else if (m.type === 'torrent-detail') {
-      // Per-asker peers and trackers, without touching `inspecting` so an open details panel keeps its own torrent.
+      // without `inspecting`, so an open details panel keeps its own torrent
       if (typeof m.handle !== 'number' || !handles.includes(m.handle)) {
         post({ type: 'answer', id: m.id, value: null })
       } else {
@@ -4139,7 +3416,7 @@ const handleMessage = async (session: Session, m: any) => {
     } else if (m.type === 'serve') {
       plugins.serve(session, m)
     } else if (m.type === 'unwatch-owner') {
-      // viewer ids are prefixed with the id of the tab that handed them out
+      // a viewer id starts with the id of the tab that handed it out
       unwatch((viewer) => viewer.startsWith(m.owner + ':'))
       await moveUnread(session)
     }
@@ -4152,27 +3429,24 @@ const handleMessage = async (session: Session, m: any) => {
   }
 }
 
-// command handlers read, modify and write one shared IndexedDB list across awaits, so two of them interleaving can drop an entry or post a stale list
-// add-torrent-file is unqueued because its infohash poll can hold the lane for ten seconds; it guards itself instead, with the handle re-check after the poll
-// read, export-chunk and torrent-detail are unqueued because reads are pure, and playback must never wait behind a list mutation
-// read-magnet too, which waits minutes for a magnet nobody shares, find-files, whose walk may take as long, and serve,
-// which touches no list
-// set-folders, so that a find-files sent after it looks in the folders it names
+// Commands read, modify and write one stored list across awaits, so two of them interleaving can drop an entry.
+// Unqueued: add-torrent-file, whose infohash poll can take ten seconds and which looks for its handle again after it;
+// reads, as playback must never wait behind a list change; read-magnet and find-files, which can take minutes; serve,
+// which touches no list; and set-folders, so that a find-files sent after it looks in the folders it names.
 const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder', 'serve'])
 let commands: Promise<void> = Promise.resolve()
-/** A step of the engine's own in the commands' lane. */
 const inLane = (step: () => Promise<void>) =>
   (commands = commands.then(step).catch((err) => console.error('[worker] a step of the engine failed', err)))
-// Queued resume/force-start (and any trailing watch on that handle) that an unqueued `read` must wait behind.
+// a queued resume or force-start, and any watch after it on that handle, which an unqueued `read` must wait behind
 const resumingCommands = new Map<number, Promise<void>>()
-// Read ids currently parked awaiting `resumingCommands`, so `cancel-read` can drop them before `readsByHandle` is populated.
+// reads waiting on `resumingCommands`, so `cancel-read` can drop them before they are in `readsByHandle`
 const waitingReads = new Set<number>()
 
 self.addEventListener('message', (e: MessageEvent) => {
   const m = e.data
   if (!m || typeof m !== 'object' || typeof m.type !== 'string' || !OWN.has(m.type)) return
-  // Ahead of every command and of an engine still starting, which may hold its port already: the page ends this
-  // worker as soon as it is answered, and the relay keeps whatever is still open then.
+  // ahead of every command and of an engine still starting, which may hold its port already: the page ends this worker
+  // as soon as it is answered, and the relay keeps what is still open then
   if (m.type === 'close-sockets') {
     closing = true
     webrtc?.close()
@@ -4187,8 +3461,7 @@ self.addEventListener('message', (e: MessageEvent) => {
     return
   }
   if (UNQUEUED.has(m.type)) { void handleMessage(live, m); return }
-  // on arrival rather than once done, as a command may wait in the queue: the answer is how a page tells this engine
-  // from an older one, which drops the command
+  // on arrival, as a command may wait in the queue: an engine without this command never answers
   if (m.type === 'start-many') post({ type: 'answer', id: m.id, value: true })
   if (m.type === 'clear-list') resumingCommands.clear()
   else if ((m.type === 'pause' || m.type === 'remove') && typeof m.handle === 'number') resumingCommands.delete(m.handle)
@@ -4206,5 +3479,5 @@ self.addEventListener('message', (e: MessageEvent) => {
   }
 })
 
-// before ready no session will ever exist here, so the page has to be told; after ready it is one command's problem, not the engine's
+// before ready there will be no session at all, so the page has to be told; after it, it is one command's problem
 init().catch((e: any) => post({ type: readyPosted ? 'error' : 'fatal', message: String(e?.stack ?? e) }))
