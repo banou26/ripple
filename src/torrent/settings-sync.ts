@@ -9,7 +9,7 @@ import type { SeedingPolicy } from './seeding-policy'
 
 import { OFFERED, pickLanguage, readPickedLanguage } from '../i18n'
 import { NORMALIZE_VOLUME_KEY, normalizeVolumeSaved } from '../router/normalize-volume'
-import { AUDIO_LANGUAGE_KEY, OFF, SUBTITLE_LANGUAGE_KEY } from '../router/track-languages'
+import { AUDIO_LANGUAGE_KEY, SUBTITLE_LANGUAGE_KEY } from '../router/track-languages'
 import { ADD_DIALOG_KEY, dialogEnabled } from './add-options'
 import * as clientModule from './client'
 import { isUnreadable } from './cloud-errors'
@@ -355,7 +355,7 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
     equal: scalarEqual,
     read: () => cleanLanguageTag(safeGetItem(SUBTITLE_LANGUAGE_KEY)) ?? null,
     write: (val) => {
-      if (val) safeSetItem(SUBTITLE_LANGUAGE_KEY, val === OFF ? OFF : val)
+      if (val) safeSetItem(SUBTITLE_LANGUAGE_KEY, val)
       else safeRemoveItem(SUBTITLE_LANGUAGE_KEY)
       return val
     },
