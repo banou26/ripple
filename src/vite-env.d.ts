@@ -10,8 +10,13 @@ interface LaunchParams {
 interface LaunchQueue {
   setConsumer(consumer: (params: LaunchParams) => void): void
 }
+interface CloseWatcher {
+  onclose: (() => void) | null
+  destroy(): void
+}
 interface Window {
   launchQueue?: LaunchQueue
+  CloseWatcher?: new () => CloseWatcher
 }
 
 /**

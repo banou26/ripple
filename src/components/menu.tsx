@@ -9,6 +9,7 @@ import { useIntl } from 'react-intl'
 import {
   BORDER, BORDER_STRONG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG, FOCUS_RING, TEXT, TEXT_MUTED,
 } from '../theme'
+import { useBack } from './use-back'
 
 export type MenuPosition = { x: number, y: number }
 
@@ -268,6 +269,7 @@ export const MenuSurface = ({
 
   const onCloseRef = useRef(onClose)
   useEffect(() => { onCloseRef.current = onClose })
+  useBack(onClose)
 
   useEffect(() => {
     const onClose = () => onCloseRef.current()

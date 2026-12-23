@@ -33,6 +33,7 @@ import { ownPieces } from '../torrent/piece-plan'
 import { hexInfoHash } from '../torrent/magnet'
 import { Blocks } from '../components/blocks'
 import { hint, typedHint } from '../components/hint'
+import { useBack } from '../components/use-back'
 import { unavailableLine } from '../torrent/unavailable'
 import { DetailButtons, FileButtons } from '../plugins/plugin-buttons'
 
@@ -967,6 +968,7 @@ export const TorrentDetailDock = ({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+  useBack(onClose)
 
   return (
     <section css={dockStyle} style={{ height }} aria-label={intl.formatMessage({ id: 'Details for {name}', defaultMessage: 'Details for {name}' }, { name: t.name })}>

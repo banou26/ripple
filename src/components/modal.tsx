@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { css } from '@emotion/react'
 
 import { OVERLAY_BG } from '../theme'
+import { useBack } from './use-back'
 
 /*
  * Not `<dialog>.showModal()`: its top layer is above every z-index, so @fkn/lib's broker frame would be covered and
@@ -89,6 +90,7 @@ export const Modal = ({
   const overlay = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  useBack(onClose)
 
   const trap = useCallback((event: React.KeyboardEvent) => {
     // the player takes its shortcuts from keys that reach the window: Space on a button here would pause it

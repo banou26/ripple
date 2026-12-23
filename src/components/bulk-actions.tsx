@@ -7,6 +7,7 @@ import { useIntl } from 'react-intl'
 
 import { hint } from './hint'
 import { MenuItems, MenuSurface } from './menu'
+import { useBack } from './use-back'
 import { BulkBarButtons } from '../plugins/plugin-buttons'
 import {
   BORDER, BORDER_STRONG, CONTROL_BG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG, EMPHASIS,
@@ -234,6 +235,7 @@ export const BulkBar = ({
   count, infoHashes = [], canPause, canResume, finished, canDownload, onDownload, onCopyMagnets, groups, onGroup, onNewGroup, onPause, onResume, onRemove, onClear,
 }: BulkBarProps) => {
   const intl = useIntl()
+  useBack(onClear)
   const [grouping, setGrouping] = useState(false)
   const groupsButton = useRef<HTMLButtonElement>(null)
   const groupsWord = intl.formatMessage({ id: 'Groups', defaultMessage: 'Groups' })
