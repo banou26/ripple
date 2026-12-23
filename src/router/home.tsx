@@ -8,7 +8,7 @@ import type { Torrent } from '../torrent/types'
 import type { ShareableMagnets } from '../torrent/use-shareable-magnet'
 import type { DragPayload } from './list-drag'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useIntl } from 'react-intl'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -82,12 +82,16 @@ import { useRowDrag } from './use-row-drag'
 import { shareSubjectOf, useShareDialog } from './use-share-dialog'
 import { useTorrentFiles } from './use-torrent-files'
 
+/** The search and the place in the list, kept for the visit: who comes back from a film or the settings finds the list as it was. */
+const left = { input: '', top: 0 }
+
 const Home = () => {
   const intl = useIntl()
   const rowPlugins = usePlaced('row-menu')
   const { torrents, list, inboundNow, dhtNodes, addMagnet, addTorrentFile, start, startMany, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client } = useTorrents()
   const { pause, resume, retry, recheck } = client
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(left.input)
+  useEffect(() => { left.input = input }, [input])
   const [toast, setToast] = useState<string | null>(null)
   const [offline, setOffline] = useState(() => navigator.onLine === false)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -390,6 +394,10 @@ const Home = () => {
   const { entries, groupOf: groupOfEntry, interaction } = useOrderedEntries(
     torrents, groups ?? [], listFilter, search, listSort.key, listSort.dir, listOrder,
   )
+  const listRef = useRef<HTMLElement>(null)
+  const hasRows = torrents.length > 0
+  // once they are drawn, which is after the first draw of the page
+  useLayoutEffect(() => { if (hasRows && listRef.current) listRef.current.scrollTop = left.top }, [hasRows])
   const effectiveExpanded = useMemo(
     () => (search ? new Set(entries.flatMap((e) => (e.kind === 'group' && !searchCollapsed.has(e.group.id) ? [e.group.id] : []))) : storedExpanded),
     [search, entries, searchCollapsed, storedExpanded],
@@ -804,7 +812,7 @@ const Home = () => {
 
       {torrents.length > 0 && <ListToolbar {...toolbar}/>}
 
-      <main {...interaction}>
+      <main ref={listRef} onScroll={(e) => { left.top = e.currentTarget.scrollTop }} {...interaction}>
         {sampleOffered && torrents.length === 0 && <SampleOffer onAnswer={answerSample}/>}
         {torrents.length === 0
           ? (

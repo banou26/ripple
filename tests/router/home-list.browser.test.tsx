@@ -42,11 +42,13 @@ const open = async (kept: Record<string, string> = {}, here = NAMES) => {
     NAMES.map((name, i) => entry(hashOf(name), { name, magnet: magnetOf(name), addedAt: i + 1, started: here.includes(name), ephemeral: name === 'Bravo' })),
     here.map((name, i) => ({ handle: i + 1, magnet: magnetOf(name) })), false,
   )
-  await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
+  const show = () => render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
+  const { unmount } = await show()
   await expect.poll(() => document.querySelector('.list-toolbar')).toBeTruthy()
   // until the page has read the order, a move starts from the one of the test before
   const stored = await get<StoredListOrder>(LIST_ORDER_KEY)
   await expect.poll(currentListOrder).toEqual(stored?.order ?? EMPTY_LIST_ORDER)
+  return { leave: unmount, comeBack: show }
 }
 
 const field = page.getByPlaceholder('Add a magnet link, or search')
@@ -61,7 +63,8 @@ const forget = async () => {
   await del(LIST_ORDER_KEY)
 }
 beforeEach(async () => { await forget(); engine = engineDouble(real) })
-afterEach(async () => { engine.client.destroy(); await forget() })
+// the page keeps what was searched for who comes back to it
+afterEach(async () => { await field.fill(''); engine.client.destroy(); await forget() })
 
 it('shows every torrent again with Show after a search', async () => {
   await open()
@@ -70,6 +73,22 @@ it('shows every torrent again with Show after a search', async () => {
   expect(document.querySelector('.hidden-note')?.textContent).toContain('6 torrents hidden')
   press('Show', '.hidden-note')
   await expect.poll(rows).toEqual([...NAMES, 'Series'])
+})
+
+it('is as it was left for who comes back to it: the search, and the place in the list', async () => {
+  await page.viewport(800, 480)
+  const { leave, comeBack } = await open()
+  const main = () => document.querySelector('main')!
+  await field.fill('e')
+  await expect.poll(rows).toEqual(['Charlie', 'Delta', ...EPISODES, 'Series'])
+  main().scrollTop = 150
+  // the browser tells of a scroll with its next frame
+  await new Promise((told) => { requestAnimationFrame(() => requestAnimationFrame(told)) })
+  await leave()
+  await comeBack()
+  await expect.poll(rows).toEqual(['Charlie', 'Delta', ...EPISODES, 'Series'])
+  await expect.element(field).toHaveValue('e')
+  expect(main().scrollTop).toBe(150)
 })
 
 it('keeps a magnet waiting in the field when everything is shown again', async () => {
