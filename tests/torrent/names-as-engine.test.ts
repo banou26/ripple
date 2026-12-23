@@ -67,6 +67,17 @@ it.each([
   ['letters that turn the reading direction', torrent({ name: 'Pack‮', files: [{ length: 10, path: ['‏Extras', 'Film.‮vkm.exe'] }] }), ['0 Pack/Extras/Film.vkm.exe']],
   ['one file whose name turns the direction', torrent({ name: 'Film.‮vkm.exe' }), ['0 Film.vkm.exe']],
   ['a slash inside a name', torrent({ name: 'AC/DC', files: [{ length: 10, path: ['a\\b.mp3'] }] }), ['0 ACDC/ab.mp3']],
+  ['control letters, empty parts and dots', torrent({ name: 'Pa\tck', files: [{ length: 10, path: ['a\u0001b', '', '..', '.', '\u200e', 'c\n.mp3'] }] }), ['0 Pa_ck/a_b/_/_/_/_/c_.mp3']],
+  ['a link, which has no size of its own', torrent({ name: 'Pack', files: [{ length: 10, path: ['a.txt'] }, { length: 0, attr: 'l', path: ['b.txt'], 'symlink path': ['a.txt'] }, { length: 10, path: ['c.txt'] }] }),
+    ['0 Pack/a.txt', '1 Pack/b.txt', '2 Pack/c.txt']],
+  ['a link in a v2 torrent, which says no length', new Uint8Array(bencode({ info: {
+    name: 'Pack', 'meta version': 2, 'piece length': PIECE,
+    'file tree': {
+      'a.txt': { '': { length: 10, 'pieces root': new Uint8Array(32).fill(1) } },
+      'b.txt': { '': { attr: 'l', 'symlink path': ['a.txt'] } },
+      'c.txt': { '': { length: 10, 'pieces root': new Uint8Array(32).fill(2) } },
+    },
+  } })), ['0 Pack/a.txt', '2 Pack/b.txt', '3 Pack/c.txt']],
   ['a Persian name, whose joiner is a part of it', torrent({ name: 'نمی‌خواهم.mkv' }), ['0 نمی‌خواهم.mkv']],
 ])('reads %s as the library does', async (_, bytes, names) => {
   expect(await inLibrary(bytes)).toEqual(names)
@@ -82,6 +93,7 @@ it('hands on the name an older torrent has in UTF-8', async () => {
 it.each((['v1', 'hybrid', 'v2'] as TorrentFormat[]).flatMap((format) => [
   [format, 'a file', '‏צילום מסך.png', [['‏צילום מסך.png']], true],
   [format, 'a folder', 'תמונות‏', [['‏צילום מסך.png'], ['a\\b.png']], false],
+  [format, 'a folder with a tab in a name', 'Notes', [['README'], ['tab\there.txt']], false],
 ] as const))('copies a %s torrent of %s whose names the engine shortens to where it looks', async (format, _, name, paths, single) => {
   const picked = paths.map((path): PickedFile => ({ path: [...path], size: 1_000, lastModified: 1, handle: new File([new Uint8Array(1_000)], 'picked') }))
   const planned = plan({ name, files: picked.map(({ path, size }) => ({ path, size })), single, format })

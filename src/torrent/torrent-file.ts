@@ -79,19 +79,29 @@ export const decode = (b: Uint8Array, i: number): [Bencode, number] => {
 const text = (value: Bencode | undefined): string | undefined =>
   value instanceof Uint8Array ? new TextDecoder().decode(value) : undefined
 
+const cleaned = (part: string): string => {
+  const kept = part.replace(/[/\\\u200e\u200f\u202a-\u202e]/g, '').replace(/[\0-\x1f]/g, '_')
+  return /^\.{1,2}$/.test(kept) ? '' : kept
+}
+
 /**
- * One part of a path, as the engine keeps it (`filter_path_character` in its torrent_info.cpp): without a slash and without
- * seven of the letters that turn the reading direction. Files are also written at these paths, where the engine then looks
- * for them, so nothing else may go.
+ * One part of a path, as the engine keeps it (`sanitize_append_path_element` in its torrent_info.cpp): without a slash and
+ * seven of the letters that turn the reading direction, with `_` for a control letter and for a part that leaves nothing.
+ * Files are also written at these paths, where the engine then looks for them, so nothing else may change.
  */
-export const enginePart = (part: string): string => part.replace(/[/\\\u200e\u200f\u202a-\u202e]/g, '')
+export const enginePart = (part: string): string => cleaned(part) || '_'
 
 // the .utf-8 keys first, as the engine does: an older program wrote its own encoding under the plain ones
-const nameOf = (info: Map<string, Bencode>): string => enginePart(text(info.get('name.utf-8')) ?? text(info.get('name')) ?? '')
+const nameOf = (info: Map<string, Bencode>): string => cleaned(text(info.get('name.utf-8')) ?? text(info.get('name')) ?? '')
 const pathOf = (entry: Map<string, Bencode>): string[] | null => {
   const path = entry.get('path.utf-8') ?? entry.get('path')
-  return Array.isArray(path) ? path.map((part) => enginePart(text(part) ?? '')).filter(Boolean) : null
+  return Array.isArray(path) ? path.map((part) => enginePart(text(part) ?? '')) : null
 }
+
+/** `attr` is a string of flag letters (BEP 47). */
+const flags = (entry: Map<string, Bencode>): string => text(entry.get('attr')) ?? ''
+/** A link has no bytes to the engine, whatever its entry says. */
+const sizeOf = (entry: Map<string, Bencode>) => (flags(entry).includes('l') ? 0 : entry.get('length'))
 
 const hex = (buffer: ArrayBuffer): string =>
   [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -118,7 +128,7 @@ const fromFileTree = (
     if (!(node instanceof Map)) return
     const own = node.get('')
     if (own instanceof Map) {
-      const length = own.get('length')
+      const length = sizeOf(own)
       if (typeof length !== 'number') return
       out.push({ name: [...root, ...prefix].join('/'), size: length, index })
       index++
@@ -138,9 +148,9 @@ const fromFileTree = (
 /** What BitComet names the filler between its files. The engine takes any file with this in its path for a pad. */
 export const BITCOMET_PAD = '_____padding_file_'
 
-/** A BEP 47 pad file (`attr` is a string of flag letters), or BitComet's filler, known by its name alone. */
+/** A BEP 47 pad file, or BitComet's filler, known by its name alone. */
 export const isPad = (entry: Map<string, Bencode>): boolean =>
-  (text(entry.get('attr')) ?? '').includes('p') || !!pathOf(entry)?.some((part) => part.includes(BITCOMET_PAD))
+  flags(entry).includes('p') || !!pathOf(entry)?.some((part) => part.includes(BITCOMET_PAD))
 
 export const saysPrivate = (info: Map<string, Bencode>): boolean => {
   const flag = info.get('private')
@@ -218,7 +228,7 @@ export const readTorrentFile = async (bytes: Uint8Array): Promise<ShareSubject |
         if (!(entry instanceof Map)) return []
         if (isPad(entry)) return []
         const path = pathOf(entry)
-        const length = entry.get('length')
+        const length = sizeOf(entry)
         if (!path || typeof length !== 'number') return []
         return [{ name: [name, ...path].join('/'), size: length, index }]
       })
