@@ -89,7 +89,8 @@ describe('adding a plugin by its address', () => {
 
   it('takes the web address of the folder that serves it, with or without its slashes', async () => {
     const uri = 'https:plugins.example.com@L2dyb3VwLWJ5LXRyYWNrZXI'
-    fkn.plugins.set(uri, { name: 'Group by tracker', version: '1.0.0', payload: { asks: [] } })
+    // declined each time, so no sheet asks anything
+    fkn.confirms = false
     for (const typed of ['https:plugins.example.com/group-by-tracker', 'https://plugins.example.com/group-by-tracker/', uri]) {
       fkn.calls = []
       expect(await addByAddress(typed), typed).toBe(true)
