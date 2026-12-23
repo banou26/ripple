@@ -11,6 +11,9 @@ import { CLIENT_ROUTE } from './sdk/protocol'
 import { PAGE_BG, TEXT } from './theme'
 import { isFramed } from './utils/framed'
 
+// A high contrast theme paints every background alike, which is all that tells these from the ones beside them.
+const CHOSEN = ":is([data-on], [aria-pressed='true'], [role='switch'][aria-checked='true'] .track, .row-check input:checked)"
+
 // `color-scheme`: the scrollbars, the caret, ::selection and select popups take their dark colours from it alone.
 // `--inline-start`: a gradient has no logical direction to name.
 // `:dir()` and not `[dir]`: the player stays left to right inside a right to left page, and its icons with it. Play, the
@@ -61,6 +64,17 @@ const style = css`
 
   body > .mount {
     height: 100%;
+  }
+
+  @media (forced-colors: active) {
+    ${CHOSEN} {
+      forced-color-adjust: none;
+      background: SelectedItem !important;
+    }
+
+    ${CHOSEN}, ${CHOSEN} *, ${CHOSEN} + svg {
+      color: SelectedItemText !important;
+    }
   }
 `
 
