@@ -7,7 +7,7 @@ import { LANGUAGE_KEY } from '../../src/i18n/languages'
 import { AUDIO_LANGUAGE_KEY, SUBTITLE_LANGUAGE_KEY } from '../../src/router/track-languages'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-react'
+import { cleanup, render } from 'vitest-browser-react'
 import { MemoryRouter } from 'react-router-dom'
 
 /**
@@ -52,6 +52,8 @@ vi.mock('../../src/torrent/use-player-torrent', () => ({
 }))
 
 const mount = async (search = '') => {
+  // a page mounted before goes on drawing for a moment, which would be read as this one's
+  await cleanup()
   seen.length = 0
   const { default: Embed } = await import('../../src/router/embed')
   const { IntlRoot } = await import('../../src/i18n')
