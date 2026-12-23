@@ -19,8 +19,9 @@ const mount = async (torrents: Torrent[]) => {
     { initialProps: { torrents, dir: 'desc' } },
   )
   const drawn = () => hook.result.current.entries.map((x) => `${x.kind === 'torrent' ? x.torrent.id : x.group.id} ${hook.result.current.groupOf(x)}`)
-  hook.result.current.interaction.onPointerEnter()
-  return { clock, drawn, rerender: hook.rerender }
+  const { interaction } = hook.result.current
+  interaction.onPointerEnter()
+  return { clock, drawn, interaction, rerender: hook.rerender }
 }
 
 // the page mounts before its engine reports a torrent, and a pass more would run the whole page's body twice
@@ -88,5 +89,36 @@ it('stands a torrent removed and added again under its new heading at once', asy
   const { drawn, rerender } = await mount([t('a', 3), t('b', 2, 'seeding')])
   await rerender({ torrents: [t('a', 3)], dir: 'desc' })
   await rerender({ torrents: [t('a', 3), t('b', 2, 'paused')], dir: 'desc' })
+  expect(drawn()).toEqual(['a active', 'b paused'])
+})
+
+// a press on a row's Resume took the focus from the box ticked before it, the rows moved before the release, and the click was lost
+it('holds the rows under the pointer while a press moves the focus, and lets them go once the pointer leaves', async () => {
+  const { clock, drawn, interaction, rerender } = await mount([t('a', 3), t('b', 2)])
+  interaction.onFocusCapture()
+  const paused = [t('a', 3), t('b', 2, 'paused')]
+  await rerender({ torrents: paused, dir: 'desc' })
+  clock.now += 2_500
+  interaction.onBlurCapture()
+  await rerender({ torrents: paused.map((x) => ({ ...x })), dir: 'desc' })
+  expect(drawn()).toEqual(['a active', 'b active'])
+  // the pressed button has the focus now, and keeps it
+  interaction.onFocusCapture()
+  interaction.onPointerLeave()
+  await rerender({ torrents: paused.map((x) => ({ ...x })), dir: 'desc' })
+  expect(drawn()).toEqual(['a active', 'b paused'])
+})
+
+it('holds the rows for a keyboard in the list too, until the focus leaves it', async () => {
+  const { clock, drawn, interaction, rerender } = await mount([t('a', 3), t('b', 2)])
+  interaction.onPointerLeave()
+  interaction.onFocusCapture()
+  const paused = [t('a', 3), t('b', 2, 'paused')]
+  await rerender({ torrents: paused, dir: 'desc' })
+  clock.now += 2_500
+  await rerender({ torrents: paused.map((x) => ({ ...x })), dir: 'desc' })
+  expect(drawn()).toEqual(['a active', 'b active'])
+  interaction.onBlurCapture()
+  await rerender({ torrents: paused.map((x) => ({ ...x })), dir: 'desc' })
   expect(drawn()).toEqual(['a active', 'b paused'])
 })

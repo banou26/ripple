@@ -60,7 +60,8 @@ export const useOrderedEntries = (
   const heldOrder = useRef<OrderKey[]>([])
   const heldMembers = useRef<Map<string, string[]>>(new Map())
   const heldAt = useRef(0)
-  const interacting = useRef(false)
+  // two, since a press inside the list takes the focus from what had it while the pointer stays
+  const interacting = useRef({ pointer: false, focus: false })
   const viewKey = `${filter}\0${searchText}\0${sortKey}\0${sortDir}\0${orderSignature(order)}`
   const [view, setView] = useState(viewKey)
   const [groupHold, setGroupHold] = useState<GroupHold>({ groups: new Map(), movedAt: null })
@@ -79,7 +80,7 @@ export const useOrderedEntries = (
       return e.summary.members.some((m) => !prevSet.has(rowKey(m)))
     })
 
-  const touching = interacting.current
+  const touching = interacting.current.pointer || interacting.current.focus
 
   if (shouldReorder({
     viewChanged,
@@ -136,10 +137,10 @@ export const useOrderedEntries = (
   )
 
   const interaction = useRef({
-    onPointerEnter: () => { interacting.current = true },
-    onPointerLeave: () => { interacting.current = false },
-    onFocusCapture: () => { interacting.current = true },
-    onBlurCapture: () => { interacting.current = false },
+    onPointerEnter: () => { interacting.current.pointer = true },
+    onPointerLeave: () => { interacting.current = { pointer: false, focus: false } },
+    onFocusCapture: () => { interacting.current.focus = true },
+    onBlurCapture: () => { interacting.current.focus = false },
   }).current
 
   return { entries, groupOf: groupOfEntry, interaction }
