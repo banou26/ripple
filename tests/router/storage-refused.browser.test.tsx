@@ -39,12 +39,6 @@ const open = (path: string) =>
 const refuseChannels = (error: Error) => vi.stubGlobal('BroadcastChannel', class { constructor () { throw error } })
 const NOTICE = 'Ripple can\'t run in this window'
 
-// Chromium 149 with site data blocked: request() rejects with exactly this, and BroadcastChannel works
-it('says so where the lock of the engine is refused', async () => {
-  vi.spyOn(navigator.locks, 'request').mockRejectedValue(new DOMException('The request was denied.', 'SecurityError'))
-  await expect.element((await open('/')).getByRole('alert')).toHaveTextContent(NOTICE)
-})
-
 // Firefox 151 with site data blocked: the constructor throws exactly this
 it.each(['/', '/settings'])('says so at %s where every kind of storage is refused', async (path) => {
   refuseChannels(new DOMException('The operation is insecure.', 'SecurityError'))
@@ -58,4 +52,11 @@ it('leaves any other error to the router', async () => {
   const page = await open('/')
   await expect.element(page.getByText('Unexpected Application Error!')).toBeVisible()
   await expect.element(page.getByText(NOTICE)).not.toBeInTheDocument()
+})
+
+// Chromium 149 with site data blocked: request() rejects with exactly this, and BroadcastChannel works.
+// Last, as this page starts its work, and would end it on the channel refused to the test after it.
+it('says so where the lock of the engine is refused', async () => {
+  vi.spyOn(navigator.locks, 'request').mockRejectedValue(new DOMException('The request was denied.', 'SecurityError'))
+  await expect.element((await open('/')).getByRole('alert')).toHaveTextContent(NOTICE)
 })
