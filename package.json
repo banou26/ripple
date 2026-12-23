@@ -104,7 +104,7 @@
   },
   "devDependencies": {
     "@formatjs/cli": "^6.16.35",
-    "@playwright/test": "1.61.1",
+    "@playwright/test": "1.65.1",
     "@types/node": "^25.9.3",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -114,7 +114,7 @@
     "eslint-plugin-formatjs": "^8.1.2",
     "events": "^3.3.0",
     "jassub": "^2.5.38",
-    "playwright": "1.61.1",
+    "playwright": "1.65.1",
     "serve": "^14.2.1",
     "shx": "^0.3.4",
     "stream-browserify": "^3.0.0",
