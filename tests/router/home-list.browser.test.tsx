@@ -96,6 +96,21 @@ it.each([
   await expect.element(field).toBeEnabled()
 })
 
+it.each([360, 411, 768, 1024])('keeps the list and the VPN switch in place while the readouts come in, at %i px', async (width) => {
+  await page.viewport(width, 900)
+  const places = new Set<string>()
+  const watch = new MutationObserver(() => {
+    if (!document.querySelector('.torrent')) return
+    places.add(['main', '.stat.vpn'].map((part) => document.querySelector(part)!.getBoundingClientRect()).map((at) => `${Math.round(at.left)},${Math.round(at.top)}`).join(' and '))
+  })
+  watch.observe(document.body, { subtree: true, childList: true, characterData: true })
+  await open()
+  engine.say({ type: 'state', torrents: [], transport: 'relay', dhtNodes: 312, reachable: { port: 51413, inbound: 0, listenFailed: [], portOpen: true, listeners: [] } })
+  await expect.poll(() => ['.storage', '.inbound', '.dht'].filter((stat) => !document.querySelector(`.readouts ${stat}`))).toEqual([])
+  watch.disconnect()
+  expect([...places]).toHaveLength(1)
+})
+
 it('shows every torrent again with Show after a search', async () => {
   await open()
   await field.fill('Bravo')

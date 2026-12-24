@@ -13,6 +13,9 @@ import { pickedRowStyle } from '../components/bulk-actions'
 const PHONE_MAX = 700
 // with its badge and buttons beside it, a row's text had 130px at 768, an iPad's width: a name took five lines
 const ROW_STACKS_MAX = 1000
+// under 1212px the readouts end on two lines in every language but Korean and Chinese. They come in over a visit's first
+// second, so they have the second line from the start, or the VPN's switch would go there then and the list move down
+const READOUTS_STACK_MAX = 1279
 const WORDMARK_MIN = 800
 // the add field's floor wherever it is open: a phone's row that leaves it less folds it to its glyph until it is used
 export const FIELD_FLOOR = 240
@@ -1112,6 +1115,12 @@ export const style = css`
           border-color: ${TEXT};
         }
       }
+    }
+  }
+
+  @media (max-width: ${READOUTS_STACK_MAX}px) {
+    .stats .fades + .fades {
+      flex: 1 0 100%;
     }
   }
 
