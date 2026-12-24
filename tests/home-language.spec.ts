@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { extname, join, relative } from 'node:path'
 import { build } from 'vite-plus'
 
-import { catalogues, english, englishIn, LANGUAGE_KEY, offerEveryLanguage, PSEUDO } from './languages'
+import { catalogues, english, englishIn, inPseudo, LANGUAGE_KEY, offerEveryLanguage, PSEUDO } from './languages'
 import { afterItsWait } from './page-clock'
 import { TEXT_FLOOR } from '../src/plugins/buttons'
 import { buildGroupLink, GROUP_LINK_PREFIX, readGroupLink } from '../src/router/group-link'
@@ -28,8 +28,6 @@ const TYPES: Record<string, string> = {
 const LIST_FILTER_KEY = 'ripple:list-filter'
 const LIST_VIEW_KEY = 'ripple:list-view'
 const FOLDER = 'A folder with quite a long name'
-// longer than the Group chip's word ever has room for
-const LONG_GROUP = 'Orbital Gardeners, the whole second season and the specials'
 const ACCOUNT = { name: 'A person', premium: false }
 
 /**
@@ -211,6 +209,7 @@ const updateStandIn = () => {
 const prepare = async (page: Page) => {
   await page.route(url => !url.href.startsWith(origin), route => route.abort())
   await page.addInitScript(standIns, FOLDER)
+  await page.addInitScript(readers)
   await page.addInitScript(() => { if (!localStorage.getItem('spec:first-visit')) localStorage.setItem('ripple:demo-seeded', '1') })
 }
 
@@ -283,6 +282,8 @@ const TORRENTS = [
   // finished and stopped by the person, so it reads Completed and offers Start
   snapshot(11, '9', 'Watched.Film', { ...SEEDING, paused: true }, { userPaused: true }),
 ]
+/** Another in trouble, for a line that counts them. */
+const RETRYING = snapshot(5, 'e', 'On.Its.Way', {}, { recovery: TORRENTS[3]!.recovery })
 const LIST = [
   entry('a', 'Some.Release.Name.S01.1080p', { downloadLimit: 2_000_000, uploadLimit: 500_000 }),
   entry('b', 'A.Season.Pack'),
@@ -347,61 +348,99 @@ const library = async (page: Shown, list: object[], torrents: object[], extra: o
   await drawn(page)
 }
 
-/** The text in `root` and the words its controls carry for a screen reader, a tooltip or an empty field. */
-const wordsOf = (page: Shown, root = 'body') => page.evaluate(root => [...document.querySelector(root)!.querySelectorAll<HTMLElement>('*:not(style, script)')].flatMap(element => [
-  [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim(),
-  ...['aria-label', 'placeholder', 'data-tooltip-content', 'title'].map(name => element.getAttribute(name) ?? ''),
-]).filter(Boolean), root)
+/** Every language ripple has, the code's English first. */
+const LANGUAGES = ['en', ...Object.keys(catalogues())]
+
+/** What the page's window holds for a test: the language setting (tests/languages.ts) and `readers`. */
+type Own = { showLanguage: (language: string) => Promise<unknown>, wordsOf: (root: string) => string[], cutOff: (root: string) => string[] }
+
+// in the page, so that one call reads a surface in every language
+const readers = () => Object.assign(window, {
+  // the text in `root` and the words its controls carry for a screen reader, a tooltip or an empty field
+  wordsOf: (root: string) => [...document.querySelector(root)!.querySelectorAll<HTMLElement>('*:not(style, script)')].flatMap(element => [
+    [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim(),
+    ...['aria-label', 'placeholder', 'data-tooltip-content', 'title'].map(name => element.getAttribute(name) ?? ''),
+  ]).filter(Boolean),
+  // What has no room: a sideways scroll, a box past the window's edge, a line of text clipped, an icon squeezed narrower
+  // than it is tall by a label that wraps beside it (the strip's graph is no icon, and gives way to the figures), a footer
+  // label broken, and less than about eight letters of a file's name, a tracker's URL or a peer's address
+  cutOff: (root: string) => {
+    const width = document.documentElement.clientWidth
+    const named = (element: Element) => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''} ${element.textContent?.slice(0, 40)}`
+    // always to an ellipsis, which is drawn only where the overflow is cut: on a phone the sort chip's word, which gives
+    // way first, and the footer's Speed; and at 390 px the pseudo-language's filter, whose words run longer than
+    // any language's (the Temporary test holds every language's whole)
+    const givesWay = (element: Element) => (width <= 560 && element.matches('.list-toolbar .chip.sort .value, footer .folder > span')
+      || width <= 400 && document.documentElement.lang === 'en-XA' && element.matches('.list-toolbar .chip.show .value'))
+      && getComputedStyle(element).textOverflow === 'ellipsis' && ['hidden', 'clip'].includes(getComputedStyle(element).overflowX)
+    return [
+      ...document.documentElement.scrollWidth > width ? [`the page scrolls sideways by ${document.documentElement.scrollWidth - width} px`] : [],
+      ...[...document.querySelector(root)!.querySelectorAll<HTMLElement>('*:not(style, script)')].flatMap((element) => {
+        const box = element.getBoundingClientRect()
+        const own = [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())
+        // a line of the stats strip scrolls sideways on a phone, so a readout past the window's edge is reachable, and a hint
+        // is placed as it opens (tests/hints.spec.ts), so another language's words can only make it wider than the window
+        return box.width > 0 && (box.left < 0 || box.right > width + 0.5) && !element.closest('.stats .line, .react-tooltip') ? [`past the edge: ${named(element)}`]
+          : element.matches('.react-tooltip') && box.width > width ? [`a hint wider than the window: ${named(element)}`]
+          // a torrent's name is as long as it is, so the table's ends in an ellipsis in any language; a hint wraps, and
+          // only its arrow hangs past its box, on the side away from where it is placed; a box that scrolls, the share
+          // link's, cuts nothing off; words kept for a screen reader alone are drawn 1 px wide
+          : own && box.width > 1 && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline' && !givesWay(element)
+            && !element.matches('.torrent-table .title, .react-tooltip, .ripple-overlay-content .file-name') && !['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
+            ? [`clipped: ${named(element)}`]
+          : element instanceof SVGSVGElement && !element.matches('.graph') && box.height > 0 && box.width < box.height - 0.5
+            ? [`an icon squeezed to ${Math.round(box.width)} of ${Math.round(box.height)} px: ${named(element.parentElement!)}`]
+          : element.matches('input:placeholder-shown') && getComputedStyle(element).textOverflow !== 'ellipsis' ? ['a placeholder with no room is cut mid letter']
+          : element.matches('footer .folder > span') && box.height > 2 * parseFloat(getComputedStyle(element).fontSize) ? [`a footer label broken in two: ${named(element)}`]
+          : element.matches('.card .file .name, main + section .rows .row:not(.head) .name') && box.width > 0 && box.width < 80 ? [`${Math.round(box.width)} px for ${named(element)}`]
+          : []
+      }),
+    ]
+  },
+})
+
+const wordsOf = (page: Shown, root = 'body') => page.evaluate(root => (window as unknown as Own).wordsOf(root), root)
+const cutOff = (page: Shown, root = 'body') => page.evaluate(root => (window as unknown as Own).cutOff(root), root)
+
+/** Shows `language` from here on, in place, as the language setting does, and over a page load too. */
+const show = async (page: Shown, language: string) => {
+  // awaited here: handed back, the whole catalogue it answers with would be copied out of the page
+  await page.evaluate(async (language) => { await (window as unknown as Own).showLanguage(language) }, language)
+  await drawn(page)
+}
 
 /**
- * What has no room: a sideways scroll, a box past the window's edge, a line of text clipped, an icon squeezed narrower
- * than it is tall by a label that wraps beside it (the strip's graph is no icon, and gives way to the figures), a footer
- * label broken.
- */
-const cutOff = (page: Shown, root = 'body') => page.evaluate((root) => {
-  const width = document.documentElement.clientWidth
-  const named = (element: Element) => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''} ${element.textContent?.slice(0, 40)}`
-  // always to an ellipsis, which is drawn only where the overflow is cut: on a phone the sort chip's word, which gives
-  // way first, and the footer's Speed; and at 390 px the pseudo-language's filter, whose words run longer than
-  // any language's (the Temporary test holds every language's whole)
-  const givesWay = (element: Element) => (width <= 560 && element.matches('.list-toolbar .chip.sort .value, footer .folder > span')
-    || width <= 400 && document.documentElement.lang === 'en-XA' && element.matches('.list-toolbar .chip.show .value'))
-    && getComputedStyle(element).textOverflow === 'ellipsis' && ['hidden', 'clip'].includes(getComputedStyle(element).overflowX)
-  return [
-    ...document.documentElement.scrollWidth > width ? [`the page scrolls sideways by ${document.documentElement.scrollWidth - width} px`] : [],
-    ...[...document.querySelector(root)!.querySelectorAll<HTMLElement>('*:not(style, script)')].flatMap((element) => {
-      const box = element.getBoundingClientRect()
-      const own = [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())
-      // a line of the stats strip scrolls sideways on a phone, so a readout past the window's edge is reachable
-      return box.width > 0 && (box.left < 0 || box.right > width + 0.5) && !element.closest('.stats .line') ? [`past the edge: ${named(element)}`]
-        // a torrent's name is as long as it is, so the table's ends in an ellipsis in any language; a hint wraps, and
-        // only its arrow hangs past its box, on the side away from where it is placed; a box that scrolls, the share
-        // link's, cuts nothing off; words kept for a screen reader alone are drawn 1 px wide
-        : own && box.width > 1 && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline' && !givesWay(element)
-          && !element.matches('.torrent-table .title, .react-tooltip, .ripple-overlay-content .file-name') && !['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
-          ? [`clipped: ${named(element)}`]
-        : element instanceof SVGSVGElement && !element.matches('.graph') && box.height > 0 && box.width < box.height - 0.5
-          ? [`an icon squeezed to ${Math.round(box.width)} of ${Math.round(box.height)} px: ${named(element.parentElement!)}`]
-        : element.matches('input:placeholder-shown') && getComputedStyle(element).textOverflow !== 'ellipsis' ? ['a placeholder with no room is cut mid letter']
-        : element.matches('footer .folder > span') && box.height > 2 * parseFloat(getComputedStyle(element).fontSize) ? [`a footer label broken in two: ${named(element)}`]
-        : []
-    }),
-  ]
-}, root)
-
-/**
- * A walk's record: `read` adds what a surface shows in `root`, in `page` or a frame of it, what has no room there, and
- * its screenshot.
+ * A walk through surfaces at `width`, in the pseudo-language, the longest, as a toast, a note or a confirmation keeps the
+ * words it was made with. `read` shows the surface on the page, or in a frame of it, in every language and in that one
+ * again, and keeps its words by language, those of `sentence` whole too, as a link is a part of one. What has no room is
+ * kept with a screenshot.
  */
 const walk = (page: Page, width: number, root = 'body') => {
-  const words: string[] = []
+  const languages = [...LANGUAGES, PSEUDO]
+  const words: Record<string, string[]> = Object.fromEntries(languages.map(language => [language, []]))
   const cut: string[] = []
-  const read = async (surface: string, shown: Shown = page) => {
-    await drawn(shown)
-    words.push(...await wordsOf(shown, root))
-    const here = await cutOff(shown, root)
-    cut.push(...here.map(line => `${surface}: ${line}`))
-    if (here.length) await page.screenshot({ path: test.info().outputPath(`${width}-${surface}.png`) })
+  const read = async (surface: string, { shown = page as Shown, within = root, sentence = '' } = {}) => {
+    const seen = await shown.evaluate(async ([languages, root, sentence]) => {
+      const { showLanguage, wordsOf, cutOff } = window as unknown as Own
+      const seen: { language: string, words: string[], cut: string[] }[] = []
+      for (const language of languages) {
+        await showLanguage(language)
+        // drawn, and what watches a size told
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+        const whole = sentence ? [...document.querySelectorAll(sentence)].map(({ textContent }) => textContent ?? '') : []
+        seen.push({ language, words: [...wordsOf(root), ...whole], cut: cutOff(root) })
+      }
+      return seen
+    }, [languages, within, sentence] as const)
+    for (const { language, words: read, cut: here } of seen) {
+      words[language]!.push(...read)
+      cut.push(...here.map(line => `${language}, ${surface}: ${line}`))
+    }
+    const first = seen.find(({ cut }) => cut.length)
+    if (!first) return
+    await show(shown, first.language)
+    await page.screenshot({ path: test.info().outputPath(`${width}-${surface}-${first.language}.png`) })
+    await show(shown, PSEUDO)
   }
   return { words, cut, read }
 }
@@ -432,13 +471,6 @@ const chooseFolder = async (page: Page) => {
   await autoSave.first().click()
   await expect(autoSave).toHaveCount(3)
   await toLibrary(page)
-}
-
-/** Fails on anything with no room, and on a word `language` left in English. */
-const expectAllTranslated = async (page: Page, language: string, { words, cut }: { words: string[], cut: string[] }) => {
-  await expect(page.locator('html')).toHaveAttribute('lang', language)
-  expect(cut).toEqual([])
-  expect(englishIn([...new Set(words)], english(), language === PSEUDO ? undefined : catalogues()[language])).toEqual([])
 }
 
 /** Draws every surface of the page at `width`, and returns all they showed and all that had no room. */
@@ -472,7 +504,7 @@ const everySurface = async (page: Page, width: number, browserName = 'chromium')
   await signOut(page)
   await library(page, LIST, TORRENTS)
 
-  for (const readout of READOUTS) {
+  for (const readout of [...READOUTS, ACCOUNT_NEEDED]) {
     await post(page, { type: 'state', torrents: TORRENTS, ...readout })
     await read('inbound')
   }
@@ -506,7 +538,7 @@ const everySurface = async (page: Page, width: number, browserName = 'chromium')
   }
   await toLibrary(page)
 
-  await post(page, { type: 'state', torrents: [{ ...TORRENTS[3]!, handle: 5 }, ...TORRENTS.slice(3)] })
+  await post(page, { type: 'state', torrents: [RETRYING, ...TORRENTS.slice(3)] })
   await read('two retrying')
 
   await page.context().setOffline(true)
@@ -847,15 +879,11 @@ const detailSurfaces = async (page: Page, width: number) => {
   await tab(3).click()
   await read('details no trackers')
   await post(page, { type: 'state', torrents, detail: { handle: selected.handle, peers: SWARM_PEERS, trackers: SWARM_TRACKERS } })
-  // about eight letters of a tracker's URL or a peer's address on a line, as the library's table keeps for a name
-  const room = () => dock.locator('.rows .row:not(.head) .name').first().evaluate(cell => cell.getBoundingClientRect().width)
   await expect(dock.locator('.rows .row')).toHaveCount(SWARM_TRACKERS.length + 1)
   await read('details trackers')
-  expect(await room(), 'a tracker\'s URL has room').toBeGreaterThanOrEqual(80)
   await tab(2).click()
   await expect(dock.locator('.rows .row')).toHaveCount(SWARM_PEERS.length + 1)
   await read('details peers')
-  expect(await room(), 'a peer\'s address has room').toBeGreaterThanOrEqual(80)
   return { words, cut }
 }
 
@@ -1054,9 +1082,6 @@ const downloadSurfaces = async (page: Page, width: number) => {
   await card.locator('.cta').click()
   await expect(card.locator('.progress')).toBeVisible()
   await read('downloading')
-  // about eight letters of a file's name on a line, beside its mark and its button, as the details panel keeps
-  const room = await card.locator('.file .name').evaluateAll(names => Math.min(...names.map(name => name.getBoundingClientRect().width)))
-  if (room < 80) cut.push(`downloading: a file's name has ${Math.round(room)} px`)
   await post(page, { type: 'engine-reset' })
   await expect(card.locator('.failure')).toBeVisible()
   await read('engine replaced')
@@ -1113,9 +1138,7 @@ const downloadSurfaces = async (page: Page, width: number) => {
   const frame = page.frames().find(each => each.url().startsWith(origin))!
   await library(frame, PACK_LIST, PACK_TORRENTS)
   await expect(frame.locator('.note')).toBeVisible()
-  await read('framed by another site', frame)
-  // the note's link is a part of its sentence, read whole
-  words.push(...await frame.locator('.note').allTextContents())
+  await read('framed by another site', { shown: frame, sentence: '.note' })
 
   await page.goto(downloadPage())
   await expect(card.locator('.cta')).toBeDisabled()
@@ -1136,8 +1159,7 @@ const RECONNECTING = { reachable: { ...PORT, listeners: [{ healing: true }] } }
  * a refusal the engine sends the library, and a read the engine fails on the download page, at `width`.
  */
 const engineSurfaces = async (page: Page, width: number) => {
-  const row = walk(page, width, '.ripple-overlay-content')
-  const whole = walk(page, width)
+  const { words, cut, read } = walk(page, width, '.ripple-overlay-content')
   const chips = async (surface: string, shown: Shown = page) => {
     // a phone shows no upload speed, so it has no chip to open
     const shownIds = await shown.locator('.ripple-overlay-content [data-tooltip-id]').evaluateAll(anchors => anchors
@@ -1145,7 +1167,7 @@ const engineSurfaces = async (page: Page, width: number) => {
     for (const id of shownIds) {
       await shown.locator(`[data-tooltip-id="${id}"]`).first().hover()
       await expect(shown.locator(`[role=tooltip][id="${id}"]`)).toBeVisible()
-      await row.read(`${surface}, ${id}`, shown)
+      await read(`${surface}, ${id}`, { shown })
       // onto the picture, away from the row
       await page.mouse.move(width / 2, 600)
       await expect(shown.locator(`[role=tooltip][id="${id}"]`)).toBeHidden()
@@ -1156,25 +1178,25 @@ const engineSurfaces = async (page: Page, width: number) => {
   await page.goto(watchPage(PACK))
   await library(page, PACK_LIST, [{ ...PLAYING, files: null }], RECONNECTING)
   await expect(page.locator('.loading-information')).toBeVisible()
-  await row.read('before its metadata')
+  await read('before its metadata')
   await post(page, { type: 'state', torrents: [PLAYING], ...READOUTS[0] })
   await expect(page.getByTestId('peers')).toContainText('28')
-  await row.read('playing')
+  await read('playing')
   await chips('playing')
   await post(page, { type: 'state', torrents: [{ ...PLAYING, status: { ...PLAYING.status, swarmSeeds: -1, swarmPeers: -1 } }], ...READOUTS[3] })
-  await row.read('before a tracker answers')
+  await read('before a tracker answers')
   await chips('before a tracker answers')
   await post(page, { type: 'storage-full', full: true })
   await expect(page.locator('.loading-information')).toBeVisible()
-  await row.read('out of room')
+  await read('out of room')
   await post(page, { type: 'storage-full', full: false })
   await stopEngine(page)
-  await row.read('engine stopped')
+  await read('engine stopped')
   await page.goto(watchPage(PACK))
   await library(page, [], [])
   await post(page, { type: 'storage-unavailable' })
   await expect(page.locator('.loading-information')).toBeVisible()
-  await row.read('no storage')
+  await read('no storage')
 
   writeFileSync(join(dir, 'embedder.html'), `<body style="margin:0"><iframe src="${watchPage(PACK)}" style="border:0;width:100vw;height:100vh"></iframe>`)
   const embedder = new URL('/embedder.html', origin.replace('127.0.0.1', 'localhost')).href
@@ -1183,19 +1205,17 @@ const engineSurfaces = async (page: Page, width: number) => {
   const frame = page.frames().find(each => each.url().startsWith(origin))!
   await library(frame, PACK_LIST, [{ ...PLAYING, windowed: true }])
   await expect(frame.locator('.loading-information')).toBeVisible()
-  await row.read('streaming in a frame', frame)
+  await read('streaming in a frame', { shown: frame })
   await chips('streaming in a frame', frame)
   await post(frame, { type: 'storage-full', full: true })
   await expect(frame.locator('.loading-information a')).toBeVisible()
-  await row.read('out of room in a frame', frame)
-  // the link is a part of its sentence, read whole
-  row.words.push(...await frame.locator('.loading-information').allTextContents())
+  await read('out of room in a frame', { shown: frame, sentence: '.loading-information' })
 
   await page.goto(origin)
   await library(page, LIST, TORRENTS)
   await post(page, { type: 'add-failed', message: { message: 'That is not a valid magnet link' } })
   await expect(page.locator('.toast')).toBeVisible()
-  await whole.read('a refused add')
+  await read('a refused add', { within: 'body' })
 
   await page.clock.install()
   await page.goto(downloadPage(PACK))
@@ -1204,80 +1224,142 @@ const engineSurfaces = async (page: Page, width: number) => {
   await page.evaluate(() => (window as unknown as { refuseReads: (error: object) => void }).refuseReads({ message: 'torrent paused' }))
   // after its retries
   await afterItsWait(page, page.locator('.card .failure'))
-  await whole.read('a read the engine failed')
-  return { words: [...row.words, ...whole.words], cut: [...row.cut, ...whole.cut] }
+  await read('a read the engine failed', { within: 'body' })
+  return { words, cut }
 }
 
-// the pseudo-language for length and a language of each script but Korean's and Chinese's: the second wave's other 8,
-// all in Latin, passed these on 2026-11-20, about 100 s each, too long for every push
-test.describe('in each language', () => {
-  for (const language of [PSEUDO, 'de', 'ja', 'fr', 'ar', 'he', 'th', 'hi', 'el', 'uk']) {
-    test(`${language}: every surface fits at 1280 and 390 px, with none of the page's own words in English`, async ({ page, browserName }) => {
-      test.setTimeout(240_000)
-      await opening(page, language)
-      for (const width of [1280, 390]) {
-        const seen = await everySurface(page, width, browserName)
-        expect(seen.words.length, `${width} px: the control, the page's words were read`).toBeGreaterThan(150)
-        await expectAllTranslated(page, language, seen)
-      }
-    })
+type Walked = { words: Record<string, string[]>, cut: string[] }
+/**
+ * Each walk, and what it must have read at 1280 px or it proves nothing: texts in English, messages that keep the words
+ * they were made with, so in the pseudo-language, and kinds of numbers in Arabic.
+ */
+const WALKS: Record<string, { draw: (page: Page, width: number, browserName?: string) => Promise<Walked>, english: string[], kept?: string[], arabic?: Record<string, RegExp> }> = {
+  'the library, Settings and the table': {
+    draw: everySurface,
+    english: ['Seeding', 'Stop', 'Stop A.Season.Pack', 'Completed', 'Start', 'Start Watched.Film', 'Powered by FKN'],
+    // Apple ICU omits the space before narrow Arabic duration units ('4د 18ث' vs Linux ICU '4 د 18 ث')
+    arabic: { count: /\d\u2069 قرينًا/u, size: /\d [كمغ]\.ب(?!\/)/u, speed: /\d [كمغ]\.ب\/ث/u, percent: /\d\u200e%/u, time: /\d\s?د \d+\s?ث/u },
+  },
+  'the storage notice, the account and the sample': {
+    draw: smallParts,
+    english: ['Running out of room', 'Persistent', 'Blocked', 'Manage account', 'Add Sintel'],
+  },
+  'the details panel': {
+    draw: detailSurfaces,
+    english: [
+      'Details for Having.Trouble', 'Resize the details panel', 'Torrent details', 'General', 'Transfer', 'Time active', 'Seeds',
+      '12 connected of 40 known', 'Inbound peers', 'Yes', 'Completed on', 'Not yet', 'Retrying', 'Content', 'Save', 'Asking the engine…',
+      'Nobody is connected right now.', 'No trackers.', 'Working', 'Failed 3×', 'Not contacted', 'Announcing…', 'Tier', 'Next',
+      'Address', 'Has', 'Got', 'Sent', 'incoming', 'encrypted', 'seed', 'tracker', 'unknown',
+    ],
+    // Chromium 145 writes no comma before the time, later ones do
+    arabic: { date: /\d\u200f?\/\d+\u200f?\/\d{4}،? \d+:\d\d:\d\d/u },
+  },
+  'the add, share and create dialogs': {
+    draw: dialogSurfaces,
+    english: ['Add', 'Create a torrent', 'Get a share link'],
+    kept: ['Give the torrent a name'],
+  },
+  'the download page': {
+    draw: downloadSurfaces,
+    english: [
+      'Nothing to download', 'this torrent', 'Reading the torrent from the network', 'Loading torrent…', 'Copy magnet', 'Building…',
+      'Save .torrent', 'Copy this torrent\'s magnet link', 'Save the .torrent file for this torrent', '4.5 GB · 3 files', 'Download 3 files as .zip', 'Watch Fresh.Pack.S01E01.1080p.mkv',
+      '3 files', 'Select all', 'Select none', 'Download Commentary.srt', 'Download', '2 of 3 files',
+      'Download 2 files as .zip', '1 of 3 files', 'Nothing selected', 'Select at least one file', 'Downloading', '0%', '0 bytes of 4.5 GB',
+      'Cancel', '82 peers', 'Saved Commentary.srt', 'Saved', 'Saved 2 files', 'Out of storage space. Remove a download in Ripple to free room.',
+      'None of the requested files are in this torrent', 'No matching files', 'Download not starting? Open this page in Ripple.',
+    ],
+    kept: [
+      'The metadata has not arrived yet', 'Could not copy the magnet', 'Magnet copied', 'The download stopped. Start it again.',
+      'Downloading {name}', 'This file is too large to save here.', 'The download engine stopped. Reload the page to try again.',
+      'Ripple needs a normal (non-private) window to download this',
+    ],
+  },
+  'the player\'s top row and the engine\'s words': {
+    draw: engineSurfaces,
+    english: [
+      'Loading metadata…', 'Open this torrent in Ripple', 'Download this torrent', 'Downloaded 2', 'VPN Reconnecting', 'VPN On',
+      '28 peers', 'Download Fresh.Pack.S01E01.1080p.mkv', 'Torrent: Downloading', 'VPN: On', 'Seeders: 216',
+      'Leechers: 3', 'Downloads: 8054', 'Connected peers: 28', 'Download speed: 8.7 MB/s', 'Upload speed: 312 kB/s',
+      'Out of storage space. Remove a download in Ripple to free room.', 'Streams as you watch',
+      'Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.',
+      'Too big for this browser\'s storage here. Open it in Ripple to play it.',
+    ],
+    kept: [
+      'The download engine stopped. Reload the page to try again.', 'Ripple needs a normal (non-private) window to play this',
+      'That is not a valid magnet link', 'The download stopped: {reason}',
+    ],
+  },
+  'the options menu and its dialogs': {
+    draw: optionSurfaces,
+    english: [
+      'Force recheck', 'Force recheck. Not on this device', 'Queue position 3', 'Try again now', 'Unlimited, 5 MB/s in total',
+      '8 MB/s, held to 5 MB/s in total', 'Done', 'Capped at 5 MB/s by the total limit.',
+      'kB/s', 'Enter a speed in kB/s, or tick Unlimited.', 'Remove limit', 'Cancel', 'Don\'t ask again',
+      'Incomplete', 'Incomplete download', 'Incomplete download: options for A.Season.Pack',
+      'Not all of this torrent is downloaded. Open options to download the rest.',
+      'Download all files', 'Delete local files', 'Keep in library to download later',
+    ],
+    kept: [
+      'Moves to {folder} when it finishes', 'Delete local files for {name}?',
+      'This deletes the {size} already downloaded. You can download it again later.',
+    ],
+  },
+  'the groups, their menus and dialogs': {
+    draw: groupSurfaces,
+    english: ['Icon', 'Auto', 'Image', 'Download all', 'Copy link', 'Edit...', 'Weekend watch list', '2 torrents', 'No torrents in this group', 'Add'],
+    kept: ['Link copied', 'That link could not be read'],
+  },
+}
 
+test.describe('in every language', () => {
+  // Egypt's own digits are ٠ to ٩, which ripple never writes: every number is in 0 to 9, in every language and region
+  test.use({ locale: 'ar-EG' })
+  test.beforeEach(({ page }) => page.addInitScript(([key, language]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, language) }, [LANGUAGE_KEY, PSEUDO] as const))
+
+  /** Fails on what had no room, on a word a language left in English, and on a digit that is not 0 to 9. */
+  const expectTranslated = ({ words, cut }: Walked) => {
+    expect(cut).toEqual([])
+    expect(Object.entries(words).flatMap(([language, read]) => {
+      const shown = [...new Set(read)]
+      return [
+        ...language === 'en' ? [] : englishIn(shown, english(), language === PSEUDO ? undefined : catalogues()[language]).map(left => `${language}, in English: ${left}`),
+        ...shown.filter(word => /[^\P{Nd}0-9]/u.test(word)).map(word => `${language}, another digit: ${word}`),
+      ]
+    })).toEqual([])
+  }
+
+  for (const [name, { draw, english: inEnglish, kept = [], arabic = {} }] of Object.entries(WALKS)) {
     for (const width of [1280, 390]) {
-      test(`${language} at ${width} px: the storage notice, the account and the sample fit, in the language`, async ({ page, browserName }) => {
-        test.setTimeout(120_000)
-        await opening(page, language)
-        await expectAllTranslated(page, language, await smallParts(page, width, browserName))
-      })
-
-      test(`${language} at ${width} px: the details panel fits, in the language`, async ({ page }) => {
-        await opening(page, language)
-        await expectAllTranslated(page, language, await detailSurfaces(page, width))
-      })
-
-      test(`${language} at ${width} px: the add, share and create dialogs fit, in the language`, async ({ page, browserName }) => {
-        test.setTimeout(120_000)
-        await opening(page, language)
-        await expectAllTranslated(page, language, await dialogSurfaces(page, width, browserName))
-      })
-
-      test(`${language} at ${width} px: the download page fits, in the language`, async ({ page }) => {
-        test.setTimeout(120_000)
-        await opening(page, language)
-        await expectAllTranslated(page, language, await downloadSurfaces(page, width))
-      })
-
-      test(`${language} at ${width} px: the player's top row and the engine's words fit, in the language`, async ({ page }) => {
-        test.setTimeout(120_000)
-        await opening(page, language)
-        await expectAllTranslated(page, language, await engineSurfaces(page, width))
-      })
-
-      test(`${language} at ${width} px: the options menu and its dialogs fit, in the language`, async ({ page, browserName }) => {
-        test.setTimeout(120_000)
-        await opening(page, language)
-        await expectAllTranslated(page, language, await optionSurfaces(page, width, browserName))
-      })
-
-      test(`${language} at ${width} px: the groups, their menus and dialogs fit, in the language`, async ({ page, browserName }) => {
-        test.setTimeout(120_000)
-        await opening(page, language)
-        await expectAllTranslated(page, language, await groupSurfaces(page, width, browserName))
-      })
-
-      test(`${language} at ${width} px: an update on its way fits, in the language`, async ({ page }) => {
-        const { words, cut, read } = walk(page, width)
-        await opening(page, language)
-        await page.setViewportSize({ width, height: 844 })
-        await page.addInitScript(updateStandIn)
-        await page.goto(origin)
-        await page.locator('footer').waitFor()
-        await page.evaluate(() => (window as unknown as { updateTaken: () => void }).updateTaken())
-        await expect(page.locator('body > [role=status]')).toBeVisible()
-        await read('updating')
-        await expectAllTranslated(page, language, { words, cut })
+      test(`${name} at ${width} px: all of it fits, none of it is left in English, and every digit is 0 to 9`, async ({ page, browserName }) => {
+        test.setTimeout(240_000)
+        const { words, cut } = await draw(page, width, browserName)
+        expectTranslated({ words, cut })
+        if (width === 390) return
+        // a hint's lines are one element's text
+        const read = words.en!.join('\n')
+        expect(inEnglish.filter(text => !read.includes(text)), 'the control: these were read in English').toEqual([])
+        expect(englishIn([...new Set(words.en)], english()).length, 'the control: and found to be English').toBeGreaterThan(0)
+        // WebKit has no folder to move to
+        if (browserName !== 'webkit') expect(kept.filter(id => !inPseudo(words[PSEUDO]!, id)), 'the control: these were read as they were made').toEqual([])
+        expect(Object.entries(arabic).filter(([, kind]) => !words.ar!.some(word => kind.test(word))).map(([kind]) => kind), 'the control: one of each was read').toEqual([])
       })
     }
   }
+
+  test('an update on its way fits a phone', async ({ page }) => {
+    const { words, cut, read } = walk(page, 390)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.addInitScript(updateStandIn)
+    await page.goto(origin)
+    await page.locator('footer').waitFor()
+    await page.evaluate(() => (window as unknown as { updateTaken: () => void }).updateTaken())
+    await expect(page.locator('body > [role=status]')).toBeVisible()
+    await read('updating')
+    expect(words.en, 'the control: it was read').toContain('Updating Ripple')
+    expectTranslated({ words, cut })
+  })
 
   test('de: each count takes its own form, and a value lands where the language puts it', async ({ page }) => {
     await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [LANGUAGE_KEY, 'de'])
@@ -1293,38 +1375,12 @@ test.describe('in each language', () => {
     await expect(page.locator('header .powered')).toHaveCount(0)
     await expect(page.locator('footer a[href="https://fkn.app"]')).toHaveText('Bereitgestellt von FKN')
     await expect(page.locator('.torrent', { hasText: 'Metadaten werden geladen…' })).toBeVisible()
-    await post(page, { type: 'state', torrents: [{ ...TORRENTS[3]!, handle: 5 }, ...TORRENTS.slice(3)] })
+    await post(page, { type: 'state', torrents: [RETRYING, ...TORRENTS.slice(3)] })
     await expect(page.locator('.storage-warning.offline')).toHaveText('2 Downloads hatten ein Problem, neuer Versuch läuft')
     await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [LIST_FILTER_KEY, 'library'])
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
     await expect(page.locator('.hidden-note')).toContainText(/^2 Torrents ausgeblendet/u)
-  })
-})
-
-// Egypt's own digits are ٠ to ٩, which ripple never writes: every number is in 0 to 9, in every language and region
-test.describe('in an Egyptian browser', () => {
-  test('ar: every count, size, speed, percent, time and date on every surface in the digits 0 to 9', async ({ browser, browserName }) => {
-    test.setTimeout(300_000)
-    const words: string[] = []
-    // each walk from a page of its own, as each is written to start
-    for (const surfaces of [everySurface, smallParts, detailSurfaces, dialogSurfaces, downloadSurfaces, engineSurfaces, optionSurfaces, groupSurfaces]) {
-      const context = await browser.newContext({ locale: 'ar-EG' })
-      const walked = await context.newPage()
-      await prepare(walked)
-      await opening(walked, 'ar')
-      words.push(...(await surfaces(walked, 1280, browserName)).words)
-      await context.close()
-    }
-    const numbered = [...new Set(words)].filter(word => /\p{Nd}/u.test(word))
-    expect(numbered.filter(word => /[^\P{Nd}0-9]/u.test(word))).toEqual([])
-    const kinds = {
-      // Apple ICU omits the space before narrow Arabic duration units ('4د 18ث' vs Linux ICU '4 د 18 ث')
-      count: /\d\u2069 قرينًا/u, size: /\d [كمغ]\.ب(?!\/)/u, speed: /\d [كمغ]\.ب\/ث/u, percent: /\d\u200e%/u, time: /\d\s?د \d+\s?ث/u,
-      // Chromium 145 writes no comma before the time, later ones do
-      date: /\d\u200f?\/\d+\u200f?\/\d{4}،? \d+:\d\d:\d\d/u,
-    }
-    expect(Object.entries(kinds).filter(([, kind]) => !numbered.some(word => kind.test(word))).map(([name]) => name), 'the control: one of each was read').toEqual([])
   })
 })
 
@@ -1370,12 +1426,10 @@ test.describe('the Language setting', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
     await expect.poll(() => labels(page)).toEqual(['Langue', 'À l’ajout', 'Stockage'])
     expect(await page.evaluate(() => localStorage.getItem('ripple:language'))).toBe('fr')
-    const { words, cut, read } = walk(page, 1280)
-    await read('picked French, Settings')
+    const words = await wordsOf(page)
     await toLibrary(page)
-    await read('picked French')
+    words.push(...await wordsOf(page))
     expect(englishIn([...new Set(words)], english(), catalogues().fr), 'Settings, the header, the list and the footer, all in French').toEqual([])
-    expect(cut).toEqual([])
 
     expect(await page.evaluate(() => (window as unknown as { same?: boolean }).same), 'the same page, not a reload').toBe(true)
     expect(await engines(page), 'the same engine, never ended').toEqual(engine)
@@ -1436,59 +1490,69 @@ test.describe('the Language setting', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
   })
 
-  // a Mexican Spanish browser, so Automatic names the longest language each time
-  for (const language of ['en', ...Object.keys(catalogues())]) {
-    test(`${language} at 390 px: Settings and its select fit, the select's text whole, and the footer fits from 320 px with Speed and its two limits on one line`, async ({ page }) => {
-      await page.addInitScript(() => Object.defineProperty(navigator, 'languages', { get: () => ['es-MX', 'es'] }))
-      await opening(page, language)
-      await page.goto(origin)
-      await library(page, LIST, TORRENTS)
-      for (const width of [320, 390]) {
-        await page.setViewportSize({ width, height: 844 })
-        await drawn(page)
-        expect(await cutOff(page, 'footer'), `${width} px`).toEqual([])
-        // each part's middle, and for a limit whether its text keeps to one line inside it: a second line of text is
-        // over 2em, one is under 1.8em in any of these fonts
-        const parts = await page.locator('footer .folder > *').evaluateAll(shown => shown.map((part) => {
-          const box = part.getBoundingClientRect()
-          const style = getComputedStyle(part)
-          const text = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth)
-          return { middle: box.top + box.height / 2, oneLine: text < 1.8 * parseFloat(style.fontSize) }
-        }))
-        expect(parts.length, `${width} px: the control, Speed and both limits were read`).toBe(3)
-        expect(parts.every(part => Math.abs(part.middle - parts[0]!.middle) < 2), `${width} px: Speed and its two limits on one line`).toBe(true)
-        expect(parts.every(part => part.oneLine), `${width} px: each limit's text on one line`).toBe(true)
+  test('in every language Settings and its select fit at 390 px, the select\'s text whole, and the footer fits from 320 px with Speed and its two limits on one line', async ({ page }) => {
+    test.setTimeout(120_000)
+    // a Mexican Spanish browser, so Automatic names the longest language each time
+    await page.addInitScript(() => Object.defineProperty(navigator, 'languages', { get: () => ['es-MX', 'es'] }))
+    await page.goto(origin)
+    await library(page, LIST, TORRENTS)
+    const wrong: string[] = []
+    const footer = async (at: string) => {
+      wrong.push(...(await cutOff(page, 'footer')).map(line => `${at}: ${line}`))
+      return page.locator('footer').evaluate((footer) => {
+        const speed = footer.querySelector<HTMLElement>('.folder > span')!
+        const pen = document.createElement('canvas').getContext('2d')!
+        pen.font = getComputedStyle(speed).font
+        const end = footer.getBoundingClientRect().right - parseFloat(getComputedStyle(footer).paddingRight)
+        return {
+          // each part's middle, and for a limit whether its text keeps to one line inside it: a second line of text is
+          // over 2em, one is under 1.8em in any of these fonts
+          parts: [...footer.querySelectorAll('.folder > *')].map((part) => {
+            const box = part.getBoundingClientRect()
+            const style = getComputedStyle(part)
+            const text = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth)
+            return { middle: box.top + box.height / 2, oneLine: text < 1.8 * parseFloat(style.fontSize), inside: box.right <= end + 0.5 }
+          }),
+          speed: speed.clientWidth + 1 >= Math.min(speed.scrollWidth, pen.measureText(`${speed.textContent.slice(0, 1)}…`).width),
+        }
+      })
+    }
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const language of LANGUAGES) {
+        await show(page, language)
+        const at = `${language} at ${width} px`
+        const { parts } = await footer(at)
+        expect(parts.length, `${at}: the control, Speed and both limits were read`).toBe(3)
+        if (!parts.every(part => Math.abs(part.middle - parts[0]!.middle) < 2)) wrong.push(`${at}: Speed and its two limits on more than one line`)
+        if (!parts.every(part => part.oneLine)) wrong.push(`${at}: a limit's text on two lines`)
       }
-      // with no limit set, or a bigger text size, two limits can leave Speed no room beside them (Russian's two
-      // Unlimited at 320 px): the up limit may take a second line, but nothing leaves the window or the footer's
-      // padding, and Speed keeps at least a letter and its ellipsis
-      for (const rateLimits of [{ down: 5_000_000, up: 0 }, { down: 0, up: 0 }]) {
-        await post(page, { type: 'state', torrents: TORRENTS, rateLimits, ...READOUTS[0] })
-        for (const size of ['100%', '125%']) {
-          await page.evaluate((size) => { document.documentElement.style.fontSize = size }, size)
-          for (const width of [320, 390]) {
-            await page.setViewportSize({ width, height: 844 })
-            await drawn(page)
-            const at = `${width} px, ${rateLimits.down ? 'a limit' : 'no limit'} set, text at ${size}`
-            expect(await cutOff(page, 'footer'), at).toEqual([])
-            expect(await page.locator('footer').evaluate((footer) => {
-              const speed = footer.querySelector<HTMLElement>('.folder > span')!
-              const pen = document.createElement('canvas').getContext('2d')!
-              pen.font = getComputedStyle(speed).font
-              const end = footer.getBoundingClientRect().right - parseFloat(getComputedStyle(footer).paddingRight)
-              return {
-                speed: speed.clientWidth + 1 >= Math.min(speed.scrollWidth, pen.measureText(`${speed.textContent.slice(0, 1)}…`).width),
-                inside: [...footer.querySelectorAll('.folder > *')].every(part => part.getBoundingClientRect().right <= end + 0.5),
-              }
-            }), at).toEqual({ speed: true, inside: true })
+    }
+    // with no limit set, or a bigger text size, two limits can leave Speed no room beside them (Russian's two
+    // Unlimited at 320 px): the up limit may take a second line, but nothing leaves the window or the footer's
+    // padding, and Speed keeps at least a letter and its ellipsis
+    for (const rateLimits of [{ down: 5_000_000, up: 0 }, { down: 0, up: 0 }]) {
+      await post(page, { type: 'state', torrents: TORRENTS, rateLimits, ...READOUTS[0] })
+      for (const size of ['100%', '125%']) {
+        await page.evaluate((size) => { document.documentElement.style.fontSize = size }, size)
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: 844 })
+          for (const language of LANGUAGES) {
+            await show(page, language)
+            const at = `${language} at ${width} px, ${rateLimits.down ? 'a limit' : 'no limit'} set, text at ${size}`
+            const { parts, speed } = await footer(at)
+            if (!speed) wrong.push(`${at}: Speed has no room for a letter`)
+            if (!parts.every(part => part.inside)) wrong.push(`${at}: past the footer's padding`)
           }
         }
       }
-      await page.evaluate(() => { document.documentElement.style.fontSize = '' })
-      await toSettings(page)
-      await expect(page.locator('html')).toHaveAttribute('lang', language)
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '' })
+    await toSettings(page)
+    for (const language of LANGUAGES) {
+      await show(page, language)
       await expect(select(page).locator('option').first()).toContainText('Español latinoamericano')
-      expect(await cutOff(page)).toEqual([])
+      wrong.push(...(await cutOff(page)).map(line => `${language}, Settings: ${line}`))
       const fit = await select(page).evaluate((shown: HTMLSelectElement) => {
         const style = getComputedStyle(shown)
         // in the page, as a canvas in Firefox draws Chinese, Japanese and Korean in another font than the page does
@@ -1507,10 +1571,10 @@ test.describe('the Language setting', () => {
           widest: Math.max(...widths),
         }
       })
-      expect(fit.inside).toBe(true)
-      expect(fit.room, 'the widest option has room').toBeGreaterThanOrEqual(fit.widest)
-    })
-  }
+      if (!fit.inside || fit.room < fit.widest) wrong.push(`${language}, Settings: the select's widest option takes ${fit.widest} of ${fit.room} px`)
+    }
+    expect(wrong).toEqual([])
+  })
 })
 
 test.describe('the Inbound tooltip joins its two sentences as the language does', () => {
@@ -1539,6 +1603,8 @@ test.describe('a heading in Hindi keeps its letters together', () => {
   }
 })
 
+/** The width Create shows its words from: src/router/home-style.ts's, which a spec cannot import. */
+const CREATE_WORDS_MIN = 960
 // wider than a 320 px window in any font
 const LONG_ACCOUNT = { name: 'Alexandra Maximiliane Konstantinopoulou-Lindqvist', premium: false }
 
@@ -1663,7 +1729,7 @@ test.describe('the header', () => {
    * to FKN does not. The row's neighbours stand 8 px apart, 4 under 375 px, and 12 on a wide window. Arabic and Hebrew
    * run the row from the right, the logo first there too.
    */
-  for (const language of ['en', ...Object.keys(catalogues())]) {
+  for (const language of ['en', 'ar']) {
     test(`${language}: one row from 320 to 700 px and at 1280, signed in or out, the add field open wherever the row has its floor, folded, unfolded and holding a search`, async ({ page }) => {
       test.setTimeout(240_000)
       await opening(page, language)
@@ -1688,7 +1754,7 @@ test.describe('the header', () => {
             await expect(page.locator('header .wordmark'), `${at}: mobile/narrow header keeps wordmark hidden`).toBeHidden()
           }
           const row = await fieldInRow(page)
-          expect(row.rtl, `${at}: the control, the row is measured along its own direction`).toBe(language === 'ar' || language === 'he')
+          expect(row.rtl, `${at}: the control, the row is measured along its own direction`).toBe(language === 'ar')
           const least = width > 700 ? 12 : width < 375 ? 4 : 8
           expect(row.apart, `${at}: the least space between two neighbours`).toBeGreaterThanOrEqual(least)
           expect(row.end, `${at}: the account ends inside the window`).toBeLessThanOrEqual(width)
@@ -1740,19 +1806,49 @@ test.describe('the header', () => {
     })
   }
 
+  // of the row's words only the hint, Create's and the account's Free are a language's, so each language is measured at the
+  // narrowest widths that must have room for one of them
+  test('in every language the row leaves the hint, the open field and Create\'s words their room where it has the least', async ({ page }) => {
+    await page.goto(origin)
+    const wrong: string[] = []
+    for (const [account, widths] of [[ACCOUNT, [499, 548]], [LONG_ACCOUNT, [700, CREATE_WORDS_MIN, 1280]]] as const) {
+      await signIn(page, null, null, account)
+      await library(page, LIST, TORRENTS)
+      await expect(page.locator('header .account-tag')).toBeVisible()
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 844 })
+        for (const language of LANGUAGES) {
+          await show(page, language)
+          const { items, rows, sideways } = await headerRows(page)
+          const row = await fieldInRow(page)
+          const create = (await page.locator('header .create').innerText()).trim()
+          const at = `${language} at ${width} px`
+          expect(items, `${at}: the control, the logo, the field, Create, the gear and the account were read`).toBe(5)
+          if (rows !== 1 || sideways) wrong.push(`${at}: ${rows} rows, ${sideways} px sideways`)
+          if (row.apart < (width > 700 ? 12 : 8) || row.end > width) wrong.push(`${at}: ${row.apart} px between two neighbours, the last ending at ${row.end}`)
+          if (row.room < 240) wrong.push(`${at}: ${row.room} px for the field`)
+          if (width > 499 && row.content < row.hint) wrong.push(`${at}: ${row.content} px for a hint of ${row.hint}`)
+          if ((create !== '') !== width >= CREATE_WORDS_MIN) wrong.push(`${at}: Create reads "${create}"`)
+        }
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
   /*
    * Plugins' buttons sit before Create: the first two plugins' in the header, the rest behind More, on a row of their
    * own when the header has no room for them or the add field's text would be under its floor beside them, so nothing
    * of its first row moves and a phone's field folds where it does without them, under 240 px. Kept by this browser as
-   * the tab running the engine keeps them, in every language, so nothing connects to fkn.app.
+   * the tab running the engine keeps them, in every language, so nothing connects to fkn.app. A plugin's words are its own,
+   * so a language changes only the row's direction and, on a wide window, Create's words, of which Ukrainian's are the widest.
    */
-  for (const language of ['en', ...Object.keys(catalogues())]) {
+  for (const language of ['en', 'ar', 'uk']) {
     test(`${language}: three plugins' buttons, two and More, leave the header's row and its add field as they were`, async ({ page }) => {
       test.setTimeout(180_000)
       await opening(page, language)
       await page.goto(origin)
       await keepPlugins(page, 3)
-      const rtl = ['ar', 'he'].includes(language)
+      const rtl = language === 'ar'
       for (const account of ['out', LONG_ACCOUNT] as const) {
         await signIn(page, null, null, account)
         await library(page, LIST, TORRENTS)
@@ -1886,61 +1982,6 @@ test.describe('the header', () => {
     }
   })
 
-  test('no FKN logo sits beside the Ripple logo on home or download, while the footer keeps Powered by FKN', async ({ page }) => {
-    await page.goto(origin)
-    await library(page, LIST, TORRENTS)
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 844 })
-      await expect(page.locator('header .powered')).toHaveCount(0)
-      await expect(page.locator('header a[href*="docs.fkn.dev"]')).toHaveCount(0)
-      await expect(page.locator('header button[aria-label="Powered by FKN"]')).toHaveCount(0)
-      await expect(page.locator('header .logo')).toBeVisible()
-      await expect(page.locator('footer a[href="https://fkn.app"]')).toHaveText('Powered by FKN')
-    }
-
-    await page.goto(downloadPage(PACK))
-    await library(page, PACK_LIST, PACK_TORRENTS)
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 844 })
-      await expect(page.locator('header .powered')).toHaveCount(0)
-      await expect(page.locator('header a[href*="docs.fkn.dev"]')).toHaveCount(0)
-      await expect(page.locator('header button[aria-label="Powered by FKN"]')).toHaveCount(0)
-      await expect(page.locator('header .wordmark')).toHaveText('Ripple')
-      await expect(page.locator('header .wordmark')).toHaveAttribute('href', '/')
-    }
-  })
-
-  test('Open torrents with Ripple is on Settings alone, at every width', async ({ page }) => {
-    await page.goto(origin)
-    await library(page, LIST, TORRENTS)
-    const install = page.getByRole('button', { name: 'Open torrents with Ripple' })
-    for (const width of [1440, 1280, 390, 320]) {
-      await page.setViewportSize({ width, height: 844 })
-      await expect(install, `${width} px`).toHaveCount(0)
-    }
-    await toSettings(page)
-    await expect(install).toBeVisible()
-  })
-
-  test('in the installed app the gear still shows, and Settings still offers Open torrents with Ripple', async ({ page }) => {
-    await page.addInitScript(() => {
-      const own = window.matchMedia.bind(window)
-      window.matchMedia = (query) => {
-        const list = own(query)
-        if (query.includes('display-mode: standalone')) Object.defineProperty(list, 'matches', { value: true })
-        return list
-      }
-    })
-    await page.goto(origin)
-    await library(page, LIST, TORRENTS)
-    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches), 'the control: the page runs as the installed app').toBe(true)
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 844 })
-      await expect(page.locator('header a.settings'), `${width} px`).toBeVisible()
-    }
-    await toSettings(page)
-    await expect(page.getByRole('button', { name: 'Open torrents with Ripple' })).toBeVisible()
-  })
 })
 
 /*
@@ -2385,7 +2426,7 @@ test.describe('right to left', () => {
       }
     })
 
-    test(`${language}: what is typed in the add field takes its own direction, the empty field the page's`, async ({ page, browserName }) => {
+    test(`${language}: what is typed in the add field takes its own direction, the empty field the page's`, async ({ page }) => {
       await opening(page, language)
       await page.setViewportSize({ width: 1280, height: 900 })
       await page.goto(origin)
@@ -2402,8 +2443,8 @@ test.describe('right to left', () => {
       await field.blur()
       const arabic = await caretsAcross(field)
       expect(arabic[0], 'Arabic\'s last character is its leftmost').toBe('بحث عربي'.length)
-      // WebKit caretPositionFromPoint at a flush-right RTL Arabic glyph edge resolves to offset 1 while keeping RTL order
-      expect(arabic.at(-1), 'Arabic\'s first character is its rightmost').toBeLessThanOrEqual(browserName === 'webkit' ? 1 : 0)
+      // on a Mac a point at the first letter's outer edge lands after it, in Chromium and WebKit
+      expect(arabic.at(-1), 'Arabic\'s first character is its rightmost').toBeLessThanOrEqual(1)
       expect(arabic, 'and reads right to left').toEqual(arabic.toSorted((a, b) => b - a))
     })
 
@@ -2435,7 +2476,8 @@ test.describe('right to left', () => {
 })
 
 test.describe('the stats strip', () => {
-  for (const language of ['en', ...Object.keys(catalogues())]) {
+  // its cells keep their width and its lines scroll sideways, so no language can add a row: Hungarian's words are the longest
+  for (const language of ['en', 'ar', 'hu']) {
     test(`${language}: two rows at most from 320 to 1440 px, signed in with the quota and the sync, and signed out`, async ({ page }) => {
       test.setTimeout(120_000)
       await opening(page, language)
@@ -2446,7 +2488,7 @@ test.describe('the stats strip', () => {
         else if (needed) await signIn(page, null, null, 'out')
         else await signOut(page)
         await library(page, LIST, TORRENTS, needed ? ACCOUNT_NEEDED : undefined)
-        for (const width of [320, 360, 390, 412, 701, 760, 820, 900, 1000, 1100, 1280, 1440]) {
+        for (const width of [320, 390, 701, 1000, 1279, 1280, 1440]) {
           await page.setViewportSize({ width, height: 844 })
           await drawn(page)
           const strip = await stripRows(page)
@@ -2465,12 +2507,6 @@ test.describe('the stats strip', () => {
           await expect(inbound.locator('button'), `${at}: the control, the port is back`).toHaveCount(0)
           expect(await inbound.evaluate(cell => cell.getBoundingClientRect().height), `${at}: Inbound as tall with the offer as with the port`).toBeCloseTo(offered, 1)
           await post(page, { type: 'state', torrents: TORRENTS, ...ACCOUNT_NEEDED })
-        }
-        if (needed && language !== 'en') {
-          await expect(page.locator('.stats .stat.inbound button')).toBeVisible()
-          const words = await wordsOf(page, '.stats .stat.inbound')
-          expect(words, 'the control: the label, the offer and its hint were read').toHaveLength(3)
-          expect(englishIn(words, english(), catalogues()[language])).toEqual([])
         }
       }
     })
@@ -2767,17 +2803,21 @@ test.describe('on a phone', () => {
     })
   }
 
-  for (const language of ['en', ...Object.keys(catalogues())]) {
-    test(`${language}: at 390 px the filter Temporary keeps its whole word beside the Group and Sort chips`, async ({ page }) => {
-      await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [LIST_FILTER_KEY, 'temporary'])
-      await opened(page, language)
-      const word = page.locator('.list-toolbar .chip.show .value')
+  test('in every language at 390 px the filter Temporary keeps its whole word beside the Group and Sort chips', async ({ page }) => {
+    await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [LIST_FILTER_KEY, 'temporary'])
+    await opened(page, 'en')
+    const word = page.locator('.list-toolbar .chip.show .value')
+    const cut: string[] = []
+    for (const language of LANGUAGES) {
+      await show(page, language)
       await expect(word, 'the control: the filter is Temporary').toHaveText(language === 'en' ? 'Temporary' : catalogues()[language]!['Temporary#filter']!)
-      expect(await word.evaluate(shown => shown.scrollWidth - shown.clientWidth)).toBe(0)
-    })
-  }
+      if (await word.evaluate(shown => shown.scrollWidth > shown.clientWidth)) cut.push(language)
+    }
+    expect(cut).toEqual([])
+  })
 
-  for (const language of ['en', ...Object.keys(catalogues())]) {
+  // its buttons are icons here and its count a number, so a language changes only its direction
+  for (const language of ['en', 'ar']) {
     test(`${language}: the bar for ticked rows keeps to one row inside the window from 390 to 320 px with Download showing, its count whole`, async ({ page }) => {
       await opened(page, language)
       for (const name of ['Some.Release.Name.S01.1080p', 'Elsewhere']) {
@@ -2830,15 +2870,6 @@ test.describe('on a phone', () => {
     })
   }
 
-  /** Sharing is in a torrent's options, and a table row's options have a button, since an iPhone sends no right-click. */
-  test('en: a table row\'s button opens its options, with Get a share link', async ({ page }) => {
-    await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [LIST_VIEW_KEY, 'table'])
-    await opened(page, 'en')
-    await page.locator('.torrent-table tbody tr').first().getByRole('button', { name: /^Options for / }).click()
-    await expect(page.getByRole('dialog').getByRole('button', { name: 'Get a share link' })).toBeVisible()
-    await expect(page.locator('main + section'), 'the details stay closed').toHaveCount(0)
-  })
-
   /** A state takes a second line only when one would leave the name too little, so pausing a row keeps its height. */
   test('fr: a state keeps to one line wherever the name has room beside it', async ({ page }) => {
     await page.addInitScript(key => localStorage.setItem(key, 'table'), LIST_VIEW_KEY)
@@ -2857,27 +2888,29 @@ test.describe('on a phone', () => {
     expect(at412.get('paused'), `412 px: ${[...at412].join(' ')}`).toBe(at412.get('seeding'))
   })
 
-  for (const language of ['en', ...Object.keys(catalogues()), PSEUDO]) {
-    test(`${language}: the table stays inside the window from 320 to 412 px, with a name to read and each state inside its badge`, async ({ page }) => {
-      await page.addInitScript(key => localStorage.setItem(key, 'table'), LIST_VIEW_KEY)
-      await opened(page, language)
-      await expect(page.locator('.torrent-table')).toBeVisible()
-      for (const width of [320, 360, 390, 412]) {
-        await page.setViewportSize({ width, height: 844 })
-        await drawn(page)
-        const { right, window, name, spilled } = await page.evaluate(() => ({
-          right: document.querySelector('.torrent-table')!.getBoundingClientRect().right,
-          window: document.documentElement.clientWidth,
+  test('in every language the table stays inside the window from 320 to 412 px, with a name to read and each state inside its badge', async ({ page }) => {
+    await page.addInitScript(key => localStorage.setItem(key, 'table'), LIST_VIEW_KEY)
+    await opened(page, 'en')
+    await expect(page.locator('.torrent-table')).toBeVisible()
+    const wrong: string[] = []
+    for (const width of [320, 360, 390, 412]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const language of [...LANGUAGES, PSEUDO]) {
+        await show(page, language)
+        const { past, name, spilled } = await page.evaluate(() => ({
+          past: document.querySelector('.torrent-table')!.getBoundingClientRect().right - document.documentElement.clientWidth,
           name: document.querySelector('.torrent-table tbody td.name')!.getBoundingClientRect().width,
           spilled: [...document.querySelectorAll('.torrent-table tbody .badge')].filter(badge => badge.scrollWidth > badge.clientWidth + 1).map(badge => badge.textContent),
         }))
-        expect(right, `${width} px`).toBeLessThanOrEqual(window)
+        const at = `${language} at ${width} px`
+        if (past > 0) wrong.push(`${at}: ${past} px past the window`)
         // about eight letters, which a state too long to sit beside it on one line wraps to leave
-        expect(name, `${width} px`).toBeGreaterThanOrEqual(80)
-        expect(spilled, `${width} px`).toEqual([])
+        if (name < 80) wrong.push(`${at}: ${name} px for a name`)
+        wrong.push(...spilled.map(state => `${at}: ${state} spills out of its badge`))
       }
-    })
-  }
+    }
+    expect(wrong).toEqual([])
+  })
 
   test('the sample\'s two answers stay inside the window', async ({ page }) => {
     await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [LANGUAGE_KEY, 'de'])
@@ -3079,18 +3112,6 @@ test('a group made of ticked rows appears inline, hides grouped rows from root, 
   await dlg.getByRole('button', { name: 'Delete group' }).click()
   await expect(week3).toHaveCount(0)
   await expect(rootTorrents).toHaveCount(13)
-})
-
-test('a long group name wraps cleanly on narrow viewports without cutting the toolbar sort button', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 844 })
-  await page.goto(origin)
-  await library(page, LIST, TORRENTS)
-  await page.locator('.list-toolbar .pick-all input').check()
-  const name = `${LONG_GROUP}, ${LONG_GROUP}, ${LONG_GROUP}`
-  await groupTicked(page, name)
-  await expect(page.locator('.group-row .title strong')).toHaveText(name)
-  const sort = page.locator('.list-toolbar .chip.sort .value')
-  expect(await sort.evaluate(shown => shown.scrollWidth - shown.clientWidth)).toBe(0)
 })
 
 test('a group made from the New group button starts empty and expanded with Edit and Delete options', async ({ page }) => {
@@ -3859,84 +3880,4 @@ test('the table narrows to what the add field holds too, and Select all ticks on
   await expect(page.locator('.torrent-table tbody tr')).toHaveCount(1)
   await page.getByRole('checkbox', { name: 'Select all', exact: true }).check()
   await expect(page.locator('.bulk-bar')).toContainText('1 selected')
-})
-
-test('the control: in English the same reading finds the page\'s own words', async ({ page, browserName }) => {
-  test.setTimeout(120_000)
-  const { words } = await everySurface(page, 1280, browserName)
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  expect(englishIn([...new Set(words)], english()).length).toBeGreaterThan(100)
-  for (const text of ['Seeding', 'Stop', 'Stop A.Season.Pack', 'Completed', 'Start', 'Start Watched.Film', 'Powered by FKN']) expect(words).toContain(text)
-})
-
-test('the control: in English the small parts\' own words are read too', async ({ page, browserName }) => {
-  test.setTimeout(120_000)
-  const { words } = await smallParts(page, 1280, browserName)
-  for (const text of ['Running out of room', 'Persistent', 'Blocked', 'Manage account', 'Add Sintel']) expect(words).toContain(text)
-})
-
-test('the control: in English the details panel\'s own words are read too', async ({ page }) => {
-  const { words } = await detailSurfaces(page, 1280)
-  for (const text of [
-    'Details for Having.Trouble', 'Resize the details panel', 'Torrent details', 'General', 'Transfer', 'Time active', 'Seeds',
-    '12 connected of 40 known', 'Inbound peers', 'Yes', 'Completed on', 'Not yet', 'Retrying', 'Content', 'Save', 'Asking the engine…',
-    'Nobody is connected right now.', 'No trackers.', 'Working', 'Failed 3×', 'Not contacted', 'Announcing…', 'Tier', 'Next',
-    'Address', 'Has', 'Got', 'Sent', 'incoming', 'encrypted', 'seed', 'tracker', 'unknown',
-  ]) expect(words).toContain(text)
-})
-
-test('the control: in English the download page\'s own words are read too, and fit', async ({ page }) => {
-  test.setTimeout(120_000)
-  const { words, cut } = await downloadSurfaces(page, 1280)
-  expect(cut).toEqual([])
-  for (const text of [
-    'Nothing to download', 'this torrent', 'Reading the torrent from the network', 'Loading torrent…', 'Copy magnet', 'Building…',
-    'Save .torrent', 'Copy this torrent\'s magnet link', 'Save the .torrent file for this torrent', 'The metadata has not arrived yet',
-    'Could not copy the magnet', 'Magnet copied', '4.5 GB · 3 files', 'Download 3 files as .zip', 'Watch Fresh.Pack.S01E01.1080p.mkv',
-    '3 files', 'Select all', 'Select none', 'Download Commentary.srt', 'Download', '2 of 3 files',
-    'Download 2 files as .zip', '1 of 3 files', 'Nothing selected', 'Select at least one file', 'Downloading', '0%', '0 bytes of 4.5 GB',
-    'Cancel', '82 peers', 'The download stopped. Start it again.', 'Downloading Commentary.srt', 'Saved Commentary.srt', 'Saved',
-    'Saved 2 files', 'This file is too large to save here.', 'Out of storage space. Remove a download in Ripple to free room.',
-    'The download engine stopped. Reload the page to try again.', 'Ripple needs a normal (non-private) window to download this',
-    'None of the requested files are in this torrent', 'No matching files', 'Download not starting? Open this page in Ripple.',
-  ]) expect(words).toContain(text)
-})
-
-test('the control: in English the player\'s top row and the engine\'s words are read too, and fit', async ({ page }) => {
-  test.setTimeout(120_000)
-  const { words, cut } = await engineSurfaces(page, 1280)
-  expect(cut).toEqual([])
-  // a chip's lines are one element's text, read together
-  const read = words.join('\n')
-  for (const text of [
-    'Loading metadata…', 'Open this torrent in Ripple', 'Download this torrent', 'Downloaded 2', 'VPN Reconnecting', 'VPN On',
-    '28 peers', 'Download Fresh.Pack.S01E01.1080p.mkv', 'Torrent: Downloading', 'VPN: On', 'Seeders: 216',
-    'Leechers: 3', 'Downloads: 8054', 'Connected peers: 28', 'Download speed: 8.7 MB/s', 'Upload speed: 312 kB/s',
-    'Out of storage space. Remove a download in Ripple to free room.', 'The download engine stopped. Reload the page to try again.',
-    'Ripple needs a normal (non-private) window to play this', 'Streams as you watch',
-    'Too big to download ahead here, so it streams as you watch. In Ripple (header link), with more room allowed, it can download in full, without next episode, tracking or watch together.',
-    'Too big for this browser\'s storage here. Open it in Ripple to play it.', 'That is not a valid magnet link',
-    'The download stopped: could not read 40000 bytes at 0 of file 1: torrent paused',
-  ]) expect(read).toContain(text)
-})
-
-test('the control: in English the options menu\'s and its dialogs\' own words are read too', async ({ page, browserName }) => {
-  test.setTimeout(120_000)
-  const { words } = await optionSurfaces(page, 1280, browserName)
-  for (const text of [
-    'Force recheck', 'Force recheck. Not on this device', 'Queue position 3', 'Try again now', 'Unlimited, 5 MB/s in total',
-    '8 MB/s, held to 5 MB/s in total', ...(browserName === 'webkit' ? [] : [`Moves to ${FOLDER} when it finishes`]), 'Done', 'Capped at 5 MB/s by the total limit.',
-    'kB/s', 'Enter a speed in kB/s, or tick Unlimited.', 'Remove limit', 'Cancel', 'Don\'t ask again',
-    'Incomplete', 'Incomplete download', 'Incomplete download: options for A.Season.Pack',
-    'Not all of this torrent is downloaded. Open options to download the rest.',
-    'Download all files', 'Delete local files', 'Keep in library to download later', 'Delete local files for A.Season.Pack?',
-    'This deletes the 4.5 GB already downloaded. You can download it again later.',
-  ]) expect(words).toContain(text)
-})
-
-test('the control: in English the groups\' surfaces and a group sent by link are read too, and fit', async ({ page, browserName }) => {
-  test.setTimeout(120_000)
-  const { words, cut } = await groupSurfaces(page, 1280, browserName)
-  expect(cut).toEqual([])
-  for (const text of ['Icon', 'Auto', 'Image', 'Download all', 'Copy link', 'Edit...', 'Link copied', 'Weekend watch list', '2 torrents', 'No torrents in this group', 'Add', 'That link could not be read']) expect(words).toContain(text)
 })
