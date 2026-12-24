@@ -81,16 +81,15 @@ jobs:
   # these are deterministic, so they can gate a push.
   e2e-local:
     runs-on: ubuntu-24.04
-    # In two jobs: every language's layouts are half of it (27 of 54 minutes, 2026-12-21). A new spec joins the second.
+    # Every language's layouts are half of it, and a new spec joins the second half. On eight machines, three tests at a time:
+    # one after the other they took two machines half an hour each (2026-12-25), and most of a test is waiting, as its
+    # browser reaches no relay (tests/offline.ts) and each engine start waits out the 8 s port reservation.
     strategy:
       fail-fast: false
       matrix:
         part: [--grep home-language, --grep-invert home-language]
-    # 45, not 30: its browser reaches no relay (tests/offline.ts), so each engine start waits out the 8 s port
-    # reservation, about 8 minutes a run over the 27 the job took with the network (2026-11-15).
-    # 75, not 45: on 2026-11-18 the runner's apt mirror served at 65 to 90 kB/s, so Playwright's deps and
-    # ffmpeg took 12 to 17 minutes before a test ran (20 s on a good day), twice in a row, and both runs were cancelled.
-    timeout-minutes: 75
+        shard: [1, 2, 3, 4]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,7 +104,8 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # tests/volume-normalizer.spec.ts builds its episode with ffmpeg, as media-player's CI does its fixtures
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: npm run test:e2e:local -- ${{ matrix.part }}
+      # by test and not by file, as one file holds half of them
+      - run: npm run test:e2e:local -- ${{ matrix.part }} --fully-parallel --workers=3 --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
