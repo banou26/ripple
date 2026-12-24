@@ -94,6 +94,8 @@ const style = css`
     .body { flex: auto; }
     .group:has(.files) { flex: 1 0 auto; }
     .files { flex: 1 0 180px; }
+    /* a line of its own before the list is there, and whatever is picked: on it or off it, the list below would move */
+    .bulk .count { flex: 1 0 100%; min-height: 1lh; line-height: 1.5; text-align: end; }
   }
 
   .file {
@@ -308,19 +310,17 @@ export const AddTorrentDialog = ({
             <div className="bulk">
               <button className="small" disabled={!ready} onClick={() => onChoices(selectAll(choices, files))}>{intl.formatMessage({ id: 'Select all', defaultMessage: 'Select all' })}</button>
               <button className="small" disabled={!ready} onClick={() => onChoices(selectNone(choices))}>{intl.formatMessage({ id: 'Select none', defaultMessage: 'Select none' })}</button>
-              {ready && (
-                <span className="count">
-                  {intl.formatMessage({
-                    id: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
-                    defaultMessage: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
-                  }, {
-                    selected: getHumanReadableByteString(selected, true),
-                    total: getHumanReadableByteString(total, true),
-                    picked: choices.files.length,
-                    count: files.length,
-                  })}
-                </span>
-              )}
+              <span className="count">
+                {ready && intl.formatMessage({
+                  id: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
+                  defaultMessage: '{count, plural, one {{selected} of {total}, {picked} of {count} files} other {{selected} of {total}, {picked} of {count} files}}',
+                }, {
+                  selected: getHumanReadableByteString(selected, true),
+                  total: getHumanReadableByteString(total, true),
+                  picked: choices.files.length,
+                  count: files.length,
+                })}
+              </span>
             </div>
             <div className="files">
               {!ready && <p className="waiting">{intl.formatMessage({ id: 'Loading the file list...', defaultMessage: 'Loading the file list...' })}</p>}

@@ -830,6 +830,31 @@ describe('the download route', () => {
       saved.settle?.resolve()
     })
 
+    it('keeps the peers and the speed in place while both change', async () => {
+      saved.holds = true
+      const screen = await mount('&files=2')
+      await screen.getByRole('button', { name: 'Download', exact: true }).click()
+      await expect.poll(() => screen.container.querySelectorAll('.swarm .item')).toHaveLength(2)
+      // where the peers end and the speed begins
+      const places = () => {
+        const [peers, speed] = [...screen.container.querySelectorAll('.swarm .item')].map((item) => {
+          const drawn = document.createRange()
+          drawn.selectNodeContents(item)
+          return drawn.getBoundingClientRect()
+        })
+        return [Math.round(peers!.right), Math.round(speed!.left)]
+      }
+      const before = places()
+      for (const [numPeers, displayDownloadRate] of [[1, 0], [9, 900], [132, 65_500], [7, 13_100_000]] as const) {
+        const { status, ...rest } = torrent().snapshot!
+        state.current = torrent({ snapshot: { ...rest, status: { ...status!, numPeers }, displayDownloadRate } })
+        await screen.rerender(await downloadPage('&files=2'))
+        await expect.element(screen.getByTestId('swarm')).toHaveTextContent(new RegExp(`^${numPeers} peer`))
+        expect(places(), `${numPeers} peers, ${displayDownloadRate} B/s`).toEqual(before)
+      }
+      saved.settle?.resolve()
+    })
+
     it('counts only the active job\'s files when showing overall progress for a multi-file zip', async () => {
       saved.holds = true
       const screen = await mount()

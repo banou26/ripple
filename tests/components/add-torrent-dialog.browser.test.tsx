@@ -214,6 +214,23 @@ describe('the add dialog before its file list is there', () => {
     }
   })
 
+  it('keeps the list where it is on a phone as it comes in, and whatever is picked', async () => {
+    onTestFinished(() => page.viewport(1280, 720))
+    await page.viewport(390, 844)
+    const list = files(...Array.from({ length: 12 }, () => 129_300_000))
+    const Asked = ({ here }: { here: TorrentFile[] }) => {
+      const [choices, setChoices] = useState(() => defaultChoices({ files: list, location: 'browser' }))
+      return <IntlRoot><AddTorrentDialog name="Film" files={here} choices={choices} onChoices={setChoices} onConfirm={() => {}} onCancel={() => {}}/></IntlRoot>
+    }
+    const top = () => document.querySelector('.files')!.getBoundingClientRect().top
+    const screen = await render(<Asked here={[]}/>)
+    const before = top()
+    await screen.rerender(<Asked here={list}/>)
+    expect([document.querySelector('.count')!.textContent, top()]).toEqual(['1.55 GB of 1.55 GB, 12 of 12 files', before])
+    await screen.getByRole('button', { name: 'Select none' }).click()
+    await expect.poll(() => [document.querySelector('.count')!.textContent, top()]).toEqual(['0 B of 1.55 GB, 0 of 12 files', before])
+  })
+
   // on a phone the count of files comes in on a line of its own, or two: Add went down by 13 px
   it('keeps them in place in every language and width', async () => {
     onTestFinished(() => page.viewport(1280, 720))

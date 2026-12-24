@@ -303,14 +303,14 @@ const style = css`
 
   .swarm {
     display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 6px 18px;
+    gap: 18px;
     color: ${TEXT_FAINT};
     font-size: 0.8rem;
     font-variant-numeric: tabular-nums;
 
-    .item { display: flex; align-items: center; gap: 5px; }
+    /* side by side from the middle outwards, or both would move at each figure, twice a second */
+    .item { flex: 1; display: flex; align-items: center; gap: 5px; }
+    .item:first-of-type { justify-content: flex-end; }
     svg { width: 14px; height: 14px; }
   }
 
