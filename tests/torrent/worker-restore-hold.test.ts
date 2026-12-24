@@ -22,6 +22,7 @@ const STARTED = '7'.repeat(40)
 const STARTED_SAVED = '8'.repeat(40)
 const SAMPLE = DEMO_SAVE_PATH.slice(-40)
 const UPLOAD = 1
+const MANAGED = 32
 const MiB = 1024 * 1024
 
 // the engine's rules from worker-hold-upload.test.ts: calls land in order from the add on, a hash keeps
@@ -87,7 +88,9 @@ vi.mock('libtorrent-wasm', async () => {
         : engine.paused.has(h) ? { ...running, paused: true, autoManaged: false } : running),
       files: (h: number) => (engine.registered.has(h) && engine.withMeta.has(hashOf(h)!) ? layout : null),
       setFlags: (h: number, flags: number, mask: number) => {
-        if (!added(h) || !(mask & UPLOAD) || engine.upload.has(h) === !!(flags & UPLOAD)) return
+        if (!added(h)) return
+        if (mask & MANAGED) engine.log.push(`${hashOf(h)} ${flags & MANAGED ? 'back in' : 'past'} the queue`)
+        if (!(mask & UPLOAD) || engine.upload.has(h) === !!(flags & UPLOAD)) return
         if (flags & UPLOAD) engine.upload.add(h); else engine.upload.delete(h)
         engine.log.push(`${hashOf(h)} upload ${flags & UPLOAD ? 'on' : 'off'}`)
       },
@@ -110,7 +113,7 @@ vi.mock('libtorrent-wasm', async () => {
       setUploadLimit: () => {},
     }),
     PRIORITY: { skip: 0 },
-    TORRENT_FLAG: { uploadMode: UPLOAD },
+    TORRENT_FLAG: { uploadMode: UPLOAD, paused: 16, autoManaged: MANAGED },
   }
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
@@ -172,8 +175,9 @@ it('holds a temporary torrent restored under /cache or with no saved state until
     expect(engine.log.find((line) => line.startsWith(hash)), hash).toBe(`${hash} upload on`)
   }
   await pumps(2)
-  for (const hash of [PARKED, WATCHED, KEPT, REMOVED, LEGACY]) expect(of(hash), hash).toEqual(['upload on'])
-  // a .torrent or a saved state brings its layout, so the first pump parks it
+  // a page may wait for the file list of these, and three downloads fill the engine's queue
+  for (const hash of [PARKED, WATCHED, KEPT, REMOVED, LEGACY]) expect(of(hash), hash).toEqual(['upload on', 'past the queue'])
+  // a .torrent or a saved state brings its layout, so the first pump parks it, and nothing starts it before
   for (const hash of [FROM_FILE, SAVED]) expect(of(hash), hash).toEqual(['upload on', 'pause', 'upload off', 'save plain'])
   // one the person paused runs until a pump pauses it, so it is held too
   expect(of(PAUSED)).toEqual(['upload on', 'pause'])
@@ -184,7 +188,7 @@ it('holds a temporary torrent restored under /cache or with no saved state until
 
   engine.withMeta.add(PARKED)
   await vi.waitFor(() => expect(of(PARKED)).toContain('save plain'), { timeout: 2_000 })
-  expect(of(PARKED)).toEqual(['upload on', 'pause', 'upload off', 'save plain'])
+  expect(of(PARKED)).toEqual(['upload on', 'past the queue', 'back in the queue', 'pause', 'upload off', 'save plain'])
   // saved from, as one file chosen or Download all on the download page reads it
   rig.send({ type: 'read', id: 'save', handle: handleOf(PARKED), fileIndex: 0, offset: 0, len: 1024, viewer: 'page:1' })
   await vi.waitFor(() => expect(of(PARKED)).toContain('resume'))
@@ -196,10 +200,10 @@ it('holds a temporary torrent restored under /cache or with no saved state until
 it('lets a player watching it have it at once: out of upload mode before its metadata, and never parked', async () => {
   rig.send({ type: 'watch', viewer: 'player:1', handle: handleOf(WATCHED), fileIndex: 1, fromOffset: 0 })
   // not at the layout: a torrent in upload mode drops every seed the moment its metadata lands
-  await vi.waitFor(() => expect(of(WATCHED)).toEqual(['upload on', 'upload off']), { timeout: 2_000 })
+  await vi.waitFor(() => expect(of(WATCHED)).toEqual(['upload on', 'past the queue', 'upload off']), { timeout: 2_000 })
   engine.withMeta.add(WATCHED)
   await pumps(2)
-  expect(of(WATCHED)).toEqual(['upload on', 'upload off'])
+  expect(of(WATCHED)).toEqual(['upload on', 'past the queue', 'upload off'])
 })
 
 it('takes one the library keeps before its metadata out of upload mode', async () => {
@@ -208,7 +212,7 @@ it('takes one the library keeps before its metadata out of upload mode', async (
   engine.withMeta.add(KEPT)
   await vi.waitFor(() => expect(of(KEPT)).toContain('upload off'), { timeout: 2_000 })
   await pumps(1)
-  expect(of(KEPT)).toEqual(['upload on', 'upload off'])
+  expect(of(KEPT)).toEqual(['upload on', 'past the queue', 'back in the queue', 'upload off'])
 })
 
 // the person's resume outranks the park of a temporary torrent nobody watches
@@ -232,7 +236,7 @@ it('brings one the person started back running and out of upload mode, with or w
   }
   await pumps(2)
   for (const hash of [STARTED, STARTED_SAVED]) {
-    expect(of(hash), hash).toEqual(['upload on', 'upload off'])
+    expect(of(hash), hash).toEqual(['upload on', 'upload off', 'past the queue', 'back in the queue'])
     expect(engine.paused.has(handleOf(hash)) || engine.upload.has(handleOf(hash)), hash).toBe(false)
   }
 })

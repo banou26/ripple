@@ -118,7 +118,8 @@ export const restoreList = async (session: Session) => {
       const resumed = !addFailed(h)
       if (!resumed && bytes?.byteLength) h = session.addTorrentFile(bytes, savePath)
       // never a private one by its bare magnet, which asks the public DHT
-      if (addFailed(h) && !isPriv) h = addMagnet(session, e.magnet, savePath)
+      const bare = addFailed(h) && !isPriv
+      if (bare) h = addMagnet(session, e.magnet, savePath)
       if (addFailed(h)) {
         e.started = false
         changed = true
@@ -152,6 +153,8 @@ export const restoreList = async (session: Session) => {
       if (e.ephemeral && !isNativeSavePath(savePath) && (!resumed || isCacheSavePath(savePath))) {
         holdingUpload.add(h)
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
+        // the others have their file list, and the first pump parks them
+        if (bare) applyViewing(h)
       }
     }
     for (const e of list) await restore(e).catch((err) => { console.error('[worker] restore failed', err) })
@@ -363,6 +366,7 @@ export const addFromMagnet = async (session: Session, m: Message) => {
       if (ephemeral) {
         holdingUpload.add(h)
         session.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
+        applyViewing(h)
       }
     }
     recovery.hold(h, Date.now())

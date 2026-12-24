@@ -1,4 +1,5 @@
-// A page-added torrent asks for no piece between its add and the pump that parks it, and saves no blob that asks for none.
+// A page-added torrent asks for no piece between its add and the pump that parks it, saves no blob that asks for none, and
+// waits for its file list outside the engine's queue, which three downloads can fill.
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
@@ -8,6 +9,7 @@ const AGAIN = 'f'.repeat(40)
 const WATCHED = 'a'.repeat(40)
 const KEPT = 'b'.repeat(40)
 const UPLOAD = 1
+const MANAGED = 32
 const MiB = 1024 * 1024
 
 // the fake keeps the engine's three rules this depends on: a call lands in the order it was made,
@@ -61,7 +63,9 @@ vi.mock('libtorrent-wasm', async () => {
       files: (h: number) => (engine.registered.has(h) && engine.withMeta.has(hashOf(h)!) ? layout : null),
       // like libtorrent: a removed torrent ignores it, and an unchanged flag changes nothing
       setFlags: (h: number, flags: number, mask: number) => {
-        if (!added(h) || !(mask & UPLOAD) || engine.upload.has(h) === !!(flags & UPLOAD)) return
+        if (!added(h)) return
+        if (mask & MANAGED) engine.log.push(`${hashOf(h)} ${flags & MANAGED ? 'back in' : 'past'} the queue`)
+        if (!(mask & UPLOAD) || engine.upload.has(h) === !!(flags & UPLOAD)) return
         if (flags & UPLOAD) engine.upload.add(h); else engine.upload.delete(h)
         engine.log.push(`${hashOf(h)} upload ${flags & UPLOAD ? 'on' : 'off'}`)
       },
@@ -80,7 +84,7 @@ vi.mock('libtorrent-wasm', async () => {
       setSequential: () => {},
     }),
     PRIORITY: { skip: 0 },
-    TORRENT_FLAG: { uploadMode: UPLOAD },
+    TORRENT_FLAG: { uploadMode: UPLOAD, paused: 16, autoManaged: MANAGED },
   }
 })
 vi.mock('../../src/torrent/hybrid-storage', async (importOriginal) => ({
@@ -106,13 +110,13 @@ const add = async (hash: string, hold: boolean, ephemeral = true) => {
 const of = (hash: string) => engine.log.filter((line) => line.startsWith(hash)).map((line) => line.slice(41))
 const saved = (hash: string) => of(hash).filter((line) => line.startsWith('save'))
 
-it('holds a page-added torrent in upload mode from its add to the pump that parks it, and out of every resume blob', async () => {
+it('holds a page-added torrent in upload mode, past the queue, from its add to the pump that parks it, and out of every resume blob', async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
   const h = await add(HELD, true)
 
   // before any pump has seen it: the metadata can land before the next one
-  expect(of(HELD)[0]).toBe('upload on')
+  expect(of(HELD).slice(0, 2)).toEqual(['upload on', 'past the queue'])
   // a page closing now flushes every torrent's resume data
   rig.send({ type: 'flush-resume' })
   await vi.waitFor(() => expect(of(HELD).filter((line) => line === 'pump').length).toBeGreaterThan(1), { timeout: 2_000 })
@@ -121,7 +125,7 @@ it('holds a page-added torrent in upload mode from its add to the pump that park
   await vi.waitFor(() => expect(saved(HELD).length).toBeGreaterThan(0), { timeout: 2_000 })
   // parked, then out of upload mode, then the park's blob: never a moment with the layout, running
   // and asking, and never a blob that comes back in upload mode
-  expect(of(HELD).filter((line) => line !== 'pump')).toEqual(['upload on', 'pause', 'upload off', 'save plain'])
+  expect(of(HELD).filter((line) => line !== 'pump')).toEqual(['upload on', 'past the queue', 'back in the queue', 'pause', 'upload off', 'save plain'])
   expect(rig.of('worker-error')).toEqual([])
 }, 20_000)
 
@@ -151,9 +155,11 @@ it('takes a held torrent the library keeps before its metadata out of upload mod
   const h = await add(KEPT, true)
   await vi.waitFor(() => expect(engine.upload.has(h)).toBe(true), { timeout: 2_000 })
   expect(await add(KEPT, false, false)).toBe(h)
+  // a download of the library's own waits its turn, with its file list or without
+  await vi.waitFor(() => expect(of(KEPT)).toContain('back in the queue'), { timeout: 2_000 })
 
   engine.withMeta.add(KEPT)
   await vi.waitFor(() => expect(of(KEPT)).toContain('upload off'), { timeout: 2_000 })
-  expect(of(KEPT)).not.toContain('pause')
+  expect(of(KEPT).filter((line) => line !== 'pump')).toEqual(['upload on', 'past the queue', 'back in the queue', 'upload off'])
   expect(rig.of('worker-error')).toEqual([])
 })

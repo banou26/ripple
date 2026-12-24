@@ -8,6 +8,7 @@ type HandleControl = {
   stop?: StopReason
   userStarted?: boolean
   forced?: boolean
+  /** Somebody watches it, or waits for the list of its files. */
   watchedPastQueue?: boolean
   seedBypass?: boolean
 }

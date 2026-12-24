@@ -446,12 +446,16 @@ export const applyViewing = (h: number) => {
   const active = activeViewers(h)
   if (!active.length) {
     headFirst.delete(h)
+    const files = session.files(h)
+    // a page waits for the file list of a temporary one, and the queue would keep it behind three other downloads
+    if (!files && canAutoParkEphemeral(h)) {
+      if (setCtrlFlag(h, 'watchedPastQueue', true)) run(h)
     // before the park below, which would otherwise be undone: the queue starts a paused torrent it manages
-    if (setCtrlFlag(h, 'watchedPastQueue', false) && !isForced(h) && !isStoppedOnPurpose(h)) {
+    } else if (setCtrlFlag(h, 'watchedPastQueue', false) && !isForced(h) && !isStoppedOnPurpose(h)) {
       session.setFlags(h, TORRENT_FLAG.autoManaged, TORRENT_FLAG.autoManaged)
     }
     // `prioritizePieces` needs the layout, and a paused torrent connects to nobody, so it would never get one
-    if (!session.files(h)) { pendingViewing.add(h); return }
+    if (!files) { pendingViewing.add(h); return }
     pendingViewing.delete(h)
     windows.delete(h)
     trickle(h)
