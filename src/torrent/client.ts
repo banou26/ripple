@@ -275,12 +275,10 @@ const workerTransport: TransportFactory = (host: TransportHost): Transport => {
     : new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'direct' })
   // the abort on destroy is load-bearing: a leaked relay neuters MessagePorts meant for the next worker
   const relayAbort = new AbortController()
-  // Caught, since without the bridge every socket call in the worker parks with no error. Not with the VPN off: that
-  // engine must not be able to reach the relay.
-  if (onVpn) {
-    relayWorker(worker, { unregisterSignal: relayAbort.signal })
-      .catch((e: unknown) => host.error(`relayWorker: ${e instanceof Error ? e.message : String(e)}`, true))
-  }
+  // Caught, since without the bridge every socket call in the worker parks with no error. With the VPN off it carries the
+  // engine's question for the person's own connection alone (`ownSockets`), and the engine runs on without an answer.
+  relayWorker(worker, { unregisterSignal: relayAbort.signal })
+    .catch((e: unknown) => { if (onVpn) host.error(`relayWorker: ${e instanceof Error ? e.message : String(e)}`, true) })
   // a worker has no WebRTC, so with the VPN off it asks this page for its connections
   let closeLinks = () => {}
   const onError = (e: ErrorEvent) => host.error(`${e.message} (${e.filename}:${e.lineno})`, false)

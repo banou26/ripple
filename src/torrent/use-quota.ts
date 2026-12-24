@@ -11,7 +11,7 @@ export type QuotaStatus = Awaited<ReturnType<typeof relayQuota>>
 export const useQuota = (active: boolean): QuotaStatus | null => {
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
   // the stored choice until an engine has said, since the first poll asks before that
-  const metered = (useEngineTransport() ?? (vpnOn() ? 'relay' : 'direct')) !== 'direct'
+  const metered = (useEngineTransport() ?? (vpnOn() ? 'relay' : 'direct')) === 'relay'
   useEffect(() => {
     if (!active || !metered) return
     let cancelled = false

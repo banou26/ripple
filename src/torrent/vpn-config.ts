@@ -24,5 +24,8 @@ export const ICE_SERVERS = RIG_TRACKER ? [] : [{ urls: `stun:${STUN_HOST}:19302`
 /** What the browser reaches by itself with the VPN off. Each sees the person's IP address: the privacy page names all. */
 export const VPN_OFF_HOSTS = [...TRACKER_HOSTS, STUN_HOST]
 
-/** What carries an engine's peer connections: FKN's relay, or the browser itself with the VPN off. */
-export type EngineTransport = 'relay' | 'direct'
+/**
+ * What carries an engine's peer connections: FKN's relay, or with the VPN off the browser's own WebRTC alone (`direct`),
+ * and in FKN Desktop ordinary connections of the person's own beside it (`device`).
+ */
+export type EngineTransport = 'relay' | 'direct' | 'device'

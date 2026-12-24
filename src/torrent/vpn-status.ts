@@ -9,7 +9,7 @@ import { intl } from '../i18n'
  * - `on`: the relay reserved a port and a listener is up on it. The port alone proves nothing: it stays for the whole
  *   session, tunnel or not.
  * - `unreachable`: neither, or a listener healing for a minute. The engine goes on retrying.
- * - `off`: the person's choice. The peers are the browser's own WebRTC connections.
+ * - `off`: the person's choice. Peers see their own address.
  * - `waiting`: the engine has yet to follow the choice, which waits while a page saves a file.
  */
 export type VpnState = 'on' | 'healing' | 'unreachable' | 'off' | 'waiting'
@@ -40,7 +40,7 @@ export const vpnLabels = (): string[] => Object.values(LABEL).map((label) => int
 export const vpnStatus = (reachable: Reachability | null, transport?: EngineTransport | null, wanted?: boolean): VpnStatus | null => {
   const answer = (state: VpnState, detail: string | null = null): VpnStatus => ({ state, label: intl.formatMessage(LABEL[state]), detail })
   if (wanted !== undefined && transport && (transport === 'relay') !== wanted) return answer('waiting')
-  if (transport === 'direct') return answer('off')
+  if (transport && transport !== 'relay') return answer('off')
   if (!reachable) return null
   const state = engineVpnState(reachable)
   if (state === 'healing') return reachable.healingLong ? answer('unreachable') : answer('healing')

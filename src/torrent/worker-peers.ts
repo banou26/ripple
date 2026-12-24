@@ -6,7 +6,7 @@ import { NO_INBOUND, countInbound } from './inbound'
 import type { WebrtcPeers } from './webrtc-peers'
 import { WEBRTC_PEERS } from './vpn-config'
 import { directPeers, relayPeers } from './webrtc-peers'
-import { relay, session, plugins, handles, byHandle, recovery, post, ephemeralHandles, planByHandle, viewers } from './worker-state'
+import { vpn, sockets, transport, session, plugins, handles, byHandle, recovery, post, ephemeralHandles, planByHandle, viewers } from './worker-state'
 import { isStoppedOnPurpose, run } from './worker-control'
 import { reading } from './worker-magnet'
 import { activeViewers } from './worker-viewing'
@@ -44,10 +44,10 @@ export const pollPeers = (live: Session, now: number) => {
   }
 }
 
-// with no relay each ask of libtorrent's own trackers fails at once on the offline host, which says nothing about them
+// with no way to libtorrent's own trackers each ask fails at once, which says nothing about them
 const notContacted = (tracker: TrackerInfo): TrackerInfo => ({ ...tracker, message: '', fails: -1, updating: false, nextAnnounceIn: -1 })
 // the WebSocket trackers WebRTC peers are found through are no trackers of libtorrent's, so its list lacks them
-export const withWebrtcTrackers = (h: number, own: TrackerInfo[]) => [...(relay ? own : own.map(notContacted)), ...webrtc?.trackers(h) ?? []]
+export const withWebrtcTrackers = (h: number, own: TrackerInfo[]) => [...(transport() === 'direct' ? own.map(notContacted) : own), ...webrtc?.trackers(h) ?? []]
 
 export let webrtc: WebrtcPeers | null = null
 export let closing = false
@@ -55,13 +55,13 @@ export let closing = false
 export const closeSockets = async () => {
   closing = true
   webrtc?.close()
-  await relay?.close()
+  await sockets.close()
 }
 
 /** Only once a torrent is to run: behind the relay it takes a 1 MB file, a socket and a connection. */
 export const findWebrtcPeers = () => {
   if (!WEBRTC_PEERS || webrtc || closing || !session || !(reading.size || handles.some((h) => !isStoppedOnPurpose(h)))) return
-  webrtc = relay ? relayPeers(session, relay) : directPeers(session, post)
+  webrtc = vpn ? relayPeers(session, sockets) : directPeers(session, post)
 }
 
 // libtorrent keeps auto_managed through an error and Ripple's own pause clears it, so paused, autoManaged and no error

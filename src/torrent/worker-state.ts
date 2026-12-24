@@ -8,12 +8,14 @@ import type { Said } from '../i18n/said'
 import type { EngineTransport } from './vpn-config'
 import { pluginPeers } from './plugin-peers'
 import { WEBRTC_PEERS } from './vpn-config'
-import { relaySockets } from './relay-sockets'
+import { ownSockets, relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
 
-/** The page names the worker `direct` when the VPN is off: no relay behind the engine, every peer a WebRTC one. */
-export const transport: EngineTransport = WEBRTC_PEERS && self.name === 'direct' ? 'direct' : 'relay'
-export const relay = transport === 'relay' ? relaySockets() : null
+/** The page names the worker `direct` when the VPN is off. */
+export const vpn = !(WEBRTC_PEERS && self.name === 'direct')
+const own = vpn ? null : ownSockets()
+export const sockets = own ?? relaySockets()
+export const transport = (): EngineTransport => !own ? 'relay' : own.open() ? 'device' : 'direct'
 
 export let session: Session | null = null
 export const setSession = (live: Session) => { session = live }
@@ -49,8 +51,8 @@ export const magnetByHandle = byHandle<string>()
 export const infoHashByHandle = byHandle<string>()
 export const savePathByHandle = byHandle<string>()
 
-// with no relay, a torrent that finds no WebRTC peer is ordinary, and kicking it only tells its trackers stopped
-export const recovery = createRecoveryTracker(transport === 'relay')
+// a torrent that finds no WebRTC peer is ordinary where there are no others, and kicking it only tells its trackers stopped
+export const recovery = createRecoveryTracker(() => transport() !== 'direct')
 
 // the engine's -1 (empty input) and -2 (unparseable) come back as the top of the unsigned range
 export const addFailed = (handle: number) => handle >= 0xFFFFFF00

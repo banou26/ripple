@@ -796,8 +796,8 @@ const Home = () => {
               <VpnSwitch reachable={reachable} transport={transport} quota={quota}/>
               {torrents.length > 0 && (
                 <>
-                  {/* with the VPN off nothing passes through the relay, so nobody can dial in through it, and the DHT is off */}
-                  {transport !== 'direct' && <ConnectionStat reachable={reachable} inboundNow={inboundNow} account={account}/>}
+                  {/* nobody can dial in with the VPN off, and the DHT takes sockets that only FKN Desktop then gives */}
+                  {(transport ?? 'relay') === 'relay' && <ConnectionStat reachable={reachable} inboundNow={inboundNow} account={account}/>}
                   {transport !== 'direct' && dhtNodes !== null && <DhtStat nodes={dhtNodes}/>}
                   {storage && <StorageStat storage={storage} low={lowStorage}/>}
                   {quota && <QuotaStat quota={quota}/>}

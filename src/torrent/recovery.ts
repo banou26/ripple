@@ -54,8 +54,8 @@ export type RecoveryTracker = {
   retain: (handles: Set<number>) => void
 }
 
-/** `stalls` false never reads a torrent with no peers as stalled: only one that stopped is retried. */
-export const createRecoveryTracker = (stalls = true): RecoveryTracker => {
+/** While `stalls` says no, a torrent with no peers is never read as stalled: only one that stopped is retried. */
+export const createRecoveryTracker = (stalls = () => true): RecoveryTracker => {
   const entries = new Map<number, Entry>()
   const progress = new Map<number, { totalDone: number, at: number }>()
   const messages = new Map<number, string>()
@@ -106,7 +106,7 @@ export const createRecoveryTracker = (stalls = true): RecoveryTracker => {
         status.paused
           ? 'stopped'
           // no peers either: a magnet fetching metadata holds totalDone at 0, and the kick disconnects every peer
-          : stalls && ACTIVE_STATES.has(status.state) && status.numPeers === 0 && status.downloadRate === 0 && now - since >= STALL_MS
+          : stalls() && ACTIVE_STATES.has(status.state) && status.numPeers === 0 && status.downloadRate === 0 && now - since >= STALL_MS
             ? 'stalled'
             : null
 

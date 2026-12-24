@@ -495,12 +495,12 @@ export const rippleFor = (
       await waitForState(client)
       const transport = peek<EngineTransport>(client.onTransport, tab.vpn() ? 'relay' : 'direct')
       const reach = peek<Reachability | null>(client.onReachable, null)
-      const direct = transport === 'direct'
-      const reachable = !direct && !!reach && reach.listenFailed.length === 0 && Boolean(reach.port) && (reach.portOpen ?? true)
-      const inbound = direct ? 0 : peek(client.onInboundNow, NO_INBOUND).total
-      const dhtNodes = direct ? 0 : peek(client.onDhtNodes, 0)
+      const relay = transport === 'relay'
+      const reachable = relay && !!reach && reach.listenFailed.length === 0 && Boolean(reach.port) && (reach.portOpen ?? true)
+      const inbound = relay ? peek(client.onInboundNow, NO_INBOUND).total : 0
+      const dhtNodes = peek(client.onDhtNodes, 0)
       const storageFull = Boolean(peek<StorageFull>(client.onStorageFull, false))
-      return { transport, reachable, inbound, dhtNodes, storageFull }
+      return { transport: relay ? 'relay' : 'direct', reachable, inbound, dhtNodes, storageFull }
     },
     serveChanged: async () => {
       await need('serve')

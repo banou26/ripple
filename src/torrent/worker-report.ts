@@ -141,7 +141,7 @@ const inspectDetail = (now: number): TorrentDetail | null => {
 export const postState = () => {
   const detail = inspectDetail(Date.now())
   post({
-    type: 'state', torrents: snapshot(), transport, reachable: session!.reachable(), inboundNow, dhtNodes,
+    type: 'state', torrents: snapshot(), transport: transport(), reachable: session!.reachable(), inboundNow, dhtNodes,
     detail, rateLimits: { ...sessionLimits },
   }, detail?.availability ? [detail.availability.buffer] : [])
 }

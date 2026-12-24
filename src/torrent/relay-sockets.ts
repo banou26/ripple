@@ -1,22 +1,29 @@
 import * as fknNet from '@fkn/lib/net'
 import * as fknDgram from '@fkn/lib/dgram'
+import { lookup as fknLookup } from '@fkn/lib/dns'
 import { offlineHost } from 'libtorrent-wasm'
 
 const CLOSE_MS = 1_000
+const ASK_AGAIN_MS = 60_000
 
 /** Any of FKN's servers. In FKN Desktop, a call that names none may leave over the person's own connection. */
-export const FKN_SERVERS = { relay: {} }
+const FKN_SERVERS = { relay: {} }
+/** The person's own connection and none of FKN's servers. FKN Desktop gives it, and a browser refuses it. */
+const OWN_CONNECTION = { relay: { id: 'device' } }
+
+type Host = { net: any, dgram: any, lookup: any }
+const FKN: Host = { net: fknNet, dgram: fknDgram, lookup: fknLookup }
 
 type Emitter = { on: (event: string, listener: (...args: any[]) => void) => unknown }
 type Connection = Emitter & { destroy: () => unknown }
 
 /**
- * FKN's `net` and `dgram` for one engine worker. The relay keeps a socket until it is closed, also when its worker is
- * ended, so `close` comes first: it closes all that was opened here, a pending bind once it is answered, and resolves
- * when the relay has let go, or after a second. Sockets asked for afterwards carry nothing, since the engine reopens one
- * that closes under it.
+ * FKN's `net`, `dgram` and `lookup` for one engine worker. The relay keeps a socket until it is closed, also when its
+ * worker is ended, so `close` comes first: it closes all that was opened here, a pending bind once it is answered, and
+ * resolves when the relay has let go, or after a second. Sockets asked for afterwards carry nothing, since the engine
+ * reopens one that closes under it.
  */
-export const relaySockets = ({ net, dgram }: { net: any, dgram: any } = { net: fknNet, dgram: fknDgram }) => {
+export const relaySockets = ({ net, dgram, lookup }: Host = FKN, way: { relay: object } = FKN_SERVERS) => {
   const held = new Map<Promise<void>, () => void>()
   let nothing: ReturnType<typeof offlineHost> | null = null
 
@@ -49,18 +56,20 @@ export const relaySockets = ({ net, dgram }: { net: any, dgram: any } = { net: f
 
   return {
     net: {
-      connect: (options: object) => nothing ? nothing.net.connect() : connection(net.connect({ ...options, ...FKN_SERVERS })),
+      connect: (options: object) => nothing ? nothing.net.connect() : connection(net.connect({ ...options, ...way })),
       createServer: () => {
         if (nothing) return nothing.net.createServer()
-        const server = bound(net.createServer(FKN_SERVERS), 'listen')
+        const server = bound(net.createServer(way), 'listen')
         server.on('connection', connection)
         return server
       },
     },
     dgram: {
       createSocket: (type: string | object) => nothing ? nothing.dgram.createSocket()
-        : bound(dgram.createSocket({ ...(typeof type === 'string' ? { type } : type), ...FKN_SERVERS }), 'bind'),
+        : bound(dgram.createSocket({ ...(typeof type === 'string' ? { type } : type), ...way }), 'bind'),
     },
+    /** The engine asks 1.1.1.1 itself where it is given none, from the person's own address. */
+    lookup: (name: string, options?: object) => lookup(name, { ...options, ...way }),
     close: (): Promise<unknown> => {
       nothing ??= offlineHost()
       // one that throws must not keep the rest open
@@ -71,3 +80,46 @@ export const relaySockets = ({ net, dgram }: { net: any, dgram: any } = { net: f
 }
 
 export type RelaySockets = ReturnType<typeof relaySockets>
+
+/**
+ * The same with the VPN off, over the person's own connection. Nothing says beforehand whether FKN gives it, so the
+ * engine's UDP socket is the question. While it is refused, nothing else is asked for, and the engine hears of it a minute
+ * later, when it asks again: in FKN Desktop the person can pick one of FKN's servers, and take their own connection back.
+ */
+export const ownSockets = (host: Host = FKN) => {
+  const sockets = relaySockets(host, OWN_CONNECTION)
+  const nothing = offlineHost()
+  let refused = false, open = false
+
+  const createSocket = (type: string | object) => {
+    const socket = sockets.dgram.createSocket(type)
+    let up = false
+    socket.on('listening', () => { up = open = true; refused = false })
+    socket.on('close', () => { if (up) open = false })
+    return {
+      on: (event: string, listener: (...args: unknown[]) => void) => socket.on(event, event !== 'error' ? listener : (error: unknown) => {
+        if (up) { listener(error); return }
+        refused = true
+        setTimeout(listener, ASK_AGAIN_MS, error)
+      }),
+      bind: (...args: unknown[]) => socket.bind(...args),
+      // each datagram sent on a socket that was refused would be a rejection nobody hears
+      send: (...args: unknown[]) => { if (up) socket.send(...args) },
+      close: () => socket.close(),
+      address: () => socket.address(),
+    }
+  }
+
+  return {
+    /** Whether the engine has the person's own connection now. */
+    open: () => open,
+    net: {
+      connect: (options: object) => refused ? nothing.net.connect() : sockets.net.connect(options),
+      // it takes no incoming ones
+      createServer: () => nothing.net.createServer(),
+    },
+    dgram: { createSocket },
+    lookup: async (name: string, options?: object) => refused ? undefined : sockets.lookup(name, options),
+    close: sockets.close,
+  }
+}

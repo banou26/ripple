@@ -1,8 +1,7 @@
 import './node-shims'
 
-import { lookup } from '@fkn/lib/dns'
 import { get, set, del, update } from 'idb-keyval'
-import { createSession, offlineHost, TORRENT_FLAG } from 'libtorrent-wasm'
+import { createSession, TORRENT_FLAG } from 'libtorrent-wasm'
 import type { Session } from 'libtorrent-wasm'
 import type { Persisted } from './library'
 import { hexInfoHash, magnetInfoHash, sameInfoHash } from './magnet'
@@ -12,10 +11,9 @@ import { cacheSavePathFor, isCacheSavePath, ownsItsDirectory, resumeKey, savePat
 import { createHybridStorage, isGrantedSavePath, isNativeSavePath } from './hybrid-storage'
 import { RATE_LIMITS_KEY, isLimit, normalizeLimits } from './rate-limits'
 import { SEEDING_POLICY_KEY, normalizeSeedingPolicy, sameSeedingPolicy } from './seeding-policy'
-import { FKN_SERVERS } from './relay-sockets'
 import { forPage } from '../i18n/said'
 import {
-  relay, session, setSession, plugins, setStorage, folders, setFolders, placesByPath, sourceHandles, handles, magnetByHandle,
+  vpn, sockets, session, setSession, plugins, setStorage, folders, setFolders, placesByPath, sourceHandles, handles, magnetByHandle,
   infoHashByHandle, savePathByHandle, recovery, addFailed, post, pumpAlerts, ephemeralHandles, track, untrack, handleOf,
   planByHandle, TORRENT_REMOVED, TORRENT_PAUSED, failReads, inLane,
 } from './worker-state'
@@ -103,10 +101,11 @@ const init = async () => {
   // persistent storage is asked for on the page (use-persistent-storage.ts): a worker's StorageManager has no persist
   const storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout, asChecked)
   setStorage(storage)
-  const session = await createSession(relay
-    // the relay looks names up: with no `dnsLookup` the engine asks 1.1.1.1 itself, from the person's own address
-    ? { net: relay.net, dgram: relay.dgram, dnsLookup: (name, options) => lookup(name, { ...options, ...FKN_SERVERS }), storage, utpReceiveBufferBytes: 4_194_304 }
-    : { ...offlineHost(), storage, enableDht: false, reserveListenPort: false })
+  const session = await createSession({
+    net: sockets.net, dgram: sockets.dgram, dnsLookup: sockets.lookup, storage, utpReceiveBufferBytes: 4_194_304,
+    // with the VPN off nobody can dial in, and a browser that refuses the engine every socket must not hold up its start
+    reserveListenPort: vpn,
+  })
   setSession(session)
   for (let i = 0; i < 30; i++) session.tick()
 
