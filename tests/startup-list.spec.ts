@@ -17,7 +17,7 @@
 
 import { expect, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { addSample, openAtOffer } from './sample-offer'
 
 test('a reload shows the library before the engine is ready', async ({ page }) => {
   const pageErrors: string[] = []
@@ -49,7 +49,7 @@ test('a reload shows the library before the engine is ready', async ({ page }) =
     document.addEventListener('DOMContentLoaded', () => observer.observe(document.body, { childList: true, subtree: true }))
   })
 
-  await page.goto('/')
+  await openAtOffer(page)
   // the sample is what gives the reload something to restore
   await addSample(page, { pause: true })
   await expect(page.locator('.torrent')).toHaveCount(1)
@@ -76,7 +76,7 @@ test('a starting row carries the torrent name, and becomes the real row', async 
       w.__starting ??= document.querySelector('.torrent.starting')?.textContent ?? null
     }).observe(document.body, { childList: true, subtree: true }))
   })
-  await page.goto('/')
+  await openAtOffer(page)
   await addSample(page, { pause: true })
   await expect(page.locator('.torrent')).toHaveCount(1)
   await page.waitForTimeout(4000)

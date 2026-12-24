@@ -5,7 +5,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 
 import { expect, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { addSample, openAtOffer, sampleOffer } from './sample-offer'
 
 const recordWorkers = () => {
   const scope = window as unknown as { __workers: string[] }
@@ -40,12 +40,12 @@ const listenForPause = (page: Page) => page.evaluate(() => {
 
 const pausedBy = (page: Page) => page.evaluate(() => (window as unknown as { __pausedBy?: string }).__pausedBy)
 
-const openTab = async (context: BrowserContext): Promise<Page> => {
+const openTab = async (context: BrowserContext, open = async (page: Page): Promise<unknown> => page.goto('/')): Promise<Page> => {
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(String(error)))
   ;(page as Page & { __errors: string[] }).__errors = errors
-  await page.goto('/')
+  await open(page)
   return page
 }
 
@@ -53,17 +53,16 @@ test('a second tab borrows the first tab\'s engine, then takes it over when that
   const context = await browser.newContext()
   await context.addInitScript(recordWorkers)
 
-  const a = await openTab(context)
-  const offer = (page: Page) => page.getByRole('button', { name: 'Add Sintel' })
-  await expect(offer(a)).toBeVisible({ timeout: 20_000 })
+  const a = await openTab(context, openAtOffer)
 
   const b = await openTab(context)
 
   // only the tab running the engine decides, so a first visit open twice is offered the sample once.
-  // Past DEMO_GRACE (8 s), which a borrowing tab that decided would wait out from its first state.
-  await b.waitForTimeout(12_000)
-  await expect(offer(b)).toHaveCount(0)
-  await expect(offer(a)).toHaveCount(1)
+  // Past DEMO_GRACE (8 s), which a borrowing tab that decided would wait out from its first state, a second after it opened.
+  await b.waitForTimeout(3_000)
+  await b.clock.runFor(9_000)
+  await expect(sampleOffer(b)).toHaveCount(0)
+  await expect(sampleOffer(a)).toHaveCount(1)
 
   await addSample(a, { pause: true })
   expect(await engineWorkers(a), 'the first tab should host exactly one engine').toHaveLength(1)
@@ -96,7 +95,7 @@ test('a tab that was not promoted still drives the engine after the handover', a
   const context = await browser.newContext()
   await context.addInitScript(recordWorkers)
 
-  const host = await openTab(context)
+  const host = await openTab(context, openAtOffer)
   await addSample(host, { pause: true })
   const tabs = [host, await openTab(context), await openTab(context)]
   for (const tab of tabs) await expect(firstRow(tab)).toBeVisible({ timeout: 60_000 })

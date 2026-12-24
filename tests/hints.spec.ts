@@ -13,7 +13,7 @@
  */
 import { expect, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { addSample, openAtOffer } from './sample-offer'
 
 /** Comfortably under the native delay, and far enough over zero to survive a busy machine. */
 const INSTANT_MS = 500
@@ -29,7 +29,7 @@ test('a hint appears at once, and never leaves the page', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(String(error)))
 
-  await page.goto('/')
+  await openAtOffer(page)
   await addSample(page, { pause: true })
   await expect(page.locator('.stats')).toBeVisible({ timeout: 60_000 })
 

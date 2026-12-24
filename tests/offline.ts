@@ -52,7 +52,7 @@ const DEPLOYED = !!process.env.RIPPLE_TEST_BASE_URL
  * and handover-rows.spec.ts, which samples a promoted tab's rows for the seconds its engine takes to start.
  */
 const VPN_ON = [
-  'create-torrent.spec.ts', 'handover-rows.spec.ts', 'home-language.spec.ts', 'name-lookups.spec.ts',
+  'handover-rows.spec.ts', 'home-language.spec.ts', 'name-lookups.spec.ts',
   'vpn-off.spec.ts', 'vpn-surfaces.spec.ts',
 ]
 

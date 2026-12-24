@@ -15,7 +15,7 @@
 
 import { expect, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { addSample, openAtOffer } from './sample-offer'
 
 type ListEntry = { infoHash?: string, name?: string, size?: number, files?: { name: string, size: number }[] }
 
@@ -40,7 +40,7 @@ test('a torrent whose metadata just landed is announced to the page, not only st
     window.Worker = Probe
   })
 
-  await page.goto('/')
+  await openAtOffer(page)
   await addSample(page, { pause: true })
 
   const withMetadata = async () => await page.evaluate(() => {

@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test'
 
 import { expect, grantClipboard, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { addSample, openAtOffer } from './sample-offer'
 import { decodeMagnetParam } from '../src/router/magnet-codec'
 import { linkParams } from '../src/router/path'
 import { magnetParam, magnetParams } from '../src/torrent/magnet'
@@ -17,7 +17,7 @@ import { magnetParam, magnetParams } from '../src/torrent/magnet'
 test('a torrent offers its magnet, name, info hash and .torrent from the right-click menu', async ({ page, context, browserName }) => {
   test.setTimeout(180_000)
   await grantClipboard(context, browserName)
-  await page.goto('/')
+  await openAtOffer(page)
 
   const row = await addSample(page, { pause: true })
   await row.click({ button: 'right' })

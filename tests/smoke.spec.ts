@@ -9,7 +9,8 @@ import { join } from 'node:path'
 
 import { expect, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { afterItsWait } from './page-clock'
+import { addSample, openAtOffer, sampleOffer } from './sample-offer'
 import { embedPath } from '../src/router/embed-link'
 import { decodeMagnetParam, encodeMagnetParam } from '../src/router/magnet-codec'
 import { linkParams } from '../src/router/path'
@@ -60,8 +61,14 @@ const listedWith = async (page: Page, hash: string) => (await page.waitForFuncti
   return hashes.includes(h) && hashes
 }, hash, { timeout: 30_000 })).jsonValue()
 
-// past DEMO_GRACE (8 s), the longest the offer waits on a cloud restore before it is decided
-const DECIDED = 10_000
+/**
+ * Past DEMO_GRACE (8 s), the longest the offer waits on a cloud restore before it is decided, by the page's own clock, which
+ * the test installs before the visit.
+ */
+const decided = async (page: Page) => {
+  await page.waitForFunction(() => (window as any).__state, undefined, { timeout: 30_000 })
+  await page.clock.runFor(10_000)
+}
 
 // no trackers and an infohash nobody seeds, so nothing ever answers and no data moves
 const NOBODY = `magnet:?xt=urn:btih:${'a'.repeat(40)}&dn=Own`
@@ -80,15 +87,14 @@ test('the library boots, the engine reports in, and a first run offers the sampl
   page.on('pageerror', (error) => pageErrors.push(String(error)))
   await page.addInitScript(probeEngine)
 
-  await page.goto('/')
+  await openAtOffer(page)
 
   await expect(page.getByRole('link', { name: 'Ripple', exact: true })).toBeVisible()
   await engineReady(page)
 
   // nothing is added until somebody asks: a first run used to add Sintel by itself, 3 to 6 s in
-  const offer = page.getByRole('button', { name: 'Add Sintel' })
-  await expect(offer).toBeVisible({ timeout: 20_000 })
-  await page.waitForTimeout(DECIDED)
+  const offer = sampleOffer(page)
+  await decided(page)
   await expect(page.locator('.torrent')).toHaveCount(0)
   await expect(offer).toBeVisible()
 
@@ -115,7 +121,7 @@ test('the library boots, the engine reports in, and a first run offers the sampl
 
   await page.reload()
   await engineReady(page)
-  await page.waitForTimeout(DECIDED)
+  await decided(page)
   await expect(page.locator('main .empty h1')).toBeVisible()
   await expect(offer).toHaveCount(0)
 
@@ -127,14 +133,14 @@ test('No thanks answers the offer for good in this browser', async ({ page }) =>
   page.on('pageerror', (error) => pageErrors.push(String(error)))
   await page.addInitScript(probeEngine)
 
-  await page.goto('/')
+  await openAtOffer(page)
   await engineReady(page)
-  await page.getByRole('button', { name: 'No thanks' }).click({ timeout: 20_000 })
-  await expect(page.getByRole('button', { name: 'Add Sintel' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'No thanks' }).click()
+  await expect(sampleOffer(page)).toHaveCount(0)
 
   await page.reload()
   await engineReady(page)
-  await page.waitForTimeout(DECIDED)
+  await decided(page)
   await expect(page.locator('main .empty h1')).toBeVisible()
   await expect(page.getByRole('button', { name: /Add Sintel|No thanks/ })).toHaveCount(0)
   await expect(page.locator('.torrent')).toHaveCount(0)
@@ -143,9 +149,8 @@ test('No thanks answers the offer for good in this browser', async ({ page }) =>
 })
 
 test('a torrent of one\'s own answers the offer too, and removing it does not bring it back', async ({ page }) => {
-  await page.goto('/')
-  const offer = page.getByRole('button', { name: 'Add Sintel' })
-  await expect(offer).toBeVisible({ timeout: 20_000 })
+  await openAtOffer(page)
+  const offer = sampleOffer(page)
 
   await page.getByPlaceholder('Add a magnet link').fill(NOBODY)
   await page.getByRole('button', { name: 'Add', exact: true }).click()
@@ -410,6 +415,7 @@ const updateStandIn = () => {
 test('Ripple reloads itself onto an update while a torrent downloads, with nothing asked', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:demo-seeded', '1'))
   await page.addInitScript(updateStandIn)
+  await page.clock.install()
   await page.goto('/')
   await page.getByPlaceholder('Add a magnet link').fill(NOBODY)
   await page.getByRole('button', { name: 'Add', exact: true }).click()
@@ -420,19 +426,22 @@ test('Ripple reloads itself onto an update while a torrent downloads, with nothi
   // the add holds the update for ENGINE_STORE_MS (12 s), and the gate then waits 5 s on the new worker
   const reloaded = page.waitForEvent('load', { timeout: 45_000 })
   await page.evaluate(() => (window as unknown as { updateTaken: () => void }).updateTaken())
-  await expect(page.getByRole('status').filter({ hasText: 'Updating Ripple' })).toBeVisible({ timeout: 30_000 })
+  await page.clock.fastForward(12_000)
+  await expect(page.getByRole('status').filter({ hasText: 'Updating Ripple' })).toBeVisible()
+  await page.clock.fastForward(5_000)
   await reloaded
   expect(asked).toEqual([])
 })
 
 test('a link turned down leaves the offer standing', async ({ page }) => {
+  await page.clock.install()
   await page.goto(`/add?magnet=${encodeURIComponent(NOBODY)}`)
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('h2')).toHaveText('Own', { timeout: 30_000 })
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
 
-  await expect(page.getByRole('button', { name: 'Add Sintel' })).toBeVisible({ timeout: 20_000 })
+  await afterItsWait(page, sampleOffer(page))
   expect(await seeded(page)).toBeNull()
 })
 
@@ -551,7 +560,7 @@ test('a magnet that names two torrents is refused rather than listed as one of t
 })
 
 test('the magnet of a temporary torrent keeps it', async ({ page }) => {
-  await page.goto('/')
+  await openAtOffer(page)
   const row = await addSample(page, { pause: true })
   await expect(row.locator('.temp')).toBeVisible()
   await page.getByPlaceholder('Add a magnet link').fill('magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel')
@@ -597,7 +606,7 @@ test('a torrent in the list is known by its hash in base32 too, typed or sent by
 })
 
 test('a link naming the sample by its base32 hash asks about the sample, with its files', async ({ page }) => {
-  await page.goto('/')
+  await openAtOffer(page)
   await addSample(page, { pause: true })
   await page.evaluate((magnet) => {
     history.pushState(null, '', '/?add=' + encodeURIComponent(magnet))

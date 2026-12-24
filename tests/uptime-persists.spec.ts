@@ -11,7 +11,8 @@
  * resume data anywhere, anything the reloaded page reports has to have come from Ripple's own record.
  *
  * A created torrent also seeds from the instant it exists, so the clock starts without a swarm, a
- * transfer or a network. Headless.
+ * transfer or a network. That the time is written to the library as it runs is worker-lifetime-totals.test.ts's; here
+ * the library holds it already, as after half an hour of seeding.
  */
 import { expect, test } from './offline'
 
@@ -20,8 +21,7 @@ const PACK = [
   { path: ['E02.mkv'], bytes: 80_000, fill: 0x22 },
 ]
 
-/** Long enough that one write-back has certainly happened: the threshold is 30s, checked every 15s. */
-const SEEDED_FOR = 35
+const SEEDED_FOR = 1_800
 
 const install = (pack: typeof PACK) => {
   // ripple's page only: the frames FKN's lib adds load nothing in this lane, and an error page has no storage, nor has
@@ -72,19 +72,23 @@ const source = (page: import('@playwright/test').Page) =>
     return rows.find((t) => (t.savePath ?? '').startsWith('/source/')) ?? null
   })
 
-const stored = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => new Promise<any>((resolve) => {
+/** Gives the one torrent of the library `seconds` of seeding, and says how many it had. */
+const seededFor = (page: import('@playwright/test').Page, seconds: number) =>
+  page.evaluate((seconds) => new Promise<number>((resolve, reject) => {
     const request = indexedDB.open('keyval-store')
-    request.onerror = () => resolve(null)
+    request.onerror = () => reject(request.error)
     request.onsuccess = () => {
-      const read = request.result.transaction('keyval', 'readonly').objectStore('keyval').get('ripple:torrents')
+      const transaction = request.result.transaction('keyval', 'readwrite')
+      const store = transaction.objectStore('keyval')
+      const read = store.get('ripple:torrents')
       read.onsuccess = () => {
-        const list = read.result as any[] | undefined
-        resolve({ count: (list ?? []).length, entries: (list ?? []).map((e) => ({ ih: String(e.infoHash).slice(0, 8), saveTo: e.saveTo, started: e.started, activeSeconds: e.activeSeconds, seedingSeconds: e.seedingSeconds })) })
+        const [entry] = read.result as any[]
+        store.put([{ ...entry, activeSeconds: seconds, seedingSeconds: seconds }], 'ripple:torrents')
+        transaction.oncomplete = () => resolve(entry.seedingSeconds ?? 0)
       }
-      read.onerror = () => resolve(null)
+      transaction.onerror = () => reject(transaction.error)
     }
-  }))
+  }), seconds)
 
 test('a torrent keeps the time it has been seeding across a reload', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit has no showDirectoryPicker and throws DataCloneError cloning FileSystemDirectoryHandle in IndexedDB (measured WebKit 26.5)')
@@ -101,22 +105,8 @@ test('a torrent keeps the time it has been seeding across a reload', async ({ pa
   await expect(dialog.getByText('is being shared')).toBeVisible({ timeout: 120_000 })
   await dialog.getByRole('button', { name: 'Close' }).click()
 
-  /*
-   * Wait on the WRITE, not on a duration.
-   *
-   * Waiting for the on-screen number to reach 35 is what this did first, and it read the library a
-   * few seconds too early every time: the threshold is 30 seconds of accumulated time and the check
-   * runs every 15, so the first write lands on the tick after 30 rather than at 30. Polling the thing
-   * that actually has to have happened has no cadence to get wrong.
-   */
-  await expect
-    .poll(async () => (await stored(page)).entries[0]?.seedingSeconds ?? 0, { timeout: 150_000, message: 'nothing was ever written to the library, so nothing can survive a reload' })
-    .toBeGreaterThanOrEqual(SEEDED_FOR - 5)
-
-  const before = await source(page)
-  const entry = await stored(page)
-  console.log('[before reload]', JSON.stringify(before))
-  console.log('[library      ]', JSON.stringify(entry))
+  await expect.poll(() => source(page), { message: 'the engine never seeded it' }).toMatchObject({ seeding: expect.any(Number) })
+  expect(await seededFor(page, SEEDED_FOR), 'the control: the library held less before').toBeLessThan(SEEDED_FOR)
 
   await page.reload()
 
@@ -147,6 +137,6 @@ test('a torrent keeps the time it has been seeding across a reload', async ({ pa
   expect(after.active).toBeGreaterThanOrEqual(after.seeding)
 
   // and the row says so, which is the half of this anybody actually sees
-  await expect(page.locator('.torrent .seeded').first()).toHaveText(/seeded for \d+[smhd]/)
+  await expect(page.locator('.torrent .seeded').first()).toHaveText(/seeded for 30m/)
   expect(pageErrors).toEqual([])
 })

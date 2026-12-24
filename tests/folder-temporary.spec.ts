@@ -10,6 +10,8 @@ import { createHash } from 'node:crypto'
 
 import { expect, test } from './offline'
 
+import { openAtOffer, sampleOffer } from './sample-offer'
+
 // the page fetches the sample's .torrent itself, so the route below answers it
 test.use({ serviceWorkers: 'block' })
 
@@ -133,7 +135,7 @@ const chooseFolder = async (page: Page, move: boolean) => {
 const addBoth = async (page: Page) => {
   await place(page, SAMPLE)
   await place(page, FILM)
-  await page.getByRole('button', { name: 'Add Sintel' }).click({ timeout: 60_000 })
+  await sampleOffer(page).click()
   await page.waitForFunction(() => (window as unknown as { __engines: Worker[] }).__engines.length > 0, undefined, { timeout: 30_000 })
   await page.evaluate((bytes) => {
     (window as unknown as { __engines: Worker[] }).__engines.at(-1)!.postMessage({ type: 'add-torrent-file', bytes: new Uint8Array(bytes), ephemeral: true })
@@ -153,13 +155,13 @@ const keep = async (page: Page, name: string) => {
 }
 
 // a move or a copy starts on the state tick after a row finishes or a folder comes, twice a second
-const SETTLE = 8_000
+const SETTLE = 3_000
 
 for (const move of [true, false]) {
   test(`a temporary torrent and the sample finished with files ${move ? 'going to the folder' : 'staying in the browser'} stay out of it until kept`, async ({ page }) => {
     test.setTimeout(180_000)
     await prepare(page)
-    await page.goto('/')
+    await openAtOffer(page)
     await chooseFolder(page, move)
     await addBoth(page)
 
@@ -179,7 +181,7 @@ for (const move of [true, false]) {
 test('a folder chosen later leaves a temporary torrent and the sample in browser storage, in both modes, until kept', async ({ page }) => {
   test.setTimeout(180_000)
   await prepare(page)
-  await page.goto('/')
+  await openAtOffer(page)
   await addBoth(page)
 
   await chooseFolder(page, false)
@@ -204,7 +206,7 @@ test('a folder chosen later leaves a temporary torrent and the sample in browser
 test('a temporary torrent moved into the folder by hand is still checked there, so its row stops offering to save it', async ({ page }) => {
   test.setTimeout(180_000)
   await prepare(page)
-  await page.goto('/')
+  await openAtOffer(page)
   await chooseFolder(page, false)
   await addBoth(page)
   const save = row(page, FILM.name).getByRole('button', { name: `Save ${FILM.name} as a zip`, exact: true })

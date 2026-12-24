@@ -16,6 +16,7 @@ import { extname, join, relative } from 'node:path'
 import { build } from 'vite-plus'
 
 import { catalogues, english, englishIn, LANGUAGE_KEY, offerEveryLanguage, PSEUDO } from './languages'
+import { afterItsWait } from './page-clock'
 import { TEXT_FLOOR } from '../src/plugins/buttons'
 import { buildGroupLink, GROUP_LINK_PREFIX, readGroupLink } from '../src/router/group-link'
 
@@ -398,8 +399,9 @@ const walk = (page: Page, width: number, root = 'body') => {
   const read = async (surface: string, shown: Shown = page) => {
     await drawn(shown)
     words.push(...await wordsOf(shown, root))
-    cut.push(...(await cutOff(shown, root)).map(line => `${surface}: ${line}`))
-    await page.screenshot({ path: test.info().outputPath(`${width}-${surface}.png`) })
+    const here = await cutOff(shown, root)
+    cut.push(...here.map(line => `${surface}: ${line}`))
+    if (here.length) await page.screenshot({ path: test.info().outputPath(`${width}-${surface}.png`) })
   }
   return { words, cut, read }
 }
@@ -553,9 +555,10 @@ const answer = (page: Page, answers: object) => page.evaluate(value => localStor
 /** Opens the page as a first visit does, which offers the sample once no cloud library answered. */
 const firstVisit = async (page: Page) => {
   await page.evaluate(() => { localStorage.setItem('spec:first-visit', '1'); localStorage.removeItem('ripple:demo-seeded') })
+  await page.clock.install()
   await page.goto(origin)
   await library(page, [], [])
-  await expect(page.locator('.sample')).toBeVisible({ timeout: 15_000 })
+  await afterItsWait(page, page.locator('.sample'))
 }
 
 /** Draws what asks a storage, an account or a first visit of the browser, at `width`. */
@@ -1016,6 +1019,7 @@ const downloadSurfaces = async (page: Page, width: number) => {
   const shareNote = page.getByTestId('share-note')
   const ready = (list = PACK_LIST, torrents = PACK_TORRENTS) => library(page, list, torrents)
   await page.setViewportSize({ width, height: 1500 })
+  await page.clock.install()
 
   await page.goto(downloadPage(PACK))
   await library(page, [], [])
@@ -1023,7 +1027,7 @@ const downloadSurfaces = async (page: Page, width: number) => {
   await card.locator('.share button').nth(1).click()
   await expect(card.locator('.share button').nth(1)).toBeDisabled()
   await read('the .torrent building')
-  await expect(shareNote).toBeVisible({ timeout: 15_000 })
+  await afterItsWait(page, shareNote)
   await read('the .torrent with no metadata')
   // each note replaces the one before it
   const copy = async (answer: 'refused' | 'copied') => {
@@ -1193,12 +1197,13 @@ const engineSurfaces = async (page: Page, width: number) => {
   await expect(page.locator('.toast')).toBeVisible()
   await whole.read('a refused add')
 
+  await page.clock.install()
   await page.goto(downloadPage(PACK))
   await library(page, PACK_LIST, PACK_TORRENTS)
   await page.locator('.card .file', { hasText: 'Commentary' }).getByRole('button').click()
   await page.evaluate(() => (window as unknown as { refuseReads: (error: object) => void }).refuseReads({ message: 'torrent paused' }))
   // after its retries
-  await expect(page.locator('.card .failure')).toBeVisible({ timeout: 15_000 })
+  await afterItsWait(page, page.locator('.card .failure'))
   await whole.read('a read the engine failed')
   return { words: [...row.words, ...whole.words], cut: [...row.cut, ...whole.cut] }
 }
@@ -1678,6 +1683,7 @@ test.describe('the header', () => {
           if (width >= 800) {
             await expect(page.locator('header .wordmark'), `${at}: desktop header shows wordmark`).toBeVisible()
             await expect(page.locator('header .wordmark')).toHaveText('Ripple')
+            expect((await page.locator('header .create').innerText()).trim(), `${at}: Create keeps its words`).not.toBe('')
           } else {
             await expect(page.locator('header .wordmark'), `${at}: mobile/narrow header keeps wordmark hidden`).toBeHidden()
           }

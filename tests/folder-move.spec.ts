@@ -442,7 +442,7 @@ test('a move into a folder that refuses the write says it failed, waits, and mov
     // oxlint-disable-next-line typescript/unbound-method
     LockManager.prototype.request = new Proxy(LockManager.prototype.request, {
       apply: (request, locks, args) => {
-        w.__locks.push([args[0], performance.now()])
+        w.__locks.push([args[0], Date.now()])
         return Reflect.apply(request, locks, args)
       },
     })
@@ -459,9 +459,12 @@ test('a move into a folder that refuses the write says it failed, waits, and mov
   await addToFolder(page, NAME, TORRENT)
 
   await expect.poll(toasts, { timeout: 60_000, message: 'the refused move never said it failed' }).toContain(`Moving ${NAME} failed`)
-  const failedBy = await page.evaluate(() => performance.now())
+  const failedBy = await page.evaluate(() => Date.now())
   expect(await paths(), 'the torrent moved into a folder that refused the write').toEqual([])
   await refuse(page, false)
+  // the page's clock alone, which the wait below is read from too
+  await page.clock.install()
+  await page.clock.fastForward(27_000)
   await expect.poll(paths, { timeout: 60_000, message: 'the move never ran again once the folder took the write' }).toEqual([`/native/${INFO_HASH}`])
   const tried = (await work()).filter((at) => at <= failedBy).at(-1)!
   const again = (await work()).find((at) => at > failedBy)!
@@ -627,6 +630,9 @@ test('a move asked for and taken back in a tab not running the engine is not sai
   // the tab running the engine hears the ask was taken back before the folder takes the write
   await page.waitForTimeout(2_000)
   await refuse(page, false)
+  // past the wait of a refused move
+  await page.clock.install()
+  await page.clock.fastForward(30_000)
 
   await pick(page, 'Move to picked')
   await expect.poll(paths, { timeout: 60_000, message: 'the torrent never moved into the folder' }).toEqual([`/native/${INFO_HASH}`])

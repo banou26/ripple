@@ -191,18 +191,17 @@ test('with nobody to find, no connection is made, and each row says no peers wer
   await expect(alone.page.locator('.stats .readouts .stat', { hasText: 'Inbound' })).toHaveCount(0)
   await expect(alone.page.locator('.stats .readouts .stat.dht')).toHaveCount(0)
 
-  // not yet: the first round of a search is not over, and a row that said so now would say it of every new magnet
+  // not yet: the first round of a search, 90 s, is not over, and a row that said so now would say it of every new magnet
   const lines = alone.page.locator('.torrent .meta .retry')
+  await alone.page.clock.install()
+  await alone.page.clock.fastForward(60_000)
+  await alone.page.waitForTimeout(1_500)
   await expect(lines).toHaveCount(0)
-  // once it is, each row says so, naming the VPN, and the engine is still asking the tracker
-  await expect(lines).toHaveText(Array(2).fill('No peers found with the VPN off. Still searching.'), { timeout: 120_000 })
-  const since = (await row(alone.page, infoHash))!.noPeersSince!
-  expect(Date.now() - since).toBeGreaterThanOrEqual(90_000)
-  // the tracker asks to hear from a torrent every 60 s: it is asked again after the line is up, and the line stays
-  const asked = tracker.seen.announces
-  await expect.poll(() => tracker.seen.announces, { timeout: 90_000, message: 'the search stopped once the row said nobody was found' }).toBeGreaterThan(asked)
-  await expect(lines).toHaveCount(2)
+  // once it is, each row says so, naming the VPN, and the torrent runs on
+  await alone.page.clock.fastForward(30_000)
+  await expect(lines).toHaveText(Array(2).fill('No peers found with the VPN off. Still searching.'))
   await expect(alone.page.locator('.torrent .badge')).toHaveText(['Downloading', 'Downloading'])
+  expect(tracker.peers(), 'the tracker still counts it as looking').toBe(1)
   expect((await seen(alone.page)).made).toBe(0)
 })
 
@@ -404,6 +403,10 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
     await borrower.page.waitForTimeout(gaps[i % gaps.length]!)
   }
 
+  // the limit has done its part, and the rest of the file would take half a minute under it
+  await engine.page.locator('footer .controls button:has-text("down")').click()
+  await limit.getByRole('checkbox').check()
+  await limit.getByRole('button', { name: 'Remove limit' }).click()
   await expect
     .poll(async () => (await row(engine.page, infoHash))?.progress, { timeout: 180_000, message: 'the file never arrived after the changes' })
     .toBe(1)

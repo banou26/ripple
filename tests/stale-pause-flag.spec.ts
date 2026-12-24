@@ -19,7 +19,7 @@
  *
  * MEASURED ON THE BROKEN CODE, so this is known to be able to fail: run 2 was flagged at 9,999ms
  * with reason "stopped", paused true, autoManaged false and an empty error string, while run 1 over
- * the same 22 seconds was never flagged at all. Run 1 is the control in both directions: it must
+ * the same time was never flagged at all. Run 1 is the control in both directions: it must
  * still honour a real pause, and it proves the rig is not simply blind.
  *
  * No network and no transfer: the bundled .torrent gives metadata locally, so this is headless.
@@ -101,6 +101,9 @@ const resumeKeys = () => new Promise<string[]>((resolve) => {
   }
 })
 
+// the flag came 10 s after the first state
+const PAST_THE_FLAG_MS = 13_000
+
 /** Every frame in the window, plus the first one carrying a recovery entry. */
 const watchFor = async (page: import('@playwright/test').Page, ms: number) => {
   await page.waitForTimeout(ms)
@@ -167,7 +170,7 @@ test('the library entry decides whether a restored torrent runs, not its resume 
   expect(await page.evaluate(patchPaused, true)).toContain('patched')
   await page.reload()
   await page.waitForFunction(() => ((window as any).__states as Frame[])?.length > 0, undefined, { timeout: 90_000 })
-  const kept = await watchFor(page, 22_000)
+  const kept = await watchFor(page, PAST_THE_FLAG_MS)
   console.log('[entry paused:true ]', JSON.stringify(kept, null, 1))
 
   // Same blob, same torrent, one field different: the entry says this torrent is meant to be
@@ -175,7 +178,7 @@ test('the library entry decides whether a restored torrent runs, not its resume 
   expect(await page.evaluate(patchPaused, false)).toContain('patched')
   await page.reload()
   await page.waitForFunction(() => ((window as any).__states as Frame[])?.length > 0, undefined, { timeout: 90_000 })
-  const started = await watchFor(page, 22_000)
+  const started = await watchFor(page, PAST_THE_FLAG_MS)
   console.log('[entry paused:false]', JSON.stringify(started, null, 1))
 
   // a pause the user chose is still a pause, and is still not a failure

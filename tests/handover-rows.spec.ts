@@ -8,7 +8,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 
 import { expect, test } from './offline'
 
-import { addSample } from './sample-offer'
+import { addSample, openAtOffer } from './sample-offer'
 
 const firstRow = (page: Page) => page.locator('.torrent').first()
 
@@ -22,7 +22,8 @@ test('the survivor shows its library reconnecting, not live rows it cannot act o
   test.setTimeout(180_000)
   const context = await browser.newContext()
 
-  const a = await openTab(context)
+  const a = await context.newPage()
+  await openAtOffer(a)
   await addSample(a, { pause: true })
   const b = await openTab(context)
   await expect(firstRow(b)).toBeVisible({ timeout: 60_000 })
@@ -53,7 +54,7 @@ test('the survivor shows its library reconnecting, not live rows it cannot act o
       if (sample?.starting) {
         seen.starting = true
         if (sample.buttons > 0) seen.buttonWhileStarting = true
-      }
+      } else if (seen.starting && sample?.buttons) break
       await b.waitForTimeout(100)
     }
   })()
