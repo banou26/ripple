@@ -31,6 +31,7 @@ test('nothing breathes or slides for a person who asked for less motion', async 
   const moves = async () => {
     await row.click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Copy magnet' }).click()
+    await expect(page.locator('.toast')).toBeVisible()
     return page.evaluate(() => [
       getComputedStyle(document.querySelector('.torrent .badge')!, '::before').animationName,
       getComputedStyle(document.querySelector('.toast')!).animationName,
