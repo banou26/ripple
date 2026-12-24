@@ -8,10 +8,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
 import { IntlRoot } from '../../src/i18n'
+import hu from '../../src/locales/hu.json'
 import { DEMO_SEEDED_KEY } from '../../src/torrent/constants'
 import { GROUPS_KEY, createGroup } from '../../src/torrent/groups'
 import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, currentListOrder, saveListOrder } from '../../src/torrent/list-order'
 import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_SORT_KEY } from '../../src/torrent/list-view'
+import { showEnglish, showIn } from '../i18n/show-in'
 import { engineDouble, entry } from '../plugins/engine-double'
 
 /**
@@ -31,6 +33,7 @@ vi.mock('../../src/torrent/client', async (importOriginal) => ({
   getTorrentClient: () => engine.client, runningTorrentClient: () => null,
 }))
 vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, useThumbnailGeneration: () => {} }))
+vi.mock('../../src/torrent/use-quota', () => ({ useQuota: () => ({ premium: false, throttled: false, remainingBytes: 5_000_000_000 }) }))
 const real = await import('../../src/torrent/client')
 const { default: Home } = await import('../../src/router/home')
 
@@ -96,7 +99,9 @@ it.each([
   await expect.element(field).toBeEnabled()
 })
 
-it.each([360, 411, 768, 1024])('keeps the list and the VPN switch in place while the readouts come in, at %i px', async (width) => {
+// Hungarian has the longest words for them
+it.each([360, 411, 768, 1024, 1280])('keeps the list and the VPN switch in place while the readouts come in, at %i px in Hungarian', async (width) => {
+  await showIn('hu', hu, 'hu-HU')
   await page.viewport(width, 900)
   const places = new Set<string>()
   const watch = new MutationObserver(() => {
@@ -108,6 +113,7 @@ it.each([360, 411, 768, 1024])('keeps the list and the VPN switch in place while
   engine.say({ type: 'state', torrents: [], transport: 'relay', dhtNodes: 312, reachable: { port: 51413, inbound: 0, listenFailed: [], portOpen: true, listeners: [] } })
   await expect.poll(() => ['.storage', '.inbound', '.dht'].filter((stat) => !document.querySelector(`.readouts ${stat}`))).toEqual([])
   watch.disconnect()
+  await showEnglish()
   expect([...places]).toHaveLength(1)
 })
 

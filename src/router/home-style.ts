@@ -13,8 +13,9 @@ import { pickedRowStyle } from '../components/bulk-actions'
 const PHONE_MAX = 700
 // with its badge and buttons beside it, a row's text had 130px at 768, an iPad's width: a name took five lines
 const ROW_STACKS_MAX = 1000
-// under 1212px the readouts end on two lines in every language but Korean and Chinese. They come in over a visit's first
-// second, so they have the second line from the start, or the VPN's switch would go there then and the list move down
+// The readouts come in over a visit's first second, so whether they take one line or two is the window's to say and never
+// theirs, or the list and the VPN's switch would move then. In 18 of 27 languages they need more than 1280px beside a graph
+// of 120px, and 1275px at most but in Greek and Hungarian (1375px) beside one of 40px.
 const READOUTS_STACK_MAX = 1279
 const WORDMARK_MIN = 800
 // the add field's floor wherever it is open: a phone's row that leaves it less folds it to its glyph until it is used
@@ -370,8 +371,9 @@ export const style = css`
       min-width: 0;
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
       gap: 14px 26px;
+
+      > :first-child { flex: none; }
     }
 
     .fades {
@@ -486,7 +488,7 @@ export const style = css`
 
     svg.graph {
       flex: 1;
-      min-width: 120px;
+      min-width: 40px;
       height: 52px;
       align-self: center;
 
@@ -1119,8 +1121,9 @@ export const style = css`
   }
 
   @media (max-width: ${READOUTS_STACK_MAX}px) {
-    .stats .fades + .fades {
-      flex: 1 0 100%;
+    .stats .readouts {
+      flex-direction: column;
+      align-items: stretch;
     }
   }
 
