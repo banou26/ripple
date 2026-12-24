@@ -18,7 +18,6 @@ const style = css`
     max-width: 760px;
     margin: 0 auto;
     padding: 24px 24px 72px;
-    padding-top: max(24px, var(--fkn-cover-height, 0px));
   }
 
   .wordmark {

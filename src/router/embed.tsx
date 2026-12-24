@@ -72,12 +72,12 @@ const overlayStyle = css`
   position: absolute;
   top: 0;
   inset-inline: 0;
-  padding-top: max(calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px)), var(--fkn-cover-height, 0px));
+  padding-top: calc(calc(1.2 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
   padding-bottom: calc(3.6 * var(--mp-unit));
   padding-left: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
   padding-right: calc(calc(1.6 * var(--mp-unit)) + env(safe-area-inset-right, 0px));
   @media (min-width: 768px) {
-    padding-top: max(calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-top, 0px)), var(--fkn-cover-height, 0px));
+    padding-top: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-top, 0px));
     padding-bottom: calc(6 * var(--mp-unit));
     padding-left: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-left, 0px));
     padding-right: calc(calc(2.4 * var(--mp-unit)) + env(safe-area-inset-right, 0px));

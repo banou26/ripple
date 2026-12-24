@@ -91,7 +91,6 @@ export const style = css`
     align-items: center;
     gap: 12px;
     padding: 12px 18px;
-    padding-top: max(12px, var(--fkn-cover-height, 0px));
     background: ${SURFACE_BG};
     border-bottom: 1px solid ${BORDER};
 
@@ -1171,7 +1170,6 @@ export const style = css`
       --gap: 8px;
       gap: var(--gap);
       padding: 8px;
-      padding-top: max(8px, var(--fkn-cover-height, 0px));
 
       .logo img {
         height: 24px;
@@ -1274,8 +1272,7 @@ export const style = css`
         &[data-searching] {
           .field {
             position: absolute;
-            top: max(8px, var(--fkn-cover-height, 0px));
-            bottom: 8px;
+            inset-block: 8px;
             inset-inline: calc(8px + 24px + var(--gap)) 8px;
 
             input:not([type='file']) {

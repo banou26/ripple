@@ -91,7 +91,6 @@ const style = css`
     flex-wrap: wrap;
     gap: 10px 18px;
     padding: 10px 18px;
-    padding-top: max(10px, calc(var(--fkn-cover-height, 0px) + 3px));
     background: ${SURFACE_BG};
     border-bottom: 1px solid ${BORDER};
   }
