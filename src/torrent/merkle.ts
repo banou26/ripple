@@ -96,13 +96,3 @@ export const merkleTree = async (
   }
   return { root: nodes[0]!, layer }
 }
-
-export const merkleTreeOf = async (
-  content: Uint8Array, pieceLength: number,
-): Promise<FileHashes> => {
-  const leaves: Uint8Array[] = []
-  for (let at = 0; at < content.length; at += V2_BLOCK_BYTES) {
-    leaves.push(await sha256(content.subarray(at, Math.min(at + V2_BLOCK_BYTES, content.length))))
-  }
-  return merkleTree(leaves, content.length, pieceLength)
-}

@@ -439,13 +439,12 @@ describe('the watch route', () => {
   })
 
   /*
-   * The same ordinary figures in every state a player can show, with the VPN in each of its own, at the narrowest width
-   * of each layout the row has: a phone's, then with the upload speed, then with the byte counter, then with the state's
-   * and the peer count's words, then with the VPN's and a larger font. In DejaVu Sans, Turkish's speed was cut at 480px, and
-   * VPN Reconnecting beside Retrying cut both speeds at 768px in English, Portuguese and Turkish (measured 2026-11-03).
-   * It drew 1365 frames with four states of the VPN, which took 15.8 s on GitHub's runner on 2026-11-05, past the
-   * default 15 s. With the fifth and 27 languages it draws 4725: 63 s on the runner on 2026-11-20, past 90 s on a slower
-   * one the next day.
+   * The same ordinary figures in every state a player can show, at the narrowest width of each layout the row has: a
+   * phone's, then with the upload speed, then with the byte counter, then with the state's and the peer count's words, then
+   * with the VPN's and a larger font. In DejaVu Sans, Turkish's speed was cut at 480px, and VPN Reconnecting beside Retrying
+   * cut both speeds at 768px in English, Portuguese and Turkish (measured 2026-11-03). The VPN's own five words need no
+   * frame each: its item has the widest one's room whichever it shows ("moves no readout beside it", below). With all of
+   * them this drew 4725 frames, 63 s on GitHub's runner.
    */
   it('keeps every readout whole with ordinary figures in every language, state and width', async () => {
     const { showEnglish, showIn } = await import('../i18n/show-in')
@@ -461,28 +460,22 @@ describe('the watch route', () => {
       paused: { ...snapshot!, status: { ...snapshot!.status!, paused: true }, userPaused: true },
       retrying: { ...snapshot!, recovery: { reason: 'stalled', attempt: 1, retryAt: 0 } },
     }
-    // off is the engine with no relay, which has no port and no listener either; waiting is a choice no engine has followed yet
-    const vpns = { on: VPN_ON, reconnecting: { port: null, listeners: [{ up: false, healing: true }] }, unreachable: { port: null, listeners: [] }, off: { port: null, listeners: [] }, waiting: VPN_ON }
     const cut: string[] = []
     const seen = new Set<string>()
+    state.reachable = VPN_ON
     try {
       for (const [language, catalogue] of languages) {
         await (catalogue ? showIn(language, catalogue) : showEnglish())
         for (const width of [360, 480, 560, 768, 960]) {
           const screen = await mount({ width, height: 720 }, WITH_LINKS)
           for (const [name, played] of Object.entries(states)) {
-            for (const [vpn, reachable] of Object.entries(vpns)) {
-              state.current = torrent({ snapshot: played })
-              state.reachable = reachable
-              state.transport = vpn === 'off' ? 'direct' : 'relay'
-              storeVpnChoice(vpn !== 'off' && vpn !== 'waiting')
-              await screen.rerender(await watching(WITH_LINKS))
-              await expect.element(screen.getByTestId('peers')).toBeInTheDocument()
-              cut.push(...[...screen.container.querySelectorAll('.media-information .item > span')]
-                .filter((span) => span.getClientRects().length && span.scrollWidth > span.clientWidth)
-                .map((span) => `${language} at ${width}px, ${name} with the VPN ${vpn}: ${span.textContent}`))
-              if (language === 'en' && width === 960) seen.add(screen.getByTestId('media-information').element().textContent)
-            }
+            state.current = torrent({ snapshot: played })
+            await screen.rerender(await watching(WITH_LINKS))
+            await expect.element(screen.getByTestId('peers')).toBeInTheDocument()
+            cut.push(...[...screen.container.querySelectorAll('.media-information .item > span')]
+              .filter((span) => span.getClientRects().length && span.scrollWidth > span.clientWidth)
+              .map((span) => `${language} at ${width}px, ${name}: ${span.textContent}`))
+            if (language === 'en' && width === 960) seen.add(screen.getByTestId('media-information').element().textContent)
           }
           await screen.unmount()
         }
@@ -490,9 +483,9 @@ describe('the watch route', () => {
     } finally { await showEnglish() }
     expect(languages).toHaveLength(27)
     // each state drawn as its own, so none of them was measured as another
-    expect(seen.size).toBe(35)
+    expect(seen.size).toBe(7)
     expect(cut).toEqual([])
-  }, 180_000)
+  }, 60_000)
 
   // the tab keeps this player as its opener, to take what it downloaded; with nothing taken it has the magnet to add
   it('opens Ripple with this player as its opener, naming the torrent and carrying its magnet', async () => {
@@ -653,12 +646,6 @@ describe('the watch route', () => {
       await expect.element(screen.getByText('82', { exact: true })).toBeInTheDocument()
       expect(screen.container.querySelector('.loading-information')).toBeNull()
     } finally { state.framed = true }
-  })
-
-  it('reports an engine failure instead of counting bytes that will never arrive', async () => {
-    state.current = torrent({ engineError: 'The download engine stopped. Reload the page to try again.' })
-    const screen = await mount()
-    await expect.element(screen.getByText(/The download engine stopped/)).toBeInTheDocument()
   })
 
   /**

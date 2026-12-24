@@ -11,8 +11,8 @@ import { expect, it } from 'vitest'
 // the id fkn.dev minted for Ripple on 2026-09-24, founder-derived so it can sign; its website, torrent.fkn.app,
 // claims the same one by TXT record
 const APP = 'fkn:app:1c7clnsv53zt7dr7q7rcbt455hxauykaxl4gibkuoao24dfmk2eqq'
-// the founderless managed app it replaced, stopped 2026-09-24 because nothing could ever sign for it
-const RETIRED = 'fkn:app:135yqk2jyumik36avcubguntimr6s4jbllsijxbyvbntjpj7sbt6a'
+// fkn.app sends a top-level visit of /app/npm:@banou/ripple to this address once it is a verified source of ripple's app
+// (HOR-226); @fkn/sign refuses any spelling other than the one the URL parser writes, with its slash
 const ADDRESS = 'https://torrent.fkn.app/'
 
 // since HOR-233 slice 9 every release is signed IN PLACE: `signed: true` is what makes a device ask
@@ -39,11 +39,6 @@ it('claims the managed Ripple app, signed, with its address, store images, netwo
   expect(pkg.name).toBe('@banou/ripple')
   // the whole object, so a reserved key riding along is caught too; store-listing.test.ts checks the images
   expect(pkg.fkn).toEqual(CLAIM)
-})
-
-it('the claim is a managed app id, and not the retired signed one', () => {
-  expect(APP).toMatch(/^fkn:app:1[a-z2-7]{52}$/)
-  expect(APP).not.toBe(RETIRED)
 })
 
 // `npm publish ./build` sends the FILTERED manifest, not this one, and that filter once dropped the

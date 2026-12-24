@@ -78,10 +78,6 @@ export const snapshotState = (s: TorrentSnapshot): TorrentState => {
   return retrying ? 'retrying' : base
 }
 
-/** Whether it moves bytes, for the strip's Active count. A check moves none. */
-export const isActive = (state: TorrentState): boolean =>
-  state === 'downloading' || state === 'seeding'
-
 // a clock that moves every second would draw every row again for words that change by the minute
 const toMinute = (seconds: number) => (seconds < 60 ? seconds : seconds - seconds % 60)
 

@@ -27,9 +27,6 @@ export type ReferenceCase = {
     path: string[]
     size: number
     seed: string
-    /** What libtorrent computed for this file: `pieces root`, and its `piece layers` entry. */
-    root: string | null
-    layer: string[]
   }[]
   /** base64 of the whole `.torrent`, as libtorrent emitted it, with `creation date` dropped. */
   torrents: { v1: string, hybrid: string, v2: string }
@@ -48,18 +45,14 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "a-small.bin"
         ],
         "size": 1000,
-        "seed": "pow2-pieces/a-small.bin",
-        "root": "6f718e297e046fc53f8a9f09d96b3b7d6b612c21acb3ad787534d4fa22ee4f3a",
-        "layer": []
+        "seed": "pow2-pieces/a-small.bin"
       },
       {
         "path": [
           "b-block-and-a-bit.bin"
         ],
         "size": 20000,
-        "seed": "pow2-pieces/b-block-and-a-bit.bin",
-        "root": "ef488644614355e883574c8be3a60f0d8d6341e5677125d30dac6923cf95bde6",
-        "layer": []
+        "seed": "pow2-pieces/b-block-and-a-bit.bin"
       },
       {
         "path": [
@@ -67,9 +60,7 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "c-exact-piece.bin"
         ],
         "size": 65536,
-        "seed": "pow2-pieces/nested/c-exact-piece.bin",
-        "root": "b63e615ec13e66a1a451d85f6c926e6d2ceaa4d49e4b1bc1fd670930f5fac1fc",
-        "layer": []
+        "seed": "pow2-pieces/nested/c-exact-piece.bin"
       },
       {
         "path": [
@@ -77,32 +68,21 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "d-many-pieces.bin"
         ],
         "size": 208953,
-        "seed": "pow2-pieces/nested/d-many-pieces.bin",
-        "root": "73d21fc614b17e03b4a3eeab04610dd16327f0bb3a63b571fc3d0b425ede0363",
-        "layer": [
-          "07573306c71b5697aa43c5585b8bc49f769b759a0792523600718e6df506e2b6",
-          "b283dc6c49e3487e57c8be521d69fc3c793f5254c4d507b1f9bd02a720aaafca",
-          "906c2d681c1568278590cef1ffbaad68075d77c0fd52060d9aef694f0b6ab103",
-          "4115a3e12b9972f7bbc875c9b8c847320f09c0198488d6419cd58e4bda80440f"
-        ]
+        "seed": "pow2-pieces/nested/d-many-pieces.bin"
       },
       {
         "path": [
           "e-empty.bin"
         ],
         "size": 0,
-        "seed": "pow2-pieces/e-empty.bin",
-        "root": null,
-        "layer": []
+        "seed": "pow2-pieces/e-empty.bin"
       },
       {
         "path": [
           "z-tail.bin"
         ],
         "size": 5000,
-        "seed": "pow2-pieces/z-tail.bin",
-        "root": "b0b767abaad85906b228e149179883a68f526ba93083355a4fd58d4f55f365bd",
-        "layer": []
+        "seed": "pow2-pieces/z-tail.bin"
       }
     ],
     "torrents": {
@@ -123,45 +103,21 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "three-pieces.bin"
         ],
         "size": 131073,
-        "seed": "odd-piece-counts/three-pieces.bin",
-        "root": "8db72418059eea9e5014855ae4faef42b5fd965e11b4c1b1302eba868a84152c",
-        "layer": [
-          "c85a37ee55269c8e49c8cb49303f986f2c600a0cead4524ceea44233d78b8972",
-          "9a736e427b4896d4ffc921f8f8ac0a78b31290d8d920e98920ace5a36d06657d",
-          "1c268d70a991e69eca05da13acd27dbe9e467832ece5102359f5abd6a481e994"
-        ]
+        "seed": "odd-piece-counts/three-pieces.bin"
       },
       {
         "path": [
           "five-pieces.bin"
         ],
         "size": 262151,
-        "seed": "odd-piece-counts/five-pieces.bin",
-        "root": "505273c8365fb1689fbeb9484a32222457e1e911464ccfabeb598ce12dacd751",
-        "layer": [
-          "f6a6e006b37740dec2dbb5bf552691e4a4fee9e35437057dfaab36a7fab1b016",
-          "ac039a84e46f48df5b241b4ddd4777b2e6ad474678f29855d7e02d678ad41d62",
-          "b3ebe40361cc12021f950c5d38a0a32d32ec70e95a95c576d1f2b52d26a6dcce",
-          "dea0c8f3e7ec8ec19866999cfd7929aa85bae0b22af48c74cf598fc55e38bdf4",
-          "b694cc926fad3d6551c8b1aeb9490046aaee220db155f62f372f25ece677cdc9"
-        ]
+        "seed": "odd-piece-counts/five-pieces.bin"
       },
       {
         "path": [
           "seven-pieces.bin"
         ],
         "size": 458751,
-        "seed": "odd-piece-counts/seven-pieces.bin",
-        "root": "1af6c8c8ed9e0c7935662e4ead10b936b203ff3e951737ae3944d109a6e62879",
-        "layer": [
-          "93d349ecb4ae91e00529a44b3ccace7e040fe3baccc418c4b7188ff2ac83a702",
-          "7ec1cbb38dd12a1d010314965bf335fcffd15e9c61957a887548ac309b997d18",
-          "52bfc801349dd2dca935ad25def0353739e13e6c0397d4cf99ebe76814230070",
-          "22fcf02a38db0d8b6ad9be0f3815065c1338599e3660efd5383b1e4aabc3cc14",
-          "7035362c4bd1e99cd43a12bd2aab55f99e949f64ec5278fde8df3abe57c0bbba",
-          "d57e44ad7f9092cba36332c153ffac75597fc5958041aa82341b5e4c5e698c16",
-          "248de5cc7f0967d777f37e8a064f03939f7434734789d4a7d80594e592e09364"
-        ]
+        "seed": "odd-piece-counts/seven-pieces.bin"
       }
     ],
     "torrents": {
@@ -182,25 +138,14 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "a.bin"
         ],
         "size": 1000,
-        "seed": "min-piece-length/a.bin",
-        "root": "7b2ae3124cef0e0626db23ba9190cc933d18dd7ecfc43e4e271357a0b5f307d1",
-        "layer": []
+        "seed": "min-piece-length/a.bin"
       },
       {
         "path": [
           "b.bin"
         ],
         "size": 81923,
-        "seed": "min-piece-length/b.bin",
-        "root": "9d42b4bc6b204c0a6a1c76102109a953086a62382170d927ae09a9fa2900584a",
-        "layer": [
-          "20d5499e0ef557f98aadc7a1c85a3420f1ccd47cfed515364e5618dfe700e6e9",
-          "55c3165d70a37fa524b8847389474343cf9173d669d75b6019940f3c957c69f1",
-          "cecc9b0aee4684184f7639a1a6b2e63b49cb99bbba017de9db53c810878229cb",
-          "c407a3b569e40a176765bf50426d4ac7cdfc892a7102b8ebed4962ca92b33d69",
-          "a8c1000df4bc30738975d7d0d6bc9404c9a424d6b38715c811cd0f6d46f60e7a",
-          "1ee497163bc4c80fd91cef57d7316683ec98f1429202950f9a48d32464fd53a4"
-        ]
+        "seed": "min-piece-length/b.bin"
       }
     ],
     "torrents": {
@@ -221,31 +166,21 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "small.bin"
         ],
         "size": 100,
-        "seed": "big-piece-length/small.bin",
-        "root": "0da32fd6609455ccbf7a3e3fe46a5368694cea1928d981941e702189d27568bc",
-        "layer": []
+        "seed": "big-piece-length/small.bin"
       },
       {
         "path": [
           "mid.bin"
         ],
         "size": 307200,
-        "seed": "big-piece-length/mid.bin",
-        "root": "1e2a29e202fc6e270faf9c8c5e55d78ecc3122fe4267c75148cfdcc213a166d7",
-        "layer": []
+        "seed": "big-piece-length/mid.bin"
       },
       {
         "path": [
           "big.bin"
         ],
         "size": 2097157,
-        "seed": "big-piece-length/big.bin",
-        "root": "806f297e8c42fc3e480b9753025fc489681e0abab8b0675879f659bb26c7441d",
-        "layer": [
-          "a3e7f80cc4be3193e54c71f1c6b9f7c84757602b05674dba4a80d147ad87605c",
-          "d87351211a411e4201cf0d5c247a6afb67794197fd31334eb4d5eaab3eb68d70",
-          "30026d6b6f61d9693f10b8a80fbdd985d2f9db13a7e8b0615b34e3e586965879"
-        ]
+        "seed": "big-piece-length/big.bin"
       }
     ],
     "torrents": {
@@ -267,36 +202,28 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "b.bin"
         ],
         "size": 100,
-        "seed": "sort-order/a/b.bin",
-        "root": "0bc570e6fcbb3248e960aa7b7ba4f3969952bc95d587637b64fcfff582e5cdec",
-        "layer": []
+        "seed": "sort-order/a/b.bin"
       },
       {
         "path": [
           "a.b.bin"
         ],
         "size": 100,
-        "seed": "sort-order/a.b.bin",
-        "root": "17f645e7c20c9db475eeb27a9c495431968d8f159ba062ea1ef84176f8595131",
-        "layer": []
+        "seed": "sort-order/a.b.bin"
       },
       {
         "path": [
           "a!.bin"
         ],
         "size": 100,
-        "seed": "sort-order/a!.bin",
-        "root": "1f072b158024f842839cb55103f2a44626f3974e95c70c19eb192c45185d9a7b",
-        "layer": []
+        "seed": "sort-order/a!.bin"
       },
       {
         "path": [
           "B.bin"
         ],
         "size": 100,
-        "seed": "sort-order/B.bin",
-        "root": "2161c68f5b5bb91c93d9e5b9c570177b55d4d733f1afb66eeb3cb6d388077be3",
-        "layer": []
+        "seed": "sort-order/B.bin"
       },
       {
         "path": [
@@ -304,9 +231,7 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "a.bin"
         ],
         "size": 100,
-        "seed": "sort-order/a/a.bin",
-        "root": "50c19ff32d64ca4ad6fe4af81d5b1566e686865261dca812e6ca7b2815e27a02",
-        "layer": []
+        "seed": "sort-order/a/a.bin"
       }
     ],
     "torrents": {
@@ -327,13 +252,7 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "movie.mkv"
         ],
         "size": 132071,
-        "seed": "single-file/movie.mkv",
-        "root": "f935afdacfaa325a007b965cd20b2e92ad1b81ebc73e8270be88538bfbd27cbd",
-        "layer": [
-          "8fe2413064d5b18875649a3acc9b20f0b7db8fe9ec435bdceab9146f21b282e3",
-          "e215c512542cf8df25b69b9ff055f9480e93a6de166d859692dab411c6b2d9e1",
-          "f29bb329c89b69d7e2c3c8b26aff63831d49b265259616a01c6f78aedb36fb2d"
-        ]
+        "seed": "single-file/movie.mkv"
       }
     ],
     "torrents": {
@@ -354,9 +273,7 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "exact.bin"
         ],
         "size": 65536,
-        "seed": "single-file-exact/exact.bin",
-        "root": "47783b0f6cb9a581f39bc6bd11d211aafeb180a3a199d3c432729a6e2e9b39ff",
-        "layer": []
+        "seed": "single-file-exact/exact.bin"
       }
     ],
     "torrents": {
@@ -377,12 +294,7 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "only.mkv"
         ],
         "size": 100000,
-        "seed": "folder-one-file/only.mkv",
-        "root": "e2a8acfc72af4d1d25bb25ddd9b08ee4985532162c9def5bd9db05d87833b4a2",
-        "layer": [
-          "4174c64dddaba26da68f9551d3efe97c8697fd5e5e07b21216ee6c816d5451d8",
-          "e72867809e464435dc2ce590d964631edad23288b2e43fa999ca3e601867dd4e"
-        ]
+        "seed": "folder-one-file/only.mkv"
       }
     ],
     "torrents": {
@@ -403,21 +315,14 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "a.mkv"
         ],
         "size": 100000,
-        "seed": "one-file-plus-empty/a.mkv",
-        "root": "3328113079aa0cdcfc17ca6cc7ab7fd398b5be004792caec7c8699291ee11ee7",
-        "layer": [
-          "2f6c5b5d43b184f83a49f1aeaddbd6950d16764ad696943b331f74dfce424210",
-          "8f49bc4ec982098c9b157e8b9bd7cfea94bde5fab01138df70277837ef43082b"
-        ]
+        "seed": "one-file-plus-empty/a.mkv"
       },
       {
         "path": [
           "z-empty.bin"
         ],
         "size": 0,
-        "seed": "one-file-plus-empty/z-empty.bin",
-        "root": null,
-        "layer": []
+        "seed": "one-file-plus-empty/z-empty.bin"
       }
     ],
     "torrents": {
@@ -438,21 +343,14 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "a-empty.bin"
         ],
         "size": 0,
-        "seed": "empty-first/a-empty.bin",
-        "root": null,
-        "layer": []
+        "seed": "empty-first/a-empty.bin"
       },
       {
         "path": [
           "z.mkv"
         ],
         "size": 100000,
-        "seed": "empty-first/z.mkv",
-        "root": "8a8f2bc0adb5770c87c13cf333c2b3a3d09384a783bb4a91ef426243020dbe7b",
-        "layer": [
-          "afe2d0d8bcf715c209d5c422eaae97e184c8110513998dadedd13ac1eb8e4876",
-          "b46ceec51d1bf9fc5471af4f07f21b46eb8e4f8e52d8f015c8a148488d2e000f"
-        ]
+        "seed": "empty-first/z.mkv"
       }
     ],
     "torrents": {
@@ -473,9 +371,7 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "tiny.bin"
         ],
         "size": 1,
-        "seed": "one-byte/tiny.bin",
-        "root": "50868f20258bbc9cce0da2719e8654c108733dd2f663b8737c574ec0ead93eb3",
-        "layer": []
+        "seed": "one-byte/tiny.bin"
       }
     ],
     "torrents": {
@@ -496,27 +392,21 @@ export const REFERENCE_CASES: ReferenceCase[] = [
           "block.bin"
         ],
         "size": 16384,
-        "seed": "exact-block/block.bin",
-        "root": "9de554cdb06e3690303ceefa782166572fd0c228f87fad47d624ee8fc1991649",
-        "layer": []
+        "seed": "exact-block/block.bin"
       },
       {
         "path": [
           "two-blocks.bin"
         ],
         "size": 32768,
-        "seed": "exact-block/two-blocks.bin",
-        "root": "0d9b9fc02951d49d42fe64320e199ed47947421d69e4e1f01a3cc73328800294",
-        "layer": []
+        "seed": "exact-block/two-blocks.bin"
       },
       {
         "path": [
           "three-blocks.bin"
         ],
         "size": 49152,
-        "seed": "exact-block/three-blocks.bin",
-        "root": "0140298c33aa8f2d7380292a06c403c417497e04bf1277fead251aa633ec2eaf",
-        "layer": []
+        "seed": "exact-block/three-blocks.bin"
       }
     ],
     "torrents": {

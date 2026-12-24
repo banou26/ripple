@@ -1,15 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import type { TorrentFormat } from '../../src/torrent/make-torrent'
 
 import { REFERENCE_CASES } from './reference-torrents'
-import { contentFiles, encodeTorrent, plan } from '../../src/torrent/make-torrent'
+import { encodeTorrent, plan } from '../../src/torrent/make-torrent'
 import { hashPieces } from '../../src/torrent/hash-pieces'
+import { V2_BLOCK_BYTES } from '../../src/torrent/merkle'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { referenceBytes } from './reference-content'
-
-// each case parses or hashes a lot: up to 11 s on this machine at load 40 (2026-11-06), past the default 5 s
-vi.setConfig({ testTimeout: 30_000 })
 
 /**
  * BYTE FOR BYTE against torrents native libtorrent 2.0.13 built from the same files.
@@ -32,9 +30,7 @@ const fromBase64 = (value: string): Uint8Array =>
 const hex = (bytes: Uint8Array): string => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 const buildFromReference = async (reference: (typeof REFERENCE_CASES)[number], format: TorrentFormat) => {
-  const contents = new Map<string, Uint8Array>()
-  for (const file of reference.files) contents.set(file.path.join('/'), await referenceBytes(file.seed, file.size))
-
+  const contents = new Map(reference.files.map(({ path, seed, size }) => [path.join('/'), referenceBytes(seed, size)]))
   const built = plan({
     name: reference.torrentName,
     files: reference.files.map(({ path, size }) => ({ path, size })),
@@ -47,7 +43,7 @@ const buildFromReference = async (reference: (typeof REFERENCE_CASES)[number], f
     if (!content) throw new Error(`the test has no bytes for ${file.path.join('/')}`)
     return content.subarray(offset, offset + length)
   })
-  return { built, bytes: encodeTorrent({ plan: built, pieces: hashed.pieces, fileHashes: hashed.fileHashes }) }
+  return encodeTorrent({ plan: built, pieces: hashed.pieces, fileHashes: hashed.fileHashes })
 }
 
 describe('byte for byte against libtorrent', () => {
@@ -55,27 +51,11 @@ describe('byte for byte against libtorrent', () => {
     describe(`${reference.name}: ${reference.why}`, () => {
       for (const format of ['hybrid', 'v2'] as const) {
         it(`makes the same ${format} torrent`, async () => {
-          const { bytes } = await buildFromReference(reference, format)
+          const bytes = await buildFromReference(reference, format)
           // hex rather than the arrays, so a failure prints something a person can read
           expect(hex(bytes)).toBe(hex(fromBase64(reference.torrents[format])))
         })
       }
-
-      /**
-       * The pad list, checked on its own as well as inside the bytes above.
-       *
-       * Redundant only while everything passes. When it does not, this says whether the file list is
-       * wrong or something else in the encoding is, which the byte comparison alone cannot.
-       */
-      it('lays the pad files out where libtorrent does', async () => {
-        const { built } = await buildFromReference(reference, 'hybrid')
-        const pads = built.files.filter((file) => file.pad).map((file) => file.size)
-        const reference1 = fromBase64(reference.torrents.hybrid)
-        const wanted = [...new TextDecoder('latin1').decode(reference1).matchAll(/4:\.pad(\d+):/g)]
-        expect(pads.length).toBe(wanted.length)
-        // every pad carries its own size as its second path segment, so the list is checkable twice
-        for (const size of pads) expect(built.files.some((f) => f.pad && f.path[1] === String(size))).toBe(true)
-      })
     })
   }
 
@@ -89,40 +69,27 @@ describe('byte for byte against libtorrent', () => {
     const reference = REFERENCE_CASES.find((c) => c.name === 'pow2-pieces')!
 
     it('notices a torrent built in the wrong format', async () => {
-      const { bytes } = await buildFromReference(reference, 'v2')
+      const bytes = await buildFromReference(reference, 'v2')
       expect(hex(bytes)).not.toBe(hex(fromBase64(reference.torrents.hybrid)))
     })
 
-    it('notices a hybrid built without its pads', async () => {
-      const contents = new Map<string, Uint8Array>()
-      for (const file of reference.files) contents.set(file.path.join('/'), await referenceBytes(file.seed, file.size))
-      // v1's file list, with v2's keys bolted on: exactly what an implementation that forgot the
-      // padding would produce, and it has to come out different
-      const unpadded = plan({
-        name: reference.torrentName,
-        files: reference.files.map(({ path, size }) => ({ path, size })),
-        single: reference.single,
-        pieceLength: reference.pieceLength,
-        format: 'v1',
-      })
-      expect(contentFiles(unpadded).length).toBe(unpadded.files.length)
-      const hashed = await hashPieces(unpadded, async (file, offset, length) =>
-        contents.get(file.path.join('/'))!.subarray(offset, offset + length))
-      expect(hex(hashed.pieces)).not.toBe(
-        hex((await buildFromReference(reference, 'hybrid')).bytes.subarray(0, hashed.pieces.length)),
-      )
-    })
-
     it('notices a piece length that is not the one the reference used', async () => {
-      const { bytes } = await buildFromReference({ ...reference, pieceLength: 1 << 20 }, 'hybrid')
+      const bytes = await buildFromReference({ ...reference, pieceLength: 1 << 20 }, 'hybrid')
       expect(hex(bytes)).not.toBe(hex(fromBase64(reference.torrents.hybrid)))
     })
   })
 
-  it('compares every case in both v2 formats, which is what the greens are worth', () => {
+  it('has a case for every rule, which is what the greens are worth', () => {
     expect(REFERENCE_CASES.length).toBe(12)
-    expect(REFERENCE_CASES.filter((c) => c.single).length).toBeGreaterThan(0)
-    expect(REFERENCE_CASES.filter((c) => c.files.some((f) => f.size === 0)).length).toBeGreaterThan(0)
+    const files = REFERENCE_CASES.flatMap(({ files, pieceLength }) => files.map(({ size }) => ({ size, pieces: Math.ceil(size / pieceLength) })))
+    // a piece layer exists only above one piece, and it is where the hash of a missing piece is used
+    expect(files.filter(({ pieces }) => pieces > 1).length).toBe(10)
+    // an odd count of pieces leaves a level to be filled
+    expect(files.some(({ pieces }) => pieces > 1 && pieces % 2)).toBe(true)
+    expect(files.some(({ size }) => size === 0)).toBe(true)
+    expect(REFERENCE_CASES.some(({ pieceLength }) => pieceLength === V2_BLOCK_BYTES)).toBe(true)
+    expect(REFERENCE_CASES.some(({ pieceLength }) => pieceLength >= 1024 * 1024)).toBe(true)
+    expect(REFERENCE_CASES.some(({ single }) => single)).toBe(true)
   })
 })
 

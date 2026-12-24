@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { startLanguage } from '../../src/i18n'
 import { toPause, toResume } from '../../src/router/bulk-selection'
-import { isActive, snapshotState, snapshotToTorrent } from '../../src/torrent/use-torrents'
+import { snapshotState, snapshotToTorrent } from '../../src/torrent/use-torrents'
 
 /**
  * What a row CALLS a torrent, which is the only description of it most people ever read.
@@ -112,39 +112,6 @@ describe('the state a torrent row shows', () => {
     // a torrent paused before the engine kept anything of it comes back running, for a beat
     expect(snapshotState(snap({ state: 3 }, { userPaused: true }))).toBe('paused')
     expect(snapshotState(snap({ state: 5 }, { userPaused: true }))).toBe('completed')
-  })
-})
-
-/**
- * What the strip's ACTIVE counts.
- *
- * Measured against a real library on 2026-08-30: one torrent, complete, uploading at 264 kB/s to
- * more than forty peers that had dialled in, and the readout said `Active 0 / 1`. Seeding was not
- * counted. Next to `Download 0 B/s` and a `Peak` that samples download alone, all three of the first
- * numbers a person reads agreed that nothing was happening.
- */
-describe('which torrents count as active', () => {
-  it('counts seeding, which is the whole point of the fix', () => {
-    expect(isActive('seeding')).toBe(true)
-  })
-
-  it('counts downloading, as it always did', () => {
-    expect(isActive('downloading')).toBe(true)
-  })
-
-  /** the control: if this counted everything, the readout would be a torrent count with extra steps */
-  it('does not count states that move no bytes', () => {
-    for (const state of ['paused', 'queued', 'completed', 'error', 'missing', 'retrying', 'checking', 'starting'] as const) {
-      expect(isActive(state), `${state} should not be active`).toBe(false)
-    }
-  })
-
-  /** the two readouts have to agree: a snapshot that reads as seeding must also count as active */
-  it('agrees with snapshotState, so a seeding row is never counted idle', () => {
-    expect(isActive(snapshotState(snap({ state: 5 })))).toBe(true)
-    expect(isActive(snapshotState(snap({ state: 3 })))).toBe(true)
-    // and a complete torrent the engine parked is genuinely not transferring
-    expect(isActive(snapshotState(snap({ state: 5, paused: true })))).toBe(false)
   })
 })
 

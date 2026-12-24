@@ -1,8 +1,8 @@
-// A Save that wakes a parked temporary torrent parks it again once it ends, unless the person started
-// it: then it runs, after the Save and through players coming and going, until the person stops it.
+// A Save that wakes a parked temporary torrent parks it again once it ends (worker-parked-read.test.ts), unless the
+// person started it: then it runs, after the Save and through players coming and going, until the person stops it.
 import type { Persisted } from '../../src/torrent/library'
 
-import { expect, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
 
@@ -114,16 +114,12 @@ const comeAndGo = (c: string, viewer: string) => {
   rig.send({ type: 'unwatch', viewer })
 }
 
-it('parks again a temporary torrent nobody started once the Save that woke it ends', async () => {
+beforeAll(async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
   // the reload parks both, as nobody watches them
   await vi.waitFor(() => expect([of('e'), of('g')]).toEqual([['pause'], ['pause']]), { timeout: 2_000 })
-  expect((await save('save', 'e', 2 * MiB)).type).toBe('read-result')
-  expect(of('e')).toEqual(['pause', 'resume'])
-  await vi.waitFor(() => expect(of('e')).toEqual(['pause', 'resume', 'pause']), { timeout: 8_000 })
-  expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
-}, 20_000)
+})
 
 it('never parks after a Save one the person started before it', async () => {
   rig.send({ type: 'resume', handle: handleOf('e') })
@@ -131,11 +127,11 @@ it('never parks after a Save one the person started before it', async () => {
   expect((await save('their save', 'e', 4 * MiB)).type).toBe('read-result')
   expect((await save('its end', 'e', 6 * MiB)).type).toBe('read-result')
   await quiet()
-  expect(of('e')).toEqual(['pause', 'resume', 'pause', 'resume'])
+  expect(of('e')).toEqual(['pause', 'resume'])
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 20_000)
 
-// without the person's Resume the Save would park it again once it ends, as above; their Resume outranks every park
+// without the person's Resume the Save would park it again once it ends; their Resume outranks every park
 it('keeps running one the person resumed while a Save read it, after the Save and through a player', async () => {
   engine.slow.at = 4 * MiB
   rig.send({ type: 'read', id: 'slow save', handle: handleOf('g'), fileIndex: 1, offset: 4 * MiB, len: CHUNK })

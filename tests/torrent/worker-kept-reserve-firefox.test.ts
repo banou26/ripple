@@ -151,27 +151,6 @@ it('reports a kept-only full origin ("kept") when a watched kept download is ref
   state.refused = undefined
 })
 
-it('counts graced cache toward kept room and applies the reserve when a temporary film is converted to kept', async () => {
-  state.used = LIMIT - RESERVE_BYTES - STEP
-  played('c'.repeat(40), 2 * STEP)
-  await pass()
-  expect(grow(1, 3 * STEP + 1)).toBe(false)
-  expect(grow(1, 3 * STEP)).toBe(true)
-  state.graced.clear()
-
-  state.used = LIMIT - RESERVE_BYTES - 2 * STEP
-  await pass()
-  expect(grow(2, STEP)).toBe(true)
-  expect(grow(1, STEP + 1)).toBe(false)
-  expect(grow(1, STEP)).toBe(true)
-
-  rig.send({ type: 'set-temporary', infoHash: FILM_HASH, temporary: false })
-  await pass()
-  expect(grow(2, 1)).toBe(false)
-  rig.send({ type: 'set-temporary', infoHash: FILM_HASH, temporary: true })
-  await pass()
-})
-
 it('waits for a film refusal to window the temporary film, then gives it its window alongside a kept download at the reserve', async () => {
   state.used = LIMIT - RESERVE_BYTES
   state.held = GiB

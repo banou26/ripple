@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG, CHART_PRIMARY, CHART_SECONDARY, CONTROL_ACTIVE_BG,
-  CONTROL_BG, CONTROL_HOVER_BG, DANGER, DANGER_SOLID, ELEVATED_BG, EMPHASIS, EMPHASIS_HOVER,
+  CONTROL_BG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG, EMPHASIS, EMPHASIS_HOVER,
   FOCUS_RING, GROUP_BAND, GROUP_COUNT_BG, GROUP_TEXT, HOVER_WASH, OK,
   PAGE_BG, PICKED_WASH, PICTURE_SHADE, STATE_DOWN, STATE_ERROR, STATE_MISSING, STATE_MISSING_EDGE, STATE_PAUSED,
   STATE_QUEUED, STATE_TINT_ALPHA, STATE_UP, SUNKEN_BG, SURFACE_BG, TEXT, TEXT_DISABLED, TEXT_FAINT, TEXT_MUTED,
@@ -211,12 +211,6 @@ describe('the colours that survived because they mean something', () => {
     expect(worstOn(DANGER)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('pairs the error FILL with body text rather than with the error text colour', () => {
-    expect(contrast(DANGER_SOLID, TEXT)).toBeGreaterThanOrEqual(3)
-    // the trap: red text on a red fill, which is what happens if the two danger tokens get mixed up
-    expect(contrast(DANGER_SOLID, DANGER)).toBeLessThan(3)
-  })
-
   /**
    * The property that actually matters for a status colour here, and NOT the one a contrast ratio
    * can express. OK and WARN sit at almost identical luminance, so they measure 1.08:1 against each
@@ -226,7 +220,7 @@ describe('the colours that survived because they mean something', () => {
    * hierarchy while every contrast assertion above kept passing.
    */
   it('keeps every status colour visibly coloured, in a palette where nothing else is', () => {
-    for (const status of [OK, WARN, DANGER, DANGER_SOLID]) {
+    for (const status of [OK, WARN, DANGER]) {
       expect(chroma(status)).toBeGreaterThanOrEqual(60)
     }
   })

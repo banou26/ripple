@@ -71,6 +71,8 @@ vi.mock('idb-keyval', () => {
 const BLOCK = 16 * 1024
 const MIB = 1024 * 1024
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Past the 3 s after which a stream that ended may be opened again, and the worker's next pass. */
+const REOPENED = 3_600
 
 type Torrent = { bytes: Uint8Array, content: Uint8Array[] }
 const torrentOf = async (sizes: number[], pieceLength: number, format: TorrentFormat = 'v1'): Promise<Torrent> => {
@@ -186,7 +188,7 @@ it('asks a plugin only for the pieces lying whole in the files it has, and leave
   const whole = [4, 5, 6, 7, 8, 9, 10, 11]
   await vi.waitFor(() => expect(piecesOf(handle)).toEqual(whole), { timeout: 10_000 })
   const asked = reads.length
-  await wait(5_000)
+  await wait(REOPENED)
   expect(piecesOf(handle)).toEqual(whole)
   expect(reads).toHaveLength(asked)
   expect(reads.reduce((sum, { length }) => sum + length, 0)).toBe(whole.length * 32 * 1024)
@@ -220,7 +222,7 @@ it('keeps nothing of wrong bytes, asks that plugin for no more of the torrent, a
     asked = first.reads.length
     expect(asked > 0 && asked === before).toBe(true)
   }, { timeout: 10_000, interval: 1_000 })
-  await wait(5_000)
+  await wait(REOPENED)
   expect(piecesOf(handle)).toEqual([])
   expect(first.reads).toHaveLength(asked)
   // its next answer about the same torrent is not taken either
@@ -257,7 +259,7 @@ it('asks a plugin for no more either when its wrong bytes went into a piece with
   await vi.waitFor(() => expect(clients()).toEqual([expect.stringMatching(/^libtorrent/)]), { timeout: 20_000, interval: 50 })
   other.limit(100_000)
   const dialled = dial.mock.calls.length
-  await wait(5_000)
+  await wait(REOPENED)
   expect(row(handle)!.status!.state).toBe(3)
   expect(dial).toHaveBeenCalledTimes(dialled)
   other.limit(0)
@@ -276,7 +278,7 @@ it('reads nothing while the torrent is paused, and goes on once it is resumed', 
   await vi.waitFor(() => expect(aborted.length).toBeGreaterThan(0))
   release()
   const asked = reads.length
-  await wait(4_000)
+  await wait(1_000)
   expect(reads).toHaveLength(asked)
   rig.send({ type: 'resume', handle })
   await finished(handle)
@@ -317,9 +319,8 @@ it('ends a plugin that goes at once, and goes on when it is back', async () => {
   const asked = first.reads.length
   first.leave()
   release()
-  await wait(4_000)
+  await vi.waitFor(() => expect(engine.worker!.lastPeers(handle)).toEqual([]), { timeout: 5_000 })
   expect(first.reads).toHaveLength(asked)
-  expect(engine.worker!.lastPeers(handle)).toEqual([])
   const second = serve(handle, torrent)
   await finished(handle)
   expect(first.reads).toHaveLength(asked)

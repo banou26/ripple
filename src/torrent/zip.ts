@@ -1,4 +1,5 @@
 // Single pass, STORE only: CRC and sizes go in a data descriptor (0x0808 = bit 3 + UTF-8 names), ZIP64 at 4 GiB
+import { crc32 } from './crc32'
 
 export type ZipEntry = {
   path: string
@@ -8,18 +9,6 @@ export type ZipEntry = {
 
 const CHUNK = 8 * 1024 * 1024
 const U32_MAX = 0xFFFFFFFF
-
-const CRC_TABLE = new Uint32Array(256).map((_, n) => {
-  let c = n
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1
-  return c
-})
-
-const crc32 = (state: number, chunk: Uint8Array): number => {
-  let c = state
-  for (let i = 0; i < chunk.length; i++) c = CRC_TABLE[(c ^ chunk[i]!) & 0xFF]! ^ (c >>> 8)
-  return c
-}
 
 const struct = (size: number) => {
   const buf = new Uint8Array(size)

@@ -72,9 +72,6 @@ export const WARN = '#fbbf24'
 /** 4.9:1 on a hovered control, where a destructive button lives and #ef4444 is 3.6:1. */
 export const DANGER = '#f87171'
 
-/** For a fill. Pair with TEXT, never with DANGER. */
-export const DANGER_SOLID = '#ef4444'
-
 /*
  * One hue per torrent state, given out in badge-style.ts. As chip text on its own tint (STATE_TINT_ALPHA) over every fill
  * a row can have, the worst is STATE_ERROR on a row both ticked and selected, 4.65:1.

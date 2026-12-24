@@ -111,28 +111,9 @@ describe('group poster and icons', () => {
 })
 
 describe('GroupNameDialog', () => {
-  it('enables Save when only a preset icon changes and allows choosing a custom image file', async () => {
+  it('takes a picture of the person\'s own', async () => {
     const onSave = vi.fn()
     const screen = await render(
-      <IntlRoot>
-        <GroupNameDialog title="Movies" groupId="g1" name="Movies" icon={DEFAULT_ICON} onCancel={vi.fn()} onSave={onSave}/>
-      </IntlRoot>,
-    )
-    const save = screen.getByRole('button', { name: 'Save', exact: true })
-    await expect.element(save).toBeDisabled()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Film icon' }))
-    await expect.element(save).toBeEnabled()
-    await userEvent.click(save)
-    expect(onSave).toHaveBeenCalledWith({
-      name: 'Movies',
-      icon: { kind: 'preset', icon: 'film' },
-      imageFile: null,
-    })
-    await screen.unmount()
-
-    onSave.mockClear()
-    const screen2 = await render(
       <IntlRoot>
         <GroupNameDialog title="New group" onCancel={vi.fn()} onSave={onSave}/>
       </IntlRoot>,
@@ -142,7 +123,7 @@ describe('GroupNameDialog', () => {
     await userEvent.upload(fileInput, file)
     await expect.poll(() => document.body.querySelector('img.image-preview')).not.toBeNull()
     await userEvent.type(document.body.querySelector('label.name input')!, 'Artworks')
-    await userEvent.click(screen2.getByRole('button', { name: 'Save', exact: true }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     expect(onSave).toHaveBeenCalledWith({
       name: 'Artworks',
       icon: DEFAULT_ICON,

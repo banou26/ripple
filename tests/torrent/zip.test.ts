@@ -3,9 +3,16 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { writeZip } from '../../src/torrent/zip'
+
+/** What an entry of 4 GiB is read as, chunk for chunk, and without a checksum, which took 11 s over all of it. */
+const zeros = vi.hoisted(() => new Uint8Array(8 * 1024 * 1024))
+vi.mock('../../src/torrent/crc32', async (importOriginal) => {
+  const { crc32 } = await importOriginal<typeof import('../../src/torrent/crc32')>()
+  return { crc32: (state: number, chunk: Uint8Array) => (chunk === zeros ? state : crc32(state, chunk)) }
+})
 
 const U32_MAX = 0xFFFFFFFF
 const LOCAL_HEADER = 0x04034B50
@@ -106,19 +113,12 @@ print(json.dumps({
    * The ZIP64 branch, which is dead code to every other test here and live code for every real
    * torrent: one file at or over 4 GiB flips it, and a season pack of 1080p video clears that alone.
    *
-   * The payload is written but never kept. A sink that measures instead of storing lets a 4 GiB
-   * entry run in about a second and a few MB of memory, so the branch that only appears at that size
-   * can actually be asserted rather than reasoned about.
+   * The payload is written but never kept: a sink that measures instead of storing takes a 4 GiB entry in a few MB of
+   * memory.
    */
   it('switches to ZIP64 for an entry at or over 4 GiB', async () => {
     const size = U32_MAX + 1
-    const zeros = new Uint8Array(8 * 1024 * 1024)
-    const big = {
-      path: 'huge.mkv',
-      size,
-      // reused rather than allocated per call: writeZip only reads these bytes to CRC them
-      read: async (_offset: number, len: number) => (len === zeros.length ? zeros : zeros.subarray(0, len)),
-    }
+    const big = { path: 'huge.mkv', size, read: async () => zeros }
 
     let offset = 0
     const tail: { at: number, bytes: Uint8Array }[] = []
@@ -166,5 +166,5 @@ print(json.dumps({
     expect(central).toBeGreaterThanOrEqual(0)
     expect(fv.getUint32(central + 20, true), 'the central sizes defer to the extra field as well').toBe(U32_MAX)
     expect(fv.getUint32(central + 24, true)).toBe(U32_MAX)
-  }, 120_000)
+  })
 })
