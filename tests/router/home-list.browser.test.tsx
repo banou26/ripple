@@ -1,4 +1,5 @@
 import type { StoredListOrder } from '../../src/torrent/list-order'
+import type { QuotaStatus } from '../../src/torrent/use-quota'
 import type { EngineDouble } from '../plugins/engine-double'
 
 import { page } from '@vitest/browser/context'
@@ -33,7 +34,8 @@ vi.mock('../../src/torrent/client', async (importOriginal) => ({
   getTorrentClient: () => engine.client, runningTorrentClient: () => null,
 }))
 vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, useThumbnailGeneration: () => {} }))
-vi.mock('../../src/torrent/use-quota', () => ({ useQuota: () => ({ premium: false, throttled: false, remainingBytes: 5_000_000_000 }) }))
+let quota: Partial<QuotaStatus> | null
+vi.mock('../../src/torrent/use-quota', () => ({ useQuota: () => quota }))
 const real = await import('../../src/torrent/client')
 const { default: Home } = await import('../../src/router/home')
 
@@ -66,7 +68,7 @@ const forget = async () => {
   await del(GROUPS_KEY)
   await del(LIST_ORDER_KEY)
 }
-beforeEach(async () => { await forget(); engine = engineDouble(real) })
+beforeEach(async () => { await forget(); engine = engineDouble(real); quota = null })
 // the page keeps what was searched for who comes back to it
 afterEach(async () => { await field.fill(''); engine.client.destroy(); await forget() })
 
@@ -99,6 +101,8 @@ it.each([
   await expect.element(field).toBeEnabled()
 })
 
+const USED_UP: Partial<QuotaStatus> = { premium: false, throttled: true, bytesPerSecond: 1_048_576 }
+
 // Hungarian has the longest words for them
 it.each([360, 411, 768, 1024, 1280])('keeps the list and the VPN switch in place while the readouts come in, at %i px in Hungarian', async (width) => {
   await showIn('hu', hu, 'hu-HU')
@@ -110,11 +114,21 @@ it.each([360, 411, 768, 1024, 1280])('keeps the list and the VPN switch in place
   })
   watch.observe(document.body, { subtree: true, childList: true, characterData: true })
   await open()
+  quota = USED_UP
   engine.say({ type: 'state', torrents: [], transport: 'relay', dhtNodes: 312, reachable: { port: 51413, inbound: 0, listenFailed: [], portOpen: true, listeners: [] } })
-  await expect.poll(() => ['.storage', '.inbound', '.dht'].filter((stat) => !document.querySelector(`.readouts ${stat}`))).toEqual([])
+  await expect.poll(() => ['.storage', '.inbound', '.dht', '.quota'].filter((stat) => !document.querySelector(`.readouts ${stat}`))).toEqual([])
   watch.disconnect()
   await showEnglish()
   expect([...places]).toHaveLength(1)
+})
+
+// the words of the link are 12px high
+it('takes a press anywhere in the cell of a quota that is used up', async () => {
+  quota = USED_UP
+  await open()
+  const cell = document.querySelector('.stat.quota')!.getBoundingClientRect(), link = document.querySelector('.stat.quota a')
+  expect(link).not.toBeNull()
+  for (const [x, y] of [[cell.left + 1, cell.top + 1], [cell.right - 1, cell.bottom - 1]] as const) expect(document.elementFromPoint(x, y)).toBe(link)
 })
 
 it('shows every torrent again with Show after a search', async () => {

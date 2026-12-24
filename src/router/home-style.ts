@@ -460,6 +460,25 @@ export const style = css`
         letter-spacing: 0.05em;
         color: ${TEXT_MUTED};
         text-decoration: underline;
+
+        /* its own line is 12px high, too low for a finger: all of the cell answers */
+        &::before {
+          content: '';
+          position: absolute;
+          inset: 0;
+        }
+      }
+
+      &.quota, &.inbound { position: relative; }
+
+      /* beside the label, since a third line would move the list as the quota comes in */
+      &.quota.throttled {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        column-gap: 10px;
+
+        strong { grid-row: 2; grid-column: 1 / -1; }
+        a { align-self: center; line-height: 1; white-space: nowrap; }
       }
 
       &.quota a:hover, &.inbound button:hover {
