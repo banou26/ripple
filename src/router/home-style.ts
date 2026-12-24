@@ -41,6 +41,8 @@ export const CREATE_WORDS_MIN = 960
 // .bar .fill: no width transition. The width moves on every engine tick, so one never ends (23 against 9 ms/s of main thread).
 // footer .on:hover: the outline, since CONTROL_HOVER_BG is darker than CONTROL_ACTIVE_BG and would dim an active toggle.
 // .bulk-bar: sticky for a phone, where the page scrolls and the list ends below the window.
+// Phone, order: the handle of FKN's folded bar lies over the middle of the row, and Chromium gives it every touch within 10px
+// of what is drawn. So the add field ends before it, and the account's button, 140px wide, has its middle after it.
 // Phone, iframe: fkn.app's pill cannot narrow, since its words wrap, so it is scaled down under 360px.
 // Phone, data-folded: the controls the open field covers stay in the row, hidden, so its measured room holds, and in the tab
 // order. A field typed in the other direction than the page's has the glyph at its end.
@@ -1193,6 +1195,10 @@ export const style = css`
         width: 30px;
         height: 30px;
       }
+
+      .logo { order: -2; }
+      .create { order: -1; }
+      .settings, > .plugins { order: 1; }
 
       @media (width < 375px) {
         --gap: 4px;

@@ -1650,10 +1650,10 @@ const headerRows = (page: Page) => page.locator('header').evaluate((header) => {
 
 /**
  * The add field in the header's row, measured along the line, so from the window's right edge in Arabic and Hebrew:
- * whether the line runs right to left, the room the row leaves the field, between the logo and Create less a gap each
- * side, its pill's width, how far after the logo it starts and how far short of the header's end it stops, the width
- * its text is drawn in and its hint's, and the least space between two neighbours shown (the logo, the field's pill,
- * Create, the gear and the account) and how far along the line the last of them reaches.
+ * whether the line runs right to left, the room the row leaves the field, between its neighbours less a gap each side,
+ * its pill's width, how far after the logo and after its neighbour it starts and how far short of the header's end it
+ * stops, the width its text is drawn in and its hint's, and the least space between two neighbours shown (the logo, the
+ * field's pill, Create, the gear and the account) and how far along the line the last of them reaches.
  */
 const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
   const gap = parseFloat(getComputedStyle(header).columnGap)
@@ -1662,11 +1662,15 @@ const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
     const { left, right, width } = element.getBoundingClientRect()
     return rtl ? { left: innerWidth - right, right: innerWidth - left, width } : { left, right, width }
   }
-  const brand = along(header.querySelector('.logo')!)
-  const pill = along(header.querySelector('form .field')!)
-  const input = header.querySelector<HTMLInputElement>('form input:not([type=file])')!
-  const after = [...header.children].slice(2).map(along).filter(box => box.width > 0)
-  const shown = [brand, pill, ...after]
+  const form = header.querySelector('form')!
+  const pill = along(form.querySelector('.field')!)
+  const input = form.querySelector<HTMLInputElement>('input:not([type=file])')!
+  const others = [...header.children].filter(kid => kid !== form).map(along).filter(box => box.width > 0)
+  // as drawn, which on a phone is not the order of the elements
+  const shown = [...others, pill].sort((a, b) => a.left - b.left)
+  const start = along(form).left
+  const before = Math.max(...others.filter(box => box.left < start).map(box => box.right))
+  const next = Math.min(...others.filter(box => box.left > start).map(box => box.left))
   // Firefox keeps a box's edges in sixtieths of a pixel, so 8 px can read 7.99998
   const space = (from: number, to: number) => Math.round((to - from) * 100) / 100
   const style = getComputedStyle(input)
@@ -1674,9 +1678,10 @@ const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
   pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
   return {
     rtl,
-    room: after[0]!.left - brand.right - 2 * gap,
+    room: next - before - 2 * gap,
     pill: pill.width,
-    afterLogo: space(brand.right, pill.left),
+    afterLogo: space(along(header.querySelector('.logo')!).right, pill.left),
+    afterNeighbour: space(before, pill.left),
     short: along(header).right - pill.right,
     text: input.getBoundingClientRect().width,
     content: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
@@ -1685,6 +1690,17 @@ const fieldInRow = (page: Page) => page.locator('header').evaluate((header) => {
     end: Math.max(...shown.map(box => box.right)),
   }
 })
+
+/**
+ * The header's controls that a finger cannot press in their middle on a phone: FKN's folded bar hangs its handle, 56 by
+ * 24 px, over the middle of the row, and Chromium gives it every touch within 10 px of that (live site, 2026-12-25).
+ * Without the +, which is off while the field is empty.
+ */
+const underHandle = (page: Page) => page.locator('header').evaluate(header =>
+  [...header.querySelectorAll('a, button:not(.go), input:not([type=file]), .file-button, iframe')].filter((control) => {
+    const { left, top, width, height } = control.getBoundingClientRect()
+    return width > 0 && Math.abs(left + width / 2 - innerWidth / 2) < 28 + 10 && top + height / 2 < 24 + 10
+  }).map(control => control.className || control.localName))
 
 /**
  * The header with plugins: the rows its own items sit on, whether the plugins' row is below them all, whether the
@@ -1758,7 +1774,7 @@ test.describe('the header', () => {
           const least = width > 700 ? 12 : width < 375 ? 4 : 8
           expect(row.apart, `${at}: the least space between two neighbours`).toBeGreaterThanOrEqual(least)
           expect(row.end, `${at}: the account ends inside the window`).toBeLessThanOrEqual(width)
-          expect(Math.abs(row.afterLogo - least), `${at}: the field starts a gap after the logo, ${row.afterLogo} px`).toBeLessThan(1)
+          expect(Math.abs(row.afterNeighbour - least), `${at}: the field starts a gap after its neighbour, ${row.afterNeighbour} px`).toBeLessThan(1)
           // open, at its floor or wider, wherever the row has that room; folded to its glyph, as wide a target as the
           // buttons beside it, only where it has not, its pill as wide as its glyph, file and + side by side
           const fits = row.room >= 240
@@ -1777,6 +1793,7 @@ test.describe('the header', () => {
             const box = (await page.locator(control).boundingBox())!
             expect(box.x >= 0 && box.x + box.width <= width && box.width > 0, `${at}: ${control} at ${box.x}+${box.width}`).toBe(true)
           }
+          if (width < 499) expect(await underHandle(page), `${at}: what FKN's handle keeps from a finger`).toEqual([])
 
           await field(page).fill('Release')
           await drawn(page)
