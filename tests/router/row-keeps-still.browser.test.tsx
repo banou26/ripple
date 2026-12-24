@@ -67,21 +67,21 @@ it('a row keeps its buttons where they are while its download starts and goes on
 // At 768 px, an iPad's width, the badge and the buttons beside them left them 130 px: this name took five lines, the figures four
 it('a row has room for its name and its figures at every width of a tablet, in every language', async () => {
   const squeezed: string[] = []
-  const lines = (element: Element) => {
-    const text = document.createRange()
-    text.selectNodeContents(element)
-    return new Set([...text.getClientRects()].filter((at) => at.width > 1).map((at) => Math.round(at.top / 8))).size
-  }
+  const lines = (boxes: Iterable<DOMRect>) => new Set([...boxes].filter((at) => at.width > 1).map((at) => Math.round(at.top / 8))).size
   for (const [path, words] of [['English', null] as const, ...Object.entries(CATALOGUES)]) {
     await (words ? showIn(path.replace(/.*\/|\.json/g, ''), words) : showEnglish())
     const t = row({ ...LIFE[4]!, name: 'Orbital.Gardeners.S01.1080p.WEB-DL.DDP5.1.H.264' }, 1)
     const screen = await render(
       <IntlRoot><MemoryRouter><div css={style}><main><TorrentRow t={t} rates={{ down: [0, 1], up: [0, 1] }} {...handlers}/></main></div></MemoryRouter></IntlRoot>,
     )
-    for (const width of [701, 744, 768, 820, 900, 1000, 1024, 1180]) {
+    for (const width of [701, 744, 768, 820, 900, 1000, 1001, 1024, 1180]) {
       await page.viewport(width, 900)
-      const [name, figures] = ['.title strong', '.meta'].map((part) => lines(screen.container.querySelector(part)!))
-      if (name! > 2 || figures! > 3) squeezed.push(`${path} at ${width}: ${name} and ${figures} lines`)
+      const text = document.createRange()
+      text.selectNodeContents(screen.container.querySelector('.title strong')!)
+      const name = lines(text.getClientRects())
+      // by its boxes: an arrow out of a fallback font stands higher than the figure beside it
+      const figures = lines([...screen.container.querySelectorAll('.meta > *')].map((figure) => figure.getBoundingClientRect()))
+      if (name > 2 || figures > 3) squeezed.push(`${path} at ${width}: ${name} and ${figures} lines`)
     }
     await screen.unmount()
   }

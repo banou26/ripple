@@ -443,7 +443,7 @@ const readHeight = (): number => {
 // .row .name .path: a basis of 0, or a path longer than the line wraps under the checkbox.
 // .tag background: one step brighter would take its 0.62rem label under AA.
 // .row button.idle: hidden but kept in the row, so the columns stay where they are.
-// max-width 700px: a peer's five numbers take 420px of a 358px pane, so .client, .wide and .bar go.
+// max-width 700px: a peer's five numbers take 420px of a 358px pane, so .wide and .bar go.
 export const dockStyle = css`
   flex: none;
   display: flex;
@@ -919,6 +919,11 @@ export const dockStyle = css`
       .client {
         width: auto;
       }
+    }
+
+    .head .client,
+    .trackers .client {
+      white-space: normal;
     }
 
     .file .num {

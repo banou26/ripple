@@ -529,10 +529,13 @@ describe('the docked torrent details', () => {
         await expect.poll(() => rowsOf(screen).length).toBe(rows)
         const [head, first] = screen.container.querySelectorAll('.rows .row')
         const [labels, cells] = [shown(head!), shown(first!)]
+        // a phone gives the name a line of its own over its figures, and no label
+        const columns = cells.slice(cells.length - labels.length)
+        expect(columns[0]!.classList.contains('name')).toBe(window.innerWidth > 700)
         // right to left, each column follows the one before it on its left
         const rtl = getComputedStyle(head!).direction === 'rtl'
         for (const [i, label] of labels.entries()) {
-          const [box, under, before] = [label, cells[i]!, labels[i - 1]].map((cell) => cell?.getBoundingClientRect())
+          const [box, under, before] = [label, columns[i]!, labels[i - 1]].map((cell) => cell?.getBoundingClientRect())
           const overlaps = rtl ? box!.right > (before?.left ?? Infinity) : box!.left < (before?.right ?? 0)
           if (label.scrollWidth > label.clientWidth + 1) problems.push(`${table}: ${label.textContent} runs past its column`)
           else if (Math.abs(box!.left - under!.left) > 0.5 || Math.abs(box!.right - under!.right) > 0.5 || overlaps) {
@@ -665,7 +668,7 @@ describe('the docked torrent details', () => {
     await expect.element(screen.getByText('WebRTC')).toBeInTheDocument()
     const name = screen.container.querySelector('.rows .row:not(.head) .name')!
     expect([...name.querySelectorAll('.tag')].map((tag) => tag.textContent)).toEqual(['WebRTC', 'tracker'])
-    expect(name.querySelector('.mono')!.textContent).toBe('')
+    expect(name.querySelector('.mono')).toBeNull()
     expect(screen.container.textContent).not.toContain('webrtc:3')
   })
 
