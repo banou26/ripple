@@ -5,6 +5,10 @@ import { del, get, set } from 'idb-keyval'
 import type { StoredGroups, TorrentGroup } from '../../src/torrent/groups'
 import type { Persisted } from '../../src/torrent/library'
 
+import { fasterWaits } from '../faster-waits'
+
+fasterWaits()
+
 /*
  * The groups follow a signed-in person as one sealed file, merged both ways. The Map stands for the storage of
  * whichever account is signed in.
@@ -213,7 +217,7 @@ describe('groups synced to the account', () => {
     await synced()
     listChanged()
     await expect.poll(() => writesOf(BACKUP_PATH), { timeout: 15_000 }).toBe(1)
-    // a second write 3 s later, so the first one's groups step is over
+    // a second write a debounce later, so the first one's groups step is over
     listChanged([entry(A), entry(B)])
     await expect.poll(() => writesOf(BACKUP_PATH), { timeout: 15_000 }).toBe(2)
 
@@ -226,7 +230,7 @@ describe('groups synced to the account', () => {
     await set(GROUPS_KEY, mine satisfies StoredGroups)
     const theirs = JSON.stringify(mergeGroups([group('account-copy-grp', 'In the account', [B])]))
     cloudText.set(GROUPS_PATH, theirs)
-    // the restore gives up on it after its 10 s bound
+    // the restore gives up on it after a while
     holdGroupsRead = new Promise(() => {})
     const screen = await render(<Harness/>)
     await expect.element(screen.getByTestId('status'), { timeout: 20_000 }).toHaveTextContent('synced')
@@ -279,7 +283,7 @@ describe('groups synced to the account', () => {
 
     release()
     await expect.poll(() => groupsReads, { timeout: 15_000 }).toBe(1)
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await new Promise((resolve) => setTimeout(resolve, 3_000))
     expect(await stored()).toBeUndefined()
     expect(screen.getByTestId('status').element().textContent).toBe('error')
     expect(cloudText.get(GROUPS_PATH)).toBe(first)
@@ -306,7 +310,7 @@ describe('groups synced to the account', () => {
     release()
     await expect.poll(() => localStorage.getItem(SYNC_ACCOUNT_KEY), { timeout: 15_000 }).toBe('second')
     await expect.element(screen.getByTestId('status'), { timeout: 15_000 }).toHaveTextContent('synced')
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await new Promise((resolve) => setTimeout(resolve, 3_000))
 
     expect(cloudText.get(GROUPS_PATH)).toBe(JSON.stringify(seconds))
     expect(await stored()).toEqual({ account: await accountTag('second'), groups: seconds })

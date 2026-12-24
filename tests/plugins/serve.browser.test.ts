@@ -8,8 +8,11 @@ import type { PluginAnswer, PluginServe } from '../../src/torrent/plugin-peers'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { fasterWaits } from '../faster-waits'
 import { entry, snapshot } from './engine-double'
 import { fkn } from './packages-double'
+
+fasterWaits(5)
 
 const memory = vi.hoisted(() => ({ store: new Map<string, unknown>() }))
 const engine = vi.hoisted(() => ({ double: undefined as unknown as import('./engine-double').EngineDouble }))
@@ -83,7 +86,7 @@ const plugin = async (answers: (torrent: PluginTorrent) => unknown, { on = true,
 }
 const bytesOf = (file: number, offset: number, length: number) => Uint8Array.from({ length }, (_, i) => file * 50 + offset + i)
 const read: Served['read'] = async (file, offset, length) => bytesOf(file, offset, length)
-const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
+const settle = () => new Promise((resolve) => setTimeout(resolve, 750))
 
 beforeEach(() => {
   fkn.reset()
@@ -244,7 +247,7 @@ it('asks again about each torrent that downloads after serveChanged, at most onc
   const from = Date.now()
   await Promise.all([ripple.serveChanged(), ripple.serveChanged(), ripple.serveChanged()])
   await vi.waitFor(() => expect(hashes()).toHaveLength(9), { timeout: 3_000 })
-  expect(Date.now() - from).toBeGreaterThan(500)
+  expect(Date.now() - from).toBeGreaterThan(100)
   await new Promise((resolve) => setTimeout(resolve, 1_200))
   expect(hashes()).toHaveLength(9)
 })

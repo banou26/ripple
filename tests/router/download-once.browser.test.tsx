@@ -8,6 +8,9 @@ import { render } from 'vitest-browser-react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
+import { fasterWaits } from '../faster-waits'
+
+fasterWaits()
 
 /**
  * A link opened as its own page starts its save by itself, once per tab: Ripple's update reloads a page left open, and

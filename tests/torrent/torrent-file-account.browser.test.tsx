@@ -3,6 +3,10 @@ import { render } from 'vitest-browser-react'
 
 import type { Persisted } from '../../src/torrent/library'
 
+import { fasterWaits } from '../faster-waits'
+
+fasterWaits()
+
 /**
  * The .torrent files follow the account whose backup the library sync read: a write uploads those of the list it
  * published, and an account change stops them at once, before the next account's backup has been read.

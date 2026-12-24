@@ -4,6 +4,10 @@ import type { Persisted, Removal } from '../../src/torrent/library'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
+import { fasterWaits } from '../faster-waits'
+
+fasterWaits()
+
 const cloud = new Map<string, string>()
 let listReads = 0
 
@@ -72,7 +76,7 @@ it('the tab that shows the library syncs it while another runs the engine, one t
   await expect.poll(inAccount, { timeout: 15_000 }).toEqual([HERE, NEW])
 
   const second = await render(<Tab name="second"/>)
-  await new Promise((resolve) => setTimeout(resolve, 500))
+  await new Promise((resolve) => setTimeout(resolve, 3_000))
   await expect.element(second.getByTestId('second')).toHaveTextContent('off')
   await first.unmount()
   await expect.element(second.getByTestId('second'), { timeout: 15_000 }).toHaveTextContent('synced')

@@ -7,10 +7,13 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
 import he from '../../src/locales/he.json'
+import { fasterWaits } from '../faster-waits'
 import { showEnglish, showIn } from '../i18n/show-in'
 import { entry } from './engine-double'
 import { fkn } from './packages-double'
 import { appTab } from './shell-double'
+
+fasterWaits()
 
 const memory = vi.hoisted(() => ({ store: new Map<string, unknown>() }))
 const engine = vi.hoisted(() => ({ double: undefined as unknown as import('./engine-double').EngineDouble }))
@@ -371,7 +374,7 @@ describe('the connection', () => {
     const uri = plugin(['read'])
     install(uri)
     await settings()
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
     expect(fkn.calls, 'no plugin answered for here: fkn.app is not asked').toEqual([])
     await answer(uri, { read: true })
     await vi.waitFor(() => expect(fkn.calls).toContain(`connect ${uri}`))

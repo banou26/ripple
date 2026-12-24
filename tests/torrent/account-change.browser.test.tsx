@@ -4,6 +4,10 @@ import { clear, set } from 'idb-keyval'
 
 import type { Persisted } from '../../src/torrent/library'
 
+import { fasterWaits } from '../faster-waits'
+
+fasterWaits()
+
 /**
  * An FKN account can be renamed, and two can have the same name. FKN gives each an ID that tells them apart, except to a
  * browser that still runs an older fkn.app. A new name must not cost this device its downloads, while another account's
@@ -142,7 +146,7 @@ it('clears the list at the next visit when Ripple was closed before its engine d
   accountName = 'someone else'
   accountChanged!()
   await expect.poll(() => cleared, { timeout: 15_000 }).toBe(1)
-  await new Promise((resolve) => setTimeout(resolve, 500))
+  await new Promise((resolve) => setTimeout(resolve, 3_000))
   await before.unmount()
   expect(signedInAs(), 'the last account\'s list already counted as the new one\'s').toBe('someone')
 
