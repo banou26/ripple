@@ -354,7 +354,8 @@ const wordsOf = (page: Shown, root = 'body') => page.evaluate(root => [...docume
 
 /**
  * What has no room: a sideways scroll, a box past the window's edge, a line of text clipped, an icon squeezed narrower
- * than it is tall by a label that wraps beside it, a footer label broken.
+ * than it is tall by a label that wraps beside it (the strip's graph is no icon, and gives way to the figures), a footer
+ * label broken.
  */
 const cutOff = (page: Shown, root = 'body') => page.evaluate((root) => {
   const width = document.documentElement.clientWidth
@@ -378,7 +379,7 @@ const cutOff = (page: Shown, root = 'body') => page.evaluate((root) => {
         : own && box.width > 1 && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline' && !givesWay(element)
           && !element.matches('.torrent-table .title, .react-tooltip, .ripple-overlay-content .file-name') && !['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
           ? [`clipped: ${named(element)}`]
-        : element instanceof SVGSVGElement && box.height > 0 && box.width < box.height - 0.5
+        : element instanceof SVGSVGElement && !element.matches('.graph') && box.height > 0 && box.width < box.height - 0.5
           ? [`an icon squeezed to ${Math.round(box.width)} of ${Math.round(box.height)} px: ${named(element.parentElement!)}`]
         : element.matches('input:placeholder-shown') && getComputedStyle(element).textOverflow !== 'ellipsis' ? ['a placeholder with no room is cut mid letter']
         : element.matches('footer .folder > span') && box.height > 2 * parseFloat(getComputedStyle(element).fontSize) ? [`a footer label broken in two: ${named(element)}`]
