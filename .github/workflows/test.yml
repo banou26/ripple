@@ -34,7 +34,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # nine files at a time on four cores, as most of a test waits: three took 240 s, nine take 100 (2026-12-25)
+      - run: npm test -- --maxWorkers 9
 
   # Components mounted in a real Chrome. It does NOT need build/ output: the one test that wanted
   # build/libav-worker.js says so itself and skips when it is absent. A dependency first reached DURING
@@ -43,6 +44,11 @@ jobs:
   # Not `continue-on-error`: the run then reads green, and eleven red ones in ten days went unread.
   browser:
     runs-on: ubuntu-24.04
+    # two machines, as more files at a time on one only take longer: 173 s with three, 190 to 227 with six and nine (2026-12-25)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     # 30, not 15: a cold runner optimizes the vite dep graph before a single test runs, and the first
     # attempt was killed at 15m17s, which GitHub reports as "cancelled" rather than as a timeout.
     timeout-minutes: 30
@@ -73,7 +79,7 @@ jobs:
       - name: Browser tests, with no mid run reload
         shell: bash
         run: |
-          npm run test:browser 2>&1 | tee "$RUNNER_TEMP/browser.log"
+          npm run test:browser -- --shard=${{ matrix.shard }}/2 2>&1 | tee "$RUNNER_TEMP/browser.log"
           if grep -qE 'optimized dependencies changed|unexpectedly reloaded a test' "$RUNNER_TEMP/browser.log"; then
             echo "::error::vite reloaded a test page mid run: add the dependency it names to optimizeDeps.include"
             exit 1
@@ -83,14 +89,13 @@ jobs:
   # these are deterministic, so they can gate a push.
   e2e-local:
     runs-on: ubuntu-24.04
-    # Every language's layouts are half of it, and a new spec joins the second half. On eight machines, three tests at a time:
-    # one after the other they took two machines half an hour each (2026-12-25), and most of a test is waiting, as its
-    # browser reaches no relay (tests/offline.ts) and each engine start waits out the 8 s port reservation.
+    # Every language's layouts are half of it, and a new spec joins the second half. Three tests at a time, as most of a test
+    # waits: one after the other they took two machines half an hour each (2026-12-25).
     strategy:
       fail-fast: false
       matrix:
         part: [--grep home-language, --grep-invert home-language]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +113,7 @@ jobs:
       # tests/volume-normalizer.spec.ts builds its episode with ffmpeg, as media-player's CI does its fixtures
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # by test and not by file, as one file holds half of them
-      - run: npm run test:e2e:local -- ${{ matrix.part }} --fully-parallel --workers=3 --shard=${{ matrix.shard }}/4
+      - run: npm run test:e2e:local -- ${{ matrix.part }} --fully-parallel --workers=3 --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
