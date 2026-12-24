@@ -24,6 +24,15 @@ test('the GitHub icon opens the repository and the build still links to its comm
   }
 })
 
+test('the page is dark before its script has come', async ({ page }) => {
+  await page.route(/\/index-[\w-]+\.js$/, (route) => route.abort())
+  await page.goto('/')
+  await expect(page.locator('.mount')).toHaveCount(0)
+  // what the browser paints a page with that says nothing of its colours: 18 in Chromium, 255 where it takes the page for a light one
+  const canvas = await page.evaluate(() => { document.body.style.color = 'Canvas'; return getComputedStyle(document.body).color })
+  expect(Number(/\d+/.exec(canvas)![0]), canvas).toBeLessThan(64)
+})
+
 test('a return visit runs the entry from the service worker cache, with no request to the server', async ({ page, request, browserName }) => {
   test.skip(browserName !== 'chromium', 'Playwright newCDPSession is Chromium-only')
   const entry = /<script type="module"[^>]* src="([^"]+)"/.exec(await (await request.get('/')).text())?.[1]
