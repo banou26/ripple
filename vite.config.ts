@@ -187,12 +187,6 @@ type BinaryResponseLike = { setHeader: (name: string, value: string) => void, en
 
 type ServerResponseLike = { setHeader: (name: string, value: string) => void, end: (body: string) => void }
 
-/**
- * Importing `@fkn/lib` does nothing by itself, but its manifest does not say so, and without that the page kept its
- * TCP, UDP and HTTP and the Node streams under them (25 kB gzipped, 2026-12-22), which only the engine worker uses.
- */
-const UNUSED_FKN_LIB = [{ test: /[\\/]@fkn[\\/]lib[\\/]/, sideEffects: false }]
-
 export default defineConfig((env) => ({
   fmt: { semi: false, singleQuote: true },
   lint: {
@@ -281,7 +275,6 @@ export default defineConfig((env) => ({
     // the entry at the root, where a package's main has to be (scripts/check-npm-package.mjs), and hashed like every chunk;
     // keep Cadence's worker out of /assets/worker-*.js so scripts/build-sw.mjs keeps one engine worker and stays under 8 MB
     rolldownOptions: {
-      treeshake: { moduleSideEffects: UNUSED_FKN_LIB },
       output: {
         entryFileNames: 'index-[hash].js',
         assetFileNames: (info) =>
