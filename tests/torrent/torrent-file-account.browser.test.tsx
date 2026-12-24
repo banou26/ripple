@@ -3,9 +3,9 @@ import { render } from 'vitest-browser-react'
 
 import type { Persisted } from '../../src/torrent/library'
 
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 
-fasterWaits()
+fasterTime()
 
 /**
  * The .torrent files follow the account whose backup the library sync read: a write uploads those of the list it

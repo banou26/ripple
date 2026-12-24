@@ -5,6 +5,9 @@ import type { Persisted } from '../../src/torrent/library'
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 const FORCED = 'a'.repeat(40)
 const QUEUED = 'b'.repeat(40)
@@ -157,16 +160,7 @@ it('keeps a force started torrent out of the queue until a pause or resume, and 
 
   // stopped by the engine, recovery starts it again outside the queue, once its hold and its first wait are over
   engine.paused.set(forced, true)
-  vi.useFakeTimers({ toFake: ['Date'] })
-  try {
-    vi.setSystemTime(Date.now() + 11_000)
-    await pumps()
-    vi.setSystemTime(Date.now() + 6_000)
-    await pumps()
-    expect(flagsOf(forced), 'recovery handed it back to the queue').toEqual(RUNNING)
-  } finally {
-    vi.useRealTimers()
-  }
+  await vi.waitFor(() => expect(flagsOf(forced), 'recovery handed it back to the queue').toEqual(RUNNING), { timeout: 20_000 })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 30_000)
 

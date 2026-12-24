@@ -5,9 +5,9 @@ import { del, get, set } from 'idb-keyval'
 import type { StoredGroups, TorrentGroup } from '../../src/torrent/groups'
 import type { Persisted } from '../../src/torrent/library'
 
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 
-fasterWaits()
+fasterTime()
 
 /*
  * The groups follow a signed-in person as one sealed file, merged both ways. The Map stands for the storage of

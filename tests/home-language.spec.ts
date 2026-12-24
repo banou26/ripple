@@ -423,6 +423,7 @@ const walk = (page: Page, width: number, root = 'body') => {
     const seen = await shown.evaluate(async ([languages, root, sentence]) => {
       const { showLanguage, wordsOf, cutOff } = window as unknown as Own
       const seen: { language: string, words: string[], cut: string[] }[] = []
+      document.documentElement.style.opacity = '0'
       for (const language of languages) {
         await showLanguage(language)
         // drawn, and what watches a size told
@@ -430,6 +431,7 @@ const walk = (page: Page, width: number, root = 'body') => {
         const whole = sentence ? [...document.querySelectorAll(sentence)].map(({ textContent }) => textContent ?? '') : []
         seen.push({ language, words: [...wordsOf(root), ...whole], cut: cutOff(root) })
       }
+      document.documentElement.style.opacity = ''
       return seen
     }, [languages, within, sentence] as const)
     for (const { language, words: read, cut: here } of seen) {

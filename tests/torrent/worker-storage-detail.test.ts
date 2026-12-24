@@ -3,6 +3,9 @@ import type { StorageBackend } from 'libtorrent-wasm/types'
 import { expect, it, vi } from 'vitest'
 
 import { fakeDir, fakeFile, installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * The details panel's browser storage figure is the open torrent's own.

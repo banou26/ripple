@@ -4,9 +4,9 @@ import { clear, set } from 'idb-keyval'
 
 import type { Persisted } from '../../src/torrent/library'
 
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 
-fasterWaits()
+fasterTime()
 
 /**
  * An FKN account can be renamed, and two can have the same name. FKN gives each an ID that tells them apart, except to a

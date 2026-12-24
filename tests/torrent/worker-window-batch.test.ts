@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { C, chunks, GiB, installBatch, MiB, state } from '../utils/batch-rig'
 import { sessions } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * A batch played in stub's frame with a fixed 2 GiB room: the same player moves to the next file of one temporary
@@ -180,7 +183,8 @@ describe('the file a player left in a batch, on a fixed ceiling', () => {
     watch(h, 0)
     await pass()
     expect(sessions[0]!.removed, 'THE CONTROL: the cache is in its grace').not.toContain(cold)
-    state.ahead += 16_000
+    // past its grace, with no pass in between
+    vi.setSystemTime(Date.now() + 16_000)
     watch(h, 1)
     await pass()
     await vi.waitFor(() => expect(sessions[0]!.removed).toContain(cold), { timeout: 1_000 })
@@ -196,7 +200,8 @@ describe('the file a player left in a batch, on a fixed ceiling', () => {
     watch(h, 0)
     await pass()
     await tick()
-    state.ahead += 16_000
+    // past its grace, with no pass in between
+    vi.setSystemTime(Date.now() + 16_000)
     rig.send({ type: 'unwatch', viewer: 'player' })
     watch(h, 1)
     await pass()

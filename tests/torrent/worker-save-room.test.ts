@@ -4,6 +4,9 @@
 import { beforeAll, expect, it, vi } from 'vitest'
 
 import { C, chunks, GiB, installBatch, MiB, state, usage } from '../utils/batch-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 vi.mock('@fkn/lib/net', () => ({}))
 vi.mock('@fkn/lib/dgram', () => ({}))

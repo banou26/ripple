@@ -6,6 +6,9 @@ import { expect, it, vi } from 'vitest'
 
 import { DEMO_SAVE_PATH } from '../../src/torrent/constants'
 import { fakeDir, installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 const PARKED = 'a'.repeat(40)
 const WATCHED = 'b'.repeat(40)

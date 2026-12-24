@@ -5,6 +5,9 @@ import type { Persisted } from '../../src/torrent/library'
 import { beforeAll, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 const MiB = 1024 * 1024
 const CHUNK = 64 * 1024

@@ -6,6 +6,9 @@ import { expect, it, vi } from 'vitest'
 
 import { personFolder } from '../utils/person-folder'
 import { installWorkerGlobals, sessions } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * A torrent kept in the person's folder with any of its files deleted outside Ripple, or cut short, goes to "Files

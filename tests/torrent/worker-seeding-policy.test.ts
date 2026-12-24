@@ -5,6 +5,9 @@ import { expect, it, vi } from 'vitest'
 
 import { DEFAULT_SEEDING_POLICY, SEEDING_POLICY_KEY } from '../../src/torrent/seeding-policy'
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 const MiB = 1024 * 1024
 

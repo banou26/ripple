@@ -4,6 +4,9 @@ import { expect, it, vi } from 'vitest'
 
 import { RESERVE_BYTES } from '../../src/torrent/storage-budget'
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * The room downloads the person keeps leave for a temporary film (RIPPLE-185), on a room Firefox holds fixed at

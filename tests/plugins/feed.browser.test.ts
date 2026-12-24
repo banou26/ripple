@@ -5,10 +5,10 @@ import type { FeedEvents } from '../../src/plugins/feed'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createTorrentClient } from '../../src/torrent/client'
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 import { engineDouble, entry, snapshot } from './engine-double'
 
-fasterWaits()
+fasterTime()
 
 vi.mock('idb-keyval', async () => (await import('./engine-double')).memoryStore().module)
 

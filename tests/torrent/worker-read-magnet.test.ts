@@ -9,6 +9,9 @@ import { expect, it, vi } from 'vitest'
 import { LIST_KEY, torrentKey } from '../../src/torrent/library'
 import { readTorrentFile } from '../../src/torrent/torrent-file'
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 const SINTEL = readFileSync(new URL('../../src/assets/sintel.torrent', import.meta.url))
 const SINTEL_HASH = '08ada5a7a6183aae1e09d831df6748d566095a10'
@@ -60,7 +63,8 @@ vi.mock('libtorrent-wasm', async () => {
       },
       infohash: (handle: number) => engine.held.get(handle)?.hash ?? null,
       infohashV2: () => null,
-      status: () => DOWNLOADING,
+      // one made from the person's own files has them all, and the engine gives up one that would have to download
+      status: (handle: number) => engine.held.get(handle)?.path.startsWith('/source') ? { ...DOWNLOADING, state: 5 } : DOWNLOADING,
       postStatus: (handle: number) => { engine.log.push(`status ${handle}`) },
       files: (handle: number) => has(handle)
         ? { storageIndex: handle, pieceLength: 1024, numPieces: 1, totalSize: 1024, contentSize: 1024, files: [{ path: 'Sintel/Sintel.mp4', offset: 0, size: 1024, pad: false }] }

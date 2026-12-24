@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * A cache film bigger than a fixed ceiling plays through a window: the worker plans it, gives back
@@ -300,6 +303,7 @@ describe('a cache film bigger than a fixed ceiling', () => {
   })
 
   it('holds the torrent at the trickle when the room above the margin runs under a chunk between passes', async () => {
+    const release = holdPasses()
     state.limits.length = 0
     const held = state.held
     // the cache's own count grows past what the last estimate left free, less the margin
@@ -307,6 +311,7 @@ describe('a cache film bigger than a fixed ceiling', () => {
     await vi.waitFor(() => expect(state.limits).toEqual([[1, 16 * 1024]]))
     state.held = held
     await vi.waitFor(() => expect(state.limits).toEqual([[1, 16 * 1024], [1, 1_000_000]]))
+    release()
   })
 
   it('lets the trickle go when the viewer leaves', async () => {

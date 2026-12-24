@@ -8,11 +8,11 @@ import type { PluginAnswer, PluginServe } from '../../src/torrent/plugin-peers'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 import { entry, snapshot } from './engine-double'
 import { fkn } from './packages-double'
 
-fasterWaits(5)
+fasterTime(5)
 
 const memory = vi.hoisted(() => ({ store: new Map<string, unknown>() }))
 const engine = vi.hoisted(() => ({ double: undefined as unknown as import('./engine-double').EngineDouble }))

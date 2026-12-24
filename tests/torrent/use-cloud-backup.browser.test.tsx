@@ -3,9 +3,9 @@ import { render } from 'vitest-browser-react'
 
 import type { Persisted } from '../../src/torrent/library'
 
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 
-fasterWaits()
+fasterTime()
 
 /**
  * The pictures a write syncs are those of the list it published, so neither a torrent

@@ -5,6 +5,9 @@ import type { Persisted } from '../../src/torrent/library'
 import { beforeAll, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 const SYNCED = 'a'.repeat(40)
 const UNKNOWN = 'b'.repeat(40)

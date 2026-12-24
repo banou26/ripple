@@ -3,6 +3,9 @@ import type { Persisted } from '../../src/torrent/library'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals, sessions } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * When Firefox shares one temporary origin quota across OPFS and IndexedDB, filling the room refuses
@@ -36,7 +39,6 @@ const state = vi.hoisted(() => ({
   events: [] as unknown[][],
   reads: [] as number[],
   extra: 0,
-  ahead: 0,
   saveError: null as Error | null,
   delError: null as Error | null,
   holdSaveFor: null as number | null,
@@ -46,9 +48,6 @@ const state = vi.hoisted(() => ({
   delayNextReclaim: 0,
   delayedReclaim: new Map<number, number>(),
 }))
-
-const realNow = Date.now.bind(Date)
-vi.spyOn(Date, 'now').mockImplementation(() => realNow() + state.ahead)
 
 const heldCacheOf = ({ sizes, chunks }: HostedTorrent, i: number) =>
   (chunks[i] ?? []).reduce((sum, k) => sum + Math.min(C, sizes[i]! - k * C), 0)
@@ -269,7 +268,6 @@ describe('chunk drops, file deletes, and eviction when Firefox quota fills Index
   afterEach(() => {
     state.refused.clear()
     state.extra = 0
-    state.ahead = 0
     state.saveError = null
     state.delError = null
     state.holdSaveFor = null
@@ -461,7 +459,7 @@ describe('chunk drops, file deletes, and eviction when Firefox quota fills Index
 
     state.failUpdateWhenFull = true
     state.delayNextReclaim = 1
-    state.ahead = 60_000
+    vi.setSystemTime(Date.now() + 60_000)
     rig.send({ type: 'watch', viewer: 'player', handle: needHandle, fileIndex: 0, fromOffset: 0 })
 
     await vi.waitFor(() => expect(sessions[0]?.removed).toContain(oldHandle), { timeout: 2_500 })
@@ -485,7 +483,7 @@ describe('chunk drops, file deletes, and eviction when Firefox quota fills Index
     rig.send({ type: 'pause', handle: oldHandle })
     await vi.waitFor(() => expect(state.pendingSaves.has(oldHandle)).toBe(true), { timeout: 2_500 })
 
-    state.ahead = 60_000
+    vi.setSystemTime(Date.now() + 60_000)
     rig.send({ type: 'watch', viewer: 'player', handle: needHandle, fileIndex: 0, fromOffset: 0 })
 
     await vi.waitFor(() => expect(sessions[0]?.removed).toContain(oldHandle), { timeout: 2_500 })

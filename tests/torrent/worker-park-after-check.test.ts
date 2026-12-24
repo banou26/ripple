@@ -7,6 +7,9 @@ import { expect, it, vi } from 'vitest'
 
 import { snapshotState } from '../../src/torrent/use-torrents'
 import { fakeDir, installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 // hoisted, as the row's derivation imports the engine's module before this file's own top level runs
 const { RESTARTED, MOVED, STARTED, CHECK_TICKS } = vi.hoisted(() => ({ RESTARTED: 'a'.repeat(40), MOVED: 'b'.repeat(40), STARTED: 'c'.repeat(40), CHECK_TICKS: 4 }))
@@ -28,7 +31,9 @@ const engine = vi.hoisted(() => ({
   upload: new Set<number>(),
   paused: new Set<number>(),
   log: [] as string[],
+  tick: () => {},
 }))
+setInterval(() => engine.tick(), 250)
 
 // the saved state's directory, or the restore reads the origin as cleared and drops the state
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }), root: fakeDir('', [fakeDir('cache', [fakeDir(MOVED)])]) })
@@ -44,7 +49,7 @@ vi.mock('libtorrent-wasm', async (importOriginal) => {
     { path: 'film.mkv', offset: 0, size: 4 * MiB, pad: false },
   ] }
   const checking = (h: number) => (engine.checks.get(h) ?? CHECK_TICKS) < CHECK_TICKS
-  const tick = () => {
+  engine.tick = () => {
     for (const h of engine.registered) {
       if (checking(h) && !engine.paused.has(h) && !engine.held.has(engine.hashes.get(h)!)) engine.checks.set(h, engine.checks.get(h)! + 1)
     }
@@ -52,7 +57,6 @@ vi.mock('libtorrent-wasm', async (importOriginal) => {
     for (const h of engine.queued) engine.live.add(h)
     engine.queued.clear()
   }
-  setInterval(tick, 250)
   let next = 0
   const add = (savePath: string, check: boolean) => {
     const h = ++next
@@ -65,7 +69,7 @@ vi.mock('libtorrent-wasm', async (importOriginal) => {
   return {
     ...real,
     createSession: async () => fakeSession({
-      tick,
+      tick: engine.tick,
       addTorrentFile: (_: unknown, savePath: string) => add(savePath, true),
       addTorrentWithResume: (_: unknown, savePath: string) => add(savePath, false),
       removeTorrent: (h: number) => {

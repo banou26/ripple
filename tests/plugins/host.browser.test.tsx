@@ -7,13 +7,13 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
 import he from '../../src/locales/he.json'
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 import { showEnglish, showIn } from '../i18n/show-in'
 import { entry } from './engine-double'
 import { fkn } from './packages-double'
 import { appTab } from './shell-double'
 
-fasterWaits()
+fasterTime()
 
 const memory = vi.hoisted(() => ({ store: new Map<string, unknown>() }))
 const engine = vi.hoisted(() => ({ double: undefined as unknown as import('./engine-double').EngineDouble }))

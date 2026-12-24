@@ -3,6 +3,9 @@ import type { Persisted } from '../../src/torrent/library'
 import { describe, expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * Deleting one file of a torrent: the file is left out, the engine forgets the pieces only it holds, the resume blob is

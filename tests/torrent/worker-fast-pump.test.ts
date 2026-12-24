@@ -3,6 +3,9 @@
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * The engine's contract as libtorrent-wasm states it (`read`, `tick`, `popAlerts`): a status is asked with

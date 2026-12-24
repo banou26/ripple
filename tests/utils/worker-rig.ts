@@ -192,9 +192,9 @@ export const fakeSession = (over: Partial<Record<string, unknown>> = {}): FakeSe
     // an add's limits go to the engine with it
     setDownloadLimit: () => {},
     setUploadLimit: () => {},
-    pause: () => {},
-    resume: () => {},
-    saveResume: () => {},
+    pauseTorrent: () => {},
+    resumeTorrent: () => {},
+    saveResumeData: async () => new Uint8Array([1]),
     ...over,
   }
   sessions.push(session)

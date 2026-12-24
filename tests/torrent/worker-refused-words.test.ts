@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest'
 
 import { DOWNLOADING, installWorkerGlobals } from '../utils/worker-rig'
+import { jumpingTime } from '../faster-time'
+
+jumpingTime()
 
 /**
  * Chrome 159 lets a private window write 5 to 7 % of the machine's memory and states 10 GiB (2026-12-23), so a download

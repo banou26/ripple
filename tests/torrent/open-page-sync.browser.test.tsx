@@ -4,9 +4,9 @@ import type { Persisted, Removal } from '../../src/torrent/library'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
-import { fasterWaits } from '../faster-waits'
+import { fasterTime } from '../faster-time'
 
-fasterWaits()
+fasterTime()
 
 const cloud = new Map<string, string>()
 let listReads = 0

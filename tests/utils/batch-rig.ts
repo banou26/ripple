@@ -28,7 +28,6 @@ export const state = {
   saving: Promise.resolve() as Promise<unknown>,
   // whether forgetting a piece finds it still downloading
   busy: false,
-  ahead: 0,
   // the file of each handle whose write the browser last refused
   refused: new Map<number, number>(),
   // the reads the engine has not answered, each answered by calling it
@@ -36,10 +35,6 @@ export const state = {
   // data the origin holds besides, for as long as a case needs it
   extra: 0,
 }
-
-// time moved on without waiting for it, so a torrent added in a case is past its grace
-const realNow = Date.now.bind(Date)
-vi.spyOn(Date, 'now').mockImplementation(() => realNow() + state.ahead)
 
 const heldOf = ({ sizes, chunks }: Batch, i: number) => (chunks[i] ?? []).reduce((sum, k) => sum + Math.min(C, sizes[i]! - k * C), 0)
 const totalOf = (t: Batch | undefined) => (t ? t.sizes.reduce((sum, _, i) => sum + heldOf(t, i), 0) : 0)
