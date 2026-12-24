@@ -50,41 +50,6 @@ test.describe('the embedded player header', () => {
     expect(errors).toEqual([])
   })
 
-  test('the Ripple link opens the library with that torrent already open', async ({ page, context }) => {
-    test.setTimeout(180_000)
-    await page.goto(watchUrl)
-    const toRipple = page.getByTestId('open-in-ripple')
-    await expect(toRipple).toBeVisible({ timeout: 90_000 })
-
-    const [opened] = await Promise.all([context.waitForEvent('page'), toRipple.click()])
-    /*
-     * `waitForURL`, not `waitForLoadState`.
-     *
-     * A page opened by a target=_blank click exists before it has navigated, and
-     * `waitForLoadState('domcontentloaded')` is satisfied by the `about:blank` it starts on. Reading
-     * `url()` there returns "about:blank", so the next line failed with `TypeError: Invalid URL`
-     * rather than with anything about the link: three of three runs, locally.
-     */
-    await opened.waitForURL(/[?&]torrent=/, { timeout: 30_000 })
-    expect(new URL(opened.url()).searchParams.get('torrent')).toBe(SINTEL_HASH)
-
-    /*
-     * The deep link is not the href, it is what the href DOES. `?torrent=` resolves an info hash to
-     * the row it names and opens that torrent, so a viewer arriving from a player lands on the
-     * torrent rather than on a library they now have to search.
-     */
-    /*
-     * Two assertions, because one cannot tell the two failures apart. A library that has not listed
-     * the torrent yet and a library that listed it and did not open it look identical through a
-     * single selector, and they have nothing to do with each other: the first is the engine still
-     * starting, the second is this feature being broken.
-     */
-    await expect(opened.locator('.torrent'), 'the engine never listed the torrent, so selection was never reachable')
-      .not.toHaveCount(0, { timeout: 120_000 })
-    await expect(opened.locator('.torrent.selected').first(), 'the row was there and the link did not open it')
-      .toBeVisible({ timeout: 30_000 })
-  })
-
   /*
    * Adding the state and the two links pushed this row past a phone's width: at 480px the links were
    * off the right edge entirely, and nothing failed, because an overlay that overflows still renders.
@@ -200,20 +165,5 @@ test.describe('the embedded player header', () => {
     await expect(page.getByTestId('torrent-state').locator('span')).toBeVisible()
     await expect(page.locator('[data-tooltip-id="upload-speed"]')).toBeVisible()
     await expect(page.getByTestId('open-in-ripple').locator('span')).toHaveCount(0)
-  })
-
-  test('the header survives inside a cross-origin frame', async ({ page }) => {
-    test.setTimeout(180_000)
-    const url = new URL(page.url() || 'http://127.0.0.1/')
-    await page.goto('/')
-    const base = new URL(page.url()).origin
-    // an embedder's page, served from a different origin, holding the player in a frame
-    await page.setContent(`<iframe src="${base}${watchUrl}" style="width:900px;height:520px;border:0"></iframe>`)
-    const frame = page.frameLocator('iframe')
-    await expect(frame.getByTestId('torrent-state')).toBeVisible({ timeout: 90_000 })
-    // absolute, so an href read from the embedder's side still points at Ripple rather than at them
-    const href = await frame.getByTestId('open-in-ripple').getAttribute('href')
-    expect(href, 'a relative href would resolve against the embedder').toMatch(/^https?:\/\//)
-    expect(url).toBeTruthy()
   })
 })

@@ -51,9 +51,10 @@ const SAMPLE = torrent('Sintel', 'dl/08ada5a7a6183aae1e09d831df6748d566095a10', 
 /** No folder yet, a picker that gives one, and a record of the engine, of each move it is asked for and of what it says. */
 const prepare = async (page: Page) => {
   await page.addInitScript(() => {
-    const w = window as unknown as { __engines: Worker[], __relocates: string[], __said: Record<string, { savePath: string, progress: number }> }
+    const w = window as unknown as { __engines: Worker[], __relocates: string[], __states: number, __said: Record<string, { savePath: string, progress: number }> }
     w.__engines = []
     w.__relocates = []
+    w.__states = 0
     w.__said = {}
     Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('picked', { create: true }) })
     // oxlint-disable-next-line typescript/unbound-method
@@ -70,6 +71,7 @@ const prepare = async (page: Page) => {
         this.addEventListener('message', (event: MessageEvent) => {
           if (event.data?.type === 'ready') w.__engines.push(this)
           if (event.data?.type !== 'state') return
+          w.__states++
           for (const t of event.data.torrents ?? []) {
             const hash = /xt=urn:btih:([0-9a-f]{40})/i.exec(t.magnet ?? '')?.[1]?.toLowerCase()
             if (hash && t.status) w.__said[hash] = { savePath: t.status.savePath, progress: t.status.progress }
@@ -154,8 +156,12 @@ const keep = async (page: Page, name: string) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-// a move or a copy starts on the state tick after a row finishes or a folder comes, twice a second
-const SETTLE = 3_000
+/** A move or a copy starts on the engine's next report after a row finishes or a folder comes. */
+const settled = async (page: Page) => {
+  const reports = () => page.evaluate(() => (window as unknown as { __states: number }).__states)
+  const from = await reports()
+  await expect.poll(reports, { intervals: [100] }).toBeGreaterThanOrEqual(from + 3)
+}
 
 for (const move of [true, false]) {
   test(`a temporary torrent and the sample finished with files ${move ? 'going to the folder' : 'staying in the browser'} stay out of it until kept`, async ({ page }) => {
@@ -165,7 +171,7 @@ for (const move of [true, false]) {
     await chooseFolder(page, move)
     await addBoth(page)
 
-    await page.waitForTimeout(SETTLE)
+    await settled(page)
     expect(await inFolder(page), 'a temporary torrent went into the folder').toEqual([])
     expect(await relocates(page)).toEqual([])
 
@@ -173,7 +179,7 @@ for (const move of [true, false]) {
     await keep(page, FILM.name)
     await expect.poll(() => inFolder(page), { timeout: 30_000, message: 'the kept film never reached the folder' }).toEqual(FILM.inFolder)
     expect(await relocates(page)).toEqual(move ? ['folder'] : [])
-    await page.waitForTimeout(SETTLE)
+    await settled(page)
     expect(await inFolder(page), 'the sample went into the folder').toEqual(FILM.inFolder)
   })
 }
@@ -185,13 +191,13 @@ test('a folder chosen later leaves a temporary torrent and the sample in browser
   await addBoth(page)
 
   await chooseFolder(page, false)
-  await page.waitForTimeout(SETTLE)
+  await settled(page)
   expect(await inFolder(page), 'a temporary torrent was copied into the folder chosen').toEqual([])
 
   await page.getByRole('link', { name: 'Settings', exact: true }).click({ timeout: 30_000 })
   await filesGoThere(page)
   await page.locator('header a.back').click()
-  await page.waitForTimeout(SETTLE)
+  await settled(page)
   expect(await inFolder(page), 'a temporary torrent moved into the folder chosen').toEqual([])
   expect(await relocates(page)).toEqual([])
 

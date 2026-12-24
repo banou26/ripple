@@ -47,14 +47,8 @@ export const grantLoopbackPeers = async (context: BrowserContext, origin: string
 // a run against a deployed origin (RIPPLE_TEST_BASE_URL in playwright.config.ts) is meant to reach it
 const DEPLOYED = !!process.env.RIPPLE_TEST_BASE_URL
 
-/**
- * The specs that keep the VPN on: those that test the VPN, the relay, inbound peers, the transport or FKN's quota,
- * and handover-rows.spec.ts, which samples a promoted tab's rows for the seconds its engine takes to start.
- */
-const VPN_ON = [
-  'handover-rows.spec.ts', 'home-language.spec.ts', 'name-lookups.spec.ts',
-  'vpn-off.spec.ts', 'vpn-surfaces.spec.ts',
-]
+/** The specs that keep the VPN on: those that test the VPN, the relay, inbound peers, the transport or FKN's quota. */
+const VPN_ON = ['home-language.spec.ts', 'name-lookups.spec.ts', 'vpn-off.spec.ts', 'vpn-surfaces.spec.ts']
 
 const isLocal = (url: string) => {
   const { protocol, hostname } = new URL(url)

@@ -105,6 +105,9 @@ const visitor = async (context: BrowserContext, origin: string, vpn: 'on' | 'off
   return { page, errors }
 }
 
+/** The page holds a change of the VPN back while its engine stores a torrent just added: src/utils/page-work.ts. */
+const pastTheHold = (page: Page) => page.clock.fastForward(12_000)
+
 /** Makes the torrent from the page's folder, naming `tracker` alone, and waits until the engine seeds it. */
 const seed = async (page: Page, tracker: string) => {
   await page.getByRole('button', { name: 'Create a torrent' }).click()
@@ -131,39 +134,7 @@ let tracker: Awaited<ReturnType<typeof startTracker>>
 test.beforeEach(async () => { tracker = await startTracker() })
 test.afterEach(async () => { await tracker.close() })
 
-test('two browsers with the VPN off move a file between them over WebRTC, found through a tracker', async ({ browser, baseURL }) => {
-  test.setTimeout(240_000)
-  const url = `ws://ripple-tracker.test:${tracker.port}`
-  const seeder = await visitor(await browser.newContext(), baseURL!)
-  const infoHash = await seed(seeder.page, url)
-  expect((await seen(seeder.page)).transports).toEqual(['direct'])
-  await expect.poll(() => tracker.peers(), { timeout: 30_000, message: 'the seeder never announced' }).toBe(1)
-  expect((await seen(seeder.page)).made, 'a swarm with nobody in it costs no connection').toBe(0)
-
-  const leecher = await visitor(await browser.newContext(), baseURL!)
-  await add(leecher.page, `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`)
-
-  await expect
-    .poll(async () => (await row(leecher.page, infoHash))?.progress, { timeout: 120_000, message: 'the file never arrived' })
-    .toBe(1)
-  // every piece passed its hash in the engine, or the progress would be short of 1
-  const got = (await row(leecher.page, infoHash))!
-  expect(got.state === 4 || got.state === 5, `state ${got.state}`).toBe(true)
-  expect((await seen(leecher.page)).transports).toEqual(['direct'])
-  // the bytes came from the seeder, through a connection the tracker introduced and each page made itself
-  await expect.poll(async () => (await row(seeder.page, infoHash))!.upload, { timeout: 15_000 }).toBeGreaterThanOrEqual(FILE.bytes)
-  expect(tracker.seen.offers).toBeGreaterThan(0)
-  expect(tracker.seen.answers).toBeGreaterThan(0)
-  expect((await seen(seeder.page)).made).toBeGreaterThan(0)
-  expect((await seen(leecher.page)).made).toBeGreaterThan(0)
-
-  for (const { page, errors } of [seeder, leecher]) {
-    expect(errors).toEqual([])
-    expect((await seen(page)).fatal).toEqual([])
-  }
-})
-
-// THE CONTROL: the same visit with no seeder moves nothing, makes no connection, and says so
+// THE CONTROL of the downloads below: the same visit with no seeder moves nothing, makes no connection, and says so
 test('with nobody to find, no connection is made, and each row says no peers were found while the search goes on', async ({ browser, baseURL }) => {
   test.setTimeout(240_000)
   const url = `ws://ripple-tracker.test:${tracker.port}`
@@ -175,12 +146,6 @@ test('with nobody to find, no connection is made, and each row says no peers wer
 
   await expect.poll(() => tracker.peers(), { timeout: 30_000, message: 'the tracker was never asked' }).toBe(1)
   await expect.poll(async () => (await row(alone.page, infoHash))?.noPeersSince, { timeout: 30_000 }).toBeGreaterThan(0)
-  await alone.page.waitForTimeout(5_000)
-  const after = (await row(alone.page, infoHash))!
-  expect({ progress: after.progress, numPeers: after.numPeers }).toEqual({ progress: 0, numPeers: 0 })
-  expect(tracker.seen.offers).toBe(0)
-  expect((await seen(alone.page)).made).toBe(0)
-  expect((await seen(alone.page)).transports).toEqual(['direct'])
 
   // the switch says Off as the choice it is, and the strip nothing of a relay port, since there is none to dial in through,
   // nor of the DHT, which is off
@@ -202,7 +167,11 @@ test('with nobody to find, no connection is made, and each row says no peers wer
   await expect(lines).toHaveText(Array(2).fill('No peers found with the VPN off. Still searching.'))
   await expect(alone.page.locator('.torrent .badge')).toHaveText(['Downloading', 'Downloading'])
   expect(tracker.peers(), 'the tracker still counts it as looking').toBe(1)
+  const { progress, numPeers } = (await row(alone.page, infoHash))!
+  expect({ progress, numPeers }).toEqual({ progress: 0, numPeers: 0 })
+  expect(tracker.seen.offers).toBe(0)
   expect((await seen(alone.page)).made).toBe(0)
+  expect((await seen(alone.page)).transports).toEqual(['direct'])
 })
 
 /** The torrents this storage holds resume data for, by their keys in the engine's store. */
@@ -253,6 +222,7 @@ test('a magnet that has found nobody is still looked for by the engine a reload 
 test('a torrent made from a folder is still listed and shared after the VPN is switched, each way', async ({ browser, baseURL }) => {
   test.setTimeout(300_000)
   const { page, errors } = await visitor(await browser.newContext(), baseURL!)
+  await page.clock.install()
   const infoHash = await seed(page, `ws://ripple-tracker.test:${tracker.port}`)
   await expect(page.locator('.torrent')).toHaveCount(1)
   const vpn = page.locator('.stats .stat.vpn')
@@ -261,6 +231,7 @@ test('a torrent made from a folder is still listed and shared after the VPN is s
   for (const transport of ['relay', 'direct']) {
     await vpn.click()
     if (transport === 'direct') await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click()
+    else await pastTheHold(page)
     // the rows read below are the new engine's from its first word on
     await expect.poll(async () => (await seen(page)).transports.at(-1), { timeout: 90_000, message: `the engine never followed to ${transport}` }).toBe(transport)
     await expect
@@ -303,6 +274,8 @@ test('on the library, the VPN is switched off after its warning, a torrent a Web
   const url = `ws://ripple-tracker.test:${tracker.port}`
   const seeder = await visitor(await browser.newContext(), baseURL!)
   const infoHash = await seed(seeder.page, url)
+  await expect.poll(() => tracker.peers(), { timeout: 30_000, message: 'the seeder never announced' }).toBe(1)
+  expect((await seen(seeder.page)).made, 'a swarm with nobody in it costs no connection').toBe(0)
 
   const { page, errors } = await visitor(await browser.newContext({ timezoneId: 'Europe/Berlin' }), baseURL!, 'on')
   const vpn = page.getByRole('switch', { name: /^VPN/ })
@@ -328,13 +301,18 @@ test('on the library, the VPN is switched off after its warning, a torrent a Web
   expect((await seen(page)).transports.at(-1)).toBe('direct')
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('ripple:vpn')))).toEqual(['ripple:vpn'])
 
+  await page.clock.install()
   await add(page, `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`)
+  // every piece passed its hash in the engine, or the progress would be short of 1
   await expect
     .poll(async () => (await row(page, infoHash))?.progress, { timeout: 120_000, message: 'the file never arrived' })
     .toBe(1)
   await expect(page.locator('.torrent .badge')).toHaveText('Seeding')
   await expect.poll(async () => (await row(seeder.page, infoHash))!.upload, { timeout: 15_000 }).toBeGreaterThanOrEqual(FILE.bytes)
-  expect((await seen(page)).made, 'the bytes came over no connection of this page').toBeGreaterThan(0)
+  // over a connection the tracker introduced and each page made itself
+  expect(tracker.seen.offers).toBeGreaterThan(0)
+  expect(tracker.seen.answers).toBeGreaterThan(0)
+  for (const each of [seeder.page, page]) expect((await seen(each)).made).toBeGreaterThan(0)
 
   // back on asks nothing, and the engine follows once the torrent it was handed is stored. Until it has, peers
   // still see the address, and the switch stays drawn off
@@ -342,6 +320,7 @@ test('on the library, the VPN is switched off after its warning, a torrent a Web
   await expect(warning).toHaveCount(0)
   await expect(vpn.locator('strong')).toHaveText('Waiting')
   await expect(vpn).toHaveAttribute('aria-checked', 'false')
+  await pastTheHold(page)
   await expect.poll(async () => (await seen(page)).transports.at(-1), { timeout: 60_000, message: 'no engine behind the relay took over' }).toBe('relay')
   await expect(vpn).toHaveAttribute('aria-checked', 'true')
   // no relay is in reach of this machine, and the switch says that rather than Off
@@ -384,9 +363,10 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
   await limit.getByRole('button', { name: /Limit to/ }).click()
   await expect(engine.page.locator('footer .controls button:has-text("down")')).toHaveText('150 kB/s down')
 
+  await engine.page.clock.install()
   await add(engine.page, `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`)
   await expect.poll(async () => (await row(engine.page, infoHash))?.progress, { timeout: 60_000, message: 'nothing arrived before the changes' }).toBeGreaterThan(0)
-  // the page holds every engine change for 12 s after an add, as it holds an update: the engine stores the torrent then
+  await pastTheHold(engine.page)
   await expect
     .poll(() => engine.page.evaluate(async () => (await navigator.locks.query()).held?.some((lock) => lock.name === 'ripple:page-work')), { timeout: 30_000 })
     .toBe(false)

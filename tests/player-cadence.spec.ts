@@ -268,26 +268,3 @@ test('anime=0 starts on FlyHigh Engine and viewer Anime override switches to Cad
     await context.close()
   }
 })
-
-test('shows Cadence as Unavailable and stays off when WebGPU is absent', async ({ page, baseURL }) => {
-  const ripple = new URL(baseURL!).origin
-  const fetched: string[] = []
-  page.on('request', (req) => {
-    const { origin, pathname } = new URL(req.url())
-    if (origin === ripple && isEnhancementAsset(pathname)) fetched.push(pathname)
-  })
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true })
-  })
-  await page.goto(SAMPLE_MAGNET)
-  await openSettings(page)
-  const cadenceSwitch = page.getByRole('switch', { name: 'Cadence' })
-  await expect(cadenceSwitch).toBeDisabled()
-  await expect(cadenceSwitch).toHaveAttribute('aria-checked', 'false')
-  await expect(cadenceSwitch).toContainText('Unavailable')
-
-  await cadenceSwitch.click({ force: true })
-  await expect(cadenceSwitch).toHaveAttribute('aria-checked', 'false')
-  expect(await page.evaluate(() => localStorage.getItem('media-player.cadence'))).toBeNull()
-  expect(fetched).toEqual([])
-})

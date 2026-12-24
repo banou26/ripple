@@ -19,15 +19,16 @@ import { expect, test } from './offline'
 
 import { addSample, openAtOffer } from './sample-offer'
 
-test('a reload shows the library before the engine is ready', async ({ page }) => {
+test('a reload shows the library before the engine is ready, the torrent starting under its name, and then the real row', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (error) => pageErrors.push(String(error)))
 
-  // Record when the worker says `ready`, and when a row first exists, on one clock. Installed as an
-  // init script so it survives the reload that is the actual subject here.
+  // Record when the worker says `ready`, when a row first exists and what a starting one reads, on one clock. Recorded as
+  // the list changes rather than polled: with the VPN off the engine reports about 20 ms after the starting row is drawn,
+  // sooner than a poll comes round. Installed as an init script so it survives the reload that is the actual subject here.
   await page.addInitScript(() => {
     const w = window as any
-    w.__order = { readyAt: null as number | null, rowAt: null as number | null }
+    w.__order = { readyAt: null as number | null, rowAt: null as number | null, starting: null as string | null }
     const t0 = performance.now()
     const Original = window.Worker
     class Probe extends Original {
@@ -40,59 +41,46 @@ test('a reload shows the library before the engine is ready', async ({ page }) =
       }
     }
     window.Worker = Probe
-    const observer = new MutationObserver(() => {
-      if (w.__order.rowAt == null && document.querySelector('.torrent')) {
-        w.__order.rowAt = performance.now() - t0
-        observer.disconnect()
-      }
-    })
-    document.addEventListener('DOMContentLoaded', () => observer.observe(document.body, { childList: true, subtree: true }))
+    document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+      if (document.querySelector('.torrent')) w.__order.rowAt ??= performance.now() - t0
+      w.__order.starting ??= document.querySelector('.torrent.starting')?.textContent ?? null
+    }).observe(document.body, { childList: true, subtree: true }))
   })
 
   await openAtOffer(page)
-  // the sample is what gives the reload something to restore
+  // the sample is what gives the reload something to restore, once its entry is stored with its name
   await addSample(page, { pause: true })
   await expect(page.locator('.torrent')).toHaveCount(1)
-  await page.waitForTimeout(4000)
+  await expect.poll(() => page.evaluate(storedNames), { timeout: 15_000, message: 'the sample is not stored' }).toEqual(['Sintel'])
 
   await page.reload()
   await expect(page.locator('.torrent')).toHaveCount(1)
   // wait past the engine so both marks are recorded
   await expect.poll(() => page.evaluate(() => (window as any).__order.readyAt), { timeout: 40_000 }).not.toBeNull()
 
-  const order = await page.evaluate(() => (window as any).__order as { readyAt: number, rowAt: number })
+  const order = await page.evaluate(() => (window as any).__order as { readyAt: number, rowAt: number, starting: string | null })
   expect(order.rowAt, 'a row should exist before the engine reports ready').toBeLessThan(order.readyAt)
-
-  expect(pageErrors).toEqual([])
-})
-
-test('a starting row carries the torrent name, and becomes the real row', async ({ page }) => {
-  // recorded as the list changes rather than polled: with the VPN off the engine reports about 20 ms after the
-  // starting row is drawn, sooner than a poll comes round
-  await page.addInitScript(() => {
-    const w = window as any
-    w.__starting = null as string | null
-    document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
-      w.__starting ??= document.querySelector('.torrent.starting')?.textContent ?? null
-    }).observe(document.body, { childList: true, subtree: true }))
-  })
-  await openAtOffer(page)
-  await addSample(page, { pause: true })
-  await expect(page.locator('.torrent')).toHaveCount(1)
-  await page.waitForTimeout(4000)
-
-  await page.reload()
-
-  const starting = () => page.evaluate(() => (window as any).__starting as string | null)
-  await expect.poll(starting, { timeout: 10_000 }).not.toBeNull()
   // The NAME, not an info hash. Most stored magnets carry no `dn` at all (the sample's entry is a bare
   // `magnet:?xt=urn:btih:...`), so this falls back to the name the torrent occupies on disk. Without
   // it the row shows eight hex characters where a title belongs, which reads as a different torrent
   // rather than as this one still loading.
-  expect(await starting()).toContain('Sintel')
-  expect(await starting()).toContain('Starting')
+  expect(order.starting).toContain('Sintel')
+  expect(order.starting).toContain('Starting')
 
   // and it has to be REPLACED rather than joined: one torrent must never occupy two rows
   await expect(page.locator('.torrent.starting')).toHaveCount(0, { timeout: 40_000 })
   await expect(page.locator('.torrent')).toHaveCount(1)
+
+  expect(pageErrors).toEqual([])
+})
+
+/** The names of the torrents the library stores. */
+const storedNames = () => new Promise<(string | undefined)[]>((resolve, reject) => {
+  const open = indexedDB.open('keyval-store')
+  open.onerror = () => reject(open.error)
+  open.onsuccess = () => {
+    const read = open.result.transaction('keyval').objectStore('keyval').get('ripple:torrents')
+    read.onerror = () => reject(read.error)
+    read.onsuccess = () => resolve((read.result as { name?: string }[] | undefined ?? []).map(({ name }) => name))
+  }
 })

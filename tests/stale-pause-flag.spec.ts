@@ -11,22 +11,26 @@
  * The owner's report: refresh, wait 10s, and "A download hit a problem / Stopped unexpectedly -
  * retrying in 9s" appears with nothing in the console.
  *
- * The rig drives the engine worker directly and reloads TWICE off the same saved resume blob,
- * changing exactly one field between the two runs:
+ * The rig drives the engine worker directly, pauses two torrents, saves both and reloads once, with
+ * the library's entry changed for one of them alone:
  *
- *   run 1  library entry says paused: true   -> stays stopped, and is never flagged
- *   run 2  library entry says paused: false  -> is started, and is never flagged
+ *   the magnet  its entry says paused: true   -> stays stopped, and is never flagged
+ *   the film    its entry says paused: false  -> is started, and is never flagged
  *
- * MEASURED ON THE BROKEN CODE, so this is known to be able to fail: run 2 was flagged at 9,999ms
- * with reason "stopped", paused true, autoManaged false and an empty error string, while run 1 over
- * the same time was never flagged at all. Run 1 is the control in both directions: it must
- * still honour a real pause, and it proves the rig is not simply blind.
+ * MEASURED ON THE BROKEN CODE, so this is known to be able to fail: the film was flagged at 9,999ms
+ * with reason "stopped", paused true, autoManaged false and an empty error string, while one paused
+ * in its entry too was never flagged at all over the same time. That one is the control in both
+ * directions: it must still honour a real pause, and it proves the rig is not simply blind.
  *
  * No network and no transfer: the bundled .torrent gives metadata locally, so this is headless.
  */
 import { expect, test } from './offline'
 
+const FILM = '08ada5a7a6183aae1e09d831df6748d566095a10'
+const PAUSED = 'c'.repeat(40)
+
 type Row = {
+  infoHash: string
   handle: number
   state: number | null
   paused: boolean | null
@@ -54,6 +58,7 @@ const probe = () => {
         w.__states.push({
           at: Date.now(),
           torrents: (data.torrents ?? []).map((t: any) => ({
+            infoHash: /btih:([0-9a-f]{40})/i.exec(t.magnet)?.[1]?.toLowerCase() ?? '',
             handle: t.handle,
             state: t.status?.state ?? null,
             paused: t.status?.paused ?? null,
@@ -73,7 +78,7 @@ const probe = () => {
 }
 
 /** Raw idb-keyval store, so the library entry can be edited the way a previous session left it. */
-const patchPaused = (paused: boolean) => new Promise<string>((resolve) => {
+const patchPaused = (infoHash: string) => new Promise<string>((resolve) => {
   const request = indexedDB.open('keyval-store')
   request.onerror = () => resolve('open failed')
   request.onsuccess = () => {
@@ -83,9 +88,9 @@ const patchPaused = (paused: boolean) => new Promise<string>((resolve) => {
     read.onsuccess = () => {
       const list = read.result as any[] | undefined
       if (!list || !list.length) { resolve('no list'); return }
-      for (const entry of list) entry.paused = paused
+      for (const entry of list) entry.paused = entry.infoHash === infoHash
       store.put(list, 'ripple:torrents')
-      tx.oncomplete = () => resolve(`patched ${list.length} to paused=${paused}`)
+      tx.oncomplete = () => resolve(`patched ${list.length}`)
     }
     read.onerror = () => resolve('read failed')
   }
@@ -104,23 +109,19 @@ const resumeKeys = () => new Promise<string[]>((resolve) => {
 // the flag came 10 s after the first state
 const PAST_THE_FLAG_MS = 13_000
 
-/** Every frame in the window, plus the first one carrying a recovery entry. */
-const watchFor = async (page: import('@playwright/test').Page, ms: number) => {
-  await page.waitForTimeout(ms)
-  return page.evaluate(() => {
-    const frames = (window as any).__states as Frame[]
-    const zero = frames[0]?.at ?? 0
-    const flagged = frames.find((f) => f.torrents.some((t) => t.recovery))
-    return {
-      frames: frames.length,
-      spanMs: frames.length ? (frames[frames.length - 1]!.at - zero) : 0,
-      // when the first recovery entry appeared, measured from the first state broadcast
-      flaggedAtMs: flagged ? flagged.at - zero : null,
-      flaggedRows: flagged ? flagged.torrents.filter((t) => t.recovery) : [],
-      last: frames[frames.length - 1]?.torrents ?? [],
-    }
-  })
-}
+/** What the frames so far say of `infoHash`: its last row, and the first one carrying a recovery entry. */
+const saidOf = (page: import('@playwright/test').Page, infoHash: string) => page.evaluate((infoHash) => {
+  const frames = (window as any).__states as Frame[]
+  const zero = frames[0]?.at ?? 0
+  const rows = frames.map(({ at, torrents }) => ({ at, row: torrents.find((t) => t.infoHash === infoHash) }))
+  const flagged = rows.find(({ row }) => row?.recovery)
+  return {
+    // when the first recovery entry appeared, measured from the first state broadcast
+    flaggedAtMs: flagged ? flagged.at - zero : null,
+    flaggedRow: flagged?.row,
+    last: rows.at(-1)?.row,
+  }
+}, infoHash)
 
 test('the library entry decides whether a restored torrent runs, not its resume blob', async ({ page }) => {
   test.setTimeout(300_000)
@@ -129,65 +130,60 @@ test('the library entry decides whether a restored torrent runs, not its resume 
   await page.goto('/')
   await page.waitForFunction(() => (window as any).__engine, undefined, { timeout: 90_000 })
 
-  // metadata comes from the bundled file, so this needs no peers and no network
-  await page.evaluate(async () => {
+  // the film's metadata comes from the bundled file, so this needs no peers and no network
+  await page.evaluate(async (magnet) => {
     const bytes = new Uint8Array(await (await fetch('/assets/sintel.torrent')).arrayBuffer())
     ;(window as any).__engine.postMessage({ type: 'add-torrent-file', bytes })
-  })
+    ;(window as any).__engine.postMessage({ type: 'add-magnet', magnet })
+  }, `magnet:?xt=urn:btih:${PAUSED}&dn=Paused`)
 
-  const handle = await page
+  const handles = await page
     .waitForFunction(
-      () => {
+      (film) => {
         const frames = (window as any).__states as Frame[]
         const rows = frames[frames.length - 1]?.torrents ?? []
         // 2 is downloadingMetadata, which a .torrent skips; anything else means the layout is known
-        const ready = rows.find((t) => t.state !== null && t.state !== 2)
-        return ready ? ready.handle : null
+        return rows.length === 2 && rows.some((t) => t.infoHash === film && t.state !== null && t.state !== 2) ? rows.map((t) => t.handle) : null
       },
-      undefined,
+      FILM,
       { timeout: 90_000 },
     )
-    .then((h) => h.jsonValue() as Promise<number>)
+    .then((h) => h.jsonValue() as Promise<number[]>)
 
   // the pause Ripple itself performs, followed by the snapshot it takes right after
-  await page.evaluate((h) => (window as any).__engine.postMessage({ type: 'pause', handle: h }), handle)
+  await page.evaluate((handles) => { for (const handle of handles) (window as any).__engine.postMessage({ type: 'pause', handle }) }, handles)
   await page.waitForFunction(
     () => {
       const frames = (window as any).__states as Frame[]
-      return (frames[frames.length - 1]?.torrents ?? []).some((t) => t.paused === true)
+      const rows = frames[frames.length - 1]?.torrents ?? []
+      return rows.length === 2 && rows.every((t) => t.paused === true)
     },
     undefined,
     { timeout: 30_000 },
   )
   await page.evaluate(() => (window as any).__engine.postMessage({ type: 'flush-resume' }))
-  await page.waitForTimeout(4_000)
+  // the whole hypothesis rests on these blobs existing, so prove it before reading anything into what the reload says
+  await expect
+    .poll(() => page.evaluate(resumeKeys), { timeout: 15_000, message: 'no resume blob was written, so the reload below would be measuring the .torrent path instead' })
+    .toEqual([`ripple:resume:${FILM}`, `ripple:resume:${PAUSED}`])
 
-  // the whole hypothesis rests on this blob existing, so prove it does before reading anything into
-  // what the reloads say
-  expect(await page.evaluate(resumeKeys), 'no resume blob was written, so both reloads below would be measuring the .torrent path instead').not.toHaveLength(0)
-
-  // The entry agrees with the blob: a pause the user asked for, which has to survive.
-  expect(await page.evaluate(patchPaused, true)).toContain('patched')
+  // The magnet's entry agrees with its blob: a pause the user asked for, which has to survive. The film's says it is
+  // meant to be running, so its blob's flag must be overruled rather than believed.
+  expect(await page.evaluate(patchPaused, PAUSED)).toBe('patched 2')
   await page.reload()
   await page.waitForFunction(() => ((window as any).__states as Frame[])?.length > 0, undefined, { timeout: 90_000 })
-  const kept = await watchFor(page, PAST_THE_FLAG_MS)
+  await page.waitForTimeout(PAST_THE_FLAG_MS)
+  const [kept, started] = [await saidOf(page, PAUSED), await saidOf(page, FILM)]
   console.log('[entry paused:true ]', JSON.stringify(kept, null, 1))
-
-  // Same blob, same torrent, one field different: the entry says this torrent is meant to be
-  // running, so the blob's flag must be overruled rather than believed.
-  expect(await page.evaluate(patchPaused, false)).toContain('patched')
-  await page.reload()
-  await page.waitForFunction(() => ((window as any).__states as Frame[])?.length > 0, undefined, { timeout: 90_000 })
-  const started = await watchFor(page, PAST_THE_FLAG_MS)
   console.log('[entry paused:false]', JSON.stringify(started, null, 1))
 
   // a pause the user chose is still a pause, and is still not a failure
-  expect(kept.last[0]?.paused, 'a user pause was overruled, so Ripple now restarts torrents somebody stopped on purpose').toBe(true)
-  expect(kept.last[0]?.userPaused).toBe(true)
+  expect(kept.last?.paused, 'a user pause was overruled, so Ripple now restarts torrents somebody stopped on purpose').toBe(true)
+  expect(kept.last?.userPaused).toBe(true)
   expect(kept.flaggedAtMs, 'a paused-on-purpose torrent was reported as having stopped').toBeNull()
 
   // and the blob's flag does not outlive the entry that disagrees with it
-  expect(started.last[0]?.paused, 'the resume blob kept this torrent stopped even though the library says it is running').toBe(false)
-  expect(started.last[0]?.userPaused).toBe(false)
+  expect(started.last?.paused, 'the resume blob kept this torrent stopped even though the library says it is running').toBe(false)
+  expect(started.last?.userPaused).toBe(false)
   expect(started.flaggedAtMs, 'flagged as stopped: this is the 10s banner the fix is for').toBeNull()
 })

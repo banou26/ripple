@@ -92,7 +92,6 @@ for (const { pick, kept } of PICKS) test(`a tracker added to a running torrent m
   }
   await openTrackers()
   // THE CONTROL: nothing announces to the tracker before it is added
-  await page.waitForTimeout(3_000)
   expect(tracker.seen.announces).toBe(0)
   await expect(listed).toHaveCount(0)
 

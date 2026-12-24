@@ -840,10 +840,11 @@ describe('a library row', () => {
       expect(screen.container.querySelector<HTMLInputElement>('.row-check input')!.checked).toBe(true)
     })
 
-    it('is not offered on a row the engine has not reported yet, which no command can reach', async () => {
+    it('is not offered on a row the engine has not reported yet, nor any button, as no command can reach it', async () => {
       thumbnail.current = null
       const { screen } = await inPage(torrent({ state: 'starting', id: 'starting:abc' }))
-      expect(screen.container.querySelector('.row-check')).toBeNull()
+      expect(screen.container.querySelector('.torrent.starting'), 'the control: the row is drawn').not.toBeNull()
+      expect(screen.container.querySelectorAll('.row-check, button')).toHaveLength(0)
     })
 
     /** Over the picture's corner rather than beside it, so the name keeps every pixel it had. */

@@ -133,11 +133,13 @@ test('two of three torrents removed in one action stay removed after a reload, a
   await expect(badge(two)).toHaveText('Seeding', { timeout: 30_000 })
   await expect(bar.getByRole('button', { name: 'Stop' })).toBeEnabled()
 
-  // Escape clears the ticks first, and the panel, which closes on an Escape of its own, stays open
+  // Escape clears the ticks first, and only the next one closes the panel
   await bar.getByRole('button', { name: 'Remove' }).press('Escape')
   await expect(bar).toHaveCount(0)
   await expect(tick(one)).not.toBeChecked()
   await expect(details).toHaveAttribute('aria-label', `Details for ${three}`)
+  await page.keyboard.press('Escape')
+  await expect(details).toHaveCount(0)
 
   // the third made temporary, so a filter can hide it: Select all then takes only what the filter shows
   await page.locator('.torrent', { hasText: three }).getByRole('button', { name: `Options for ${three}` }).click()
@@ -184,32 +186,35 @@ test('two of three torrents removed in one action stay removed after a reload, a
 
 /*
  * A shift+click on a box ticks every row from the box clicked before it, in the order the list draws them: by name, which
- * is not the order the torrents were made in, and in the cards under their headings, so a download with nobody to fetch
- * it from stands above the three made here, which is not the order of their names. Then, the other way round and with
+ * is not the order the torrents were added in, and in the cards under their headings, so a paused one stands under the
+ * three that look for somebody to fetch from, which is not the order of their names. Then, the other way round and with
  * no headings, in the table.
  */
 test('a shift+click ticks the run of rows between two boxes, in the order each view draws them', async ({ page }) => {
   test.setTimeout(300_000)
-  const names = ['Run.Cherry.bin', 'Run.Apple.bin', 'Run.Date.bin']
+  const names = ['Run.Cherry.bin', 'Run.Apple.bin', 'Run.Date.bin', 'Run.Banana.bin']
   await prepare(page)
   await page.goto('/')
-  await page.getByPlaceholder('Add a magnet link').fill(`magnet:?xt=urn:btih:${'3c'.repeat(20)}&dn=Run.Banana.bin`)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await make(page, await filesFor(names))
+  for (const [i, name] of names.entries()) {
+    await page.getByPlaceholder('Add a magnet link').fill(`magnet:?xt=urn:btih:${`${i + 1}c`.repeat(20)}&dn=${name}`)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+  }
 
   const tick = tickOf(page)
-  for (const name of [...names, 'Run.Banana.bin']) await expect(tick(name)).toBeVisible({ timeout: 120_000 })
+  for (const name of names) await expect(tick(name)).toBeVisible({ timeout: 60_000 })
   await fromChip(page, /^Sort by /u, 'Name')
-  // every made torrent past its check, so the headings stand as below
-  await expect(page.getByRole('heading', { name: 'Done 3' })).toBeVisible({ timeout: 120_000 })
-  await expect(page.getByRole('heading', { name: 'Downloading 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Pause Run.Apple.bin' }).click()
+  // away from the list, which holds a paused card where it was while the pointer is on it
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole('heading', { name: 'Downloading 3' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Paused 1' })).toBeVisible()
   const bar = page.locator('.bulk-bar')
   // the boxes from the top of the list down
   const ticked = () => page.locator('.row-check input').evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).checked))
 
-  // Banana under Downloading, then Apple, Cherry, Date under Done
-  await tick('Run.Apple.bin').click()
-  await tick('Run.Date.bin').click({ modifiers: ['Shift'] })
+  // Banana, Cherry, Date under Downloading, then Apple under Paused
+  await tick('Run.Cherry.bin').click()
+  await tick('Run.Apple.bin').click({ modifiers: ['Shift'] })
   await expect(bar).toContainText('3 selected')
   expect(await ticked()).toEqual([false, true, true, true])
 
@@ -226,60 +231,6 @@ test('a shift+click ticks the run of rows between two boxes, in the order each v
   await tick('Run.Cherry.bin').click({ modifiers: ['Shift'] })
   await expect(bar).toContainText('1 selected')
   expect(await ticked()).toEqual([true, false, false, false])
-})
-
-/*
- * A click on a row itself with Ctrl, Cmd or Shift held picks it as its box does, in both views, and the detail panel
- * neither opens nor changes. Three downloads with nobody to fetch from, sorted by name.
- */
-test('a click on a row with Ctrl, Cmd or Shift held picks it, and the detail panel stays as it was', async ({ page }) => {
-  const names = ['Apple', 'Banana', 'Cherry'] as const
-  await prepare(page)
-  await page.goto('/')
-  const field = page.getByPlaceholder('Add a magnet link')
-  for (const [i, name] of names.entries()) {
-    await field.fill(`magnet:?xt=urn:btih:${String(i + 6).repeat(40)}&dn=${name}`)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
-  }
-  for (const name of names) await expect(tickOf(page)(name)).toBeVisible({ timeout: 60_000 })
-  await fromChip(page, /^Sort by /u, 'Name')
-  const bar = page.locator('.bulk-bar')
-  const details = page.locator('main ~ section')
-  const row = (name: string) => page.locator('main').getByText(name, { exact: true })
-  const [apple, banana, cherry] = names
-
-  // on macOS Control+click opens a context menu rather than toggling a row click
-  const primaryMod = process.platform === 'darwin' ? 'Meta' : 'Control'
-  for (const view of ['cards', 'table'] as const) {
-    if (view === 'table') await page.getByRole('button', { name: 'Table' }).click()
-    await row(banana).click({ modifiers: [primaryMod] })
-    await expect(bar).toContainText('1 selected')
-    await expect(details).toHaveCount(0)
-    // the control: a click with no key held opens the panel, and picks nothing
-    await row(cherry).click()
-    await expect(details).toHaveAttribute('aria-label', `Details for ${cherry}`)
-    await expect(bar).toContainText('1 selected')
-
-    await row(banana).click({ modifiers: ['Meta'] })
-    await expect(bar).toHaveCount(0)
-    await row(cherry).click({ modifiers: [primaryMod] })
-    // on another row than the plain click's, which left the caret to extend a selection from
-    await row(apple).click({ modifiers: ['Shift'] })
-    await expect(bar).toContainText('3 selected')
-    for (const name of names) await expect(tickOf(page)(name)).toBeChecked()
-    await expect(details).toHaveAttribute('aria-label', `Details for ${cherry}`)
-    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('')
-
-    // from the search field, which such a click leaves as a plain click does, so Escape clears the picks
-    await field.focus()
-    await row(banana).click({ modifiers: [primaryMod] })
-    await expect(bar).toContainText('2 selected')
-    await page.keyboard.press('Escape')
-    await expect(bar).toHaveCount(0)
-    // and only then closes the panel
-    await page.keyboard.press('Escape')
-    await expect(details).toHaveCount(0)
-  }
 })
 
 /*

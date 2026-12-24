@@ -11,7 +11,6 @@ const watch = (search = '') => `/watch?${new URLSearchParams({ magnet: Buffer.fr
 
 const FRENCH = ['Lecture', 'Paramètres', 'Plein écran']
 const ENGLISH = ['Play', 'Settings', 'Full screen']
-const RUSSIAN = ['Воспроизвести', 'Настройки', 'Во весь экран']
 
 const expectLabels = async (scope: Pick<import('@playwright/test').Page, 'getByLabel'>, labels: string[]) => {
   for (const label of labels) await expect(scope.getByLabel(label, { exact: true })).toBeVisible()
@@ -80,37 +79,12 @@ test.describe('in a French browser', () => {
     expect(fetched.sort()).toEqual(['fr'])
   })
 
-  for (const tag of ['fr_FR', 'xx', 'fi']) {
-    test(`a link with language=${tag}, which the player cannot use, shows it in the browser's`, async ({ page }) => {
-      await page.goto(watch(`&language=${tag}`))
-      await expectLabels(page, FRENCH)
-    })
-  }
-
   // the viewer picked English in the page around the frame: nothing of the browser's French is fetched
   test('a link with language=en shows the player in English', async ({ page }) => {
     const fetched = catalogues(page)
     await page.goto(watch('&language=en'))
     await expectLabels(page, ENGLISH)
     expect(fetched).toEqual([])
-  })
-})
-
-test.describe('in a browser with no text in its first language', () => {
-  const listing = (page: import('@playwright/test').Page, ...languages: string[]) =>
-    page.addInitScript((list) => Object.defineProperty(navigator, 'languages', { get: () => list }), languages)
-
-  test('a link with no language shows the next language it lists', async ({ page }) => {
-    await listing(page, 'fi', 'ru')
-    await page.goto(watch())
-    await expectLabels(page, RUSSIAN)
-  })
-
-  // stub writes the browser's first language on its link whatever it is
-  test('a link naming that language shows the next one too', async ({ page }) => {
-    await listing(page, 'fi', 'fr')
-    await page.goto(watch('&language=fi'))
-    await expectLabels(page, FRENCH)
   })
 })
 

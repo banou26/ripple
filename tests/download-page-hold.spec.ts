@@ -197,9 +197,6 @@ test('a download page resumes a torrent that is paused in the library when a dow
     return row ? (!row.userPaused && !row.paused) : false
   }, undefined, { timeout: 15_000 })
 
-  // Exceed the 6 s 4-attempt READ_ATTEMPTS backoff window where unfixed reads fail with `torrent paused`.
-  await page.waitForTimeout(7_000)
-
   const after = await page.evaluate(() => {
     const scope = window as unknown as {
       __states: { torrents: { userPaused: boolean, paused: boolean }[] }[]

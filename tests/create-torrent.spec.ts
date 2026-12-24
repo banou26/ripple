@@ -381,23 +381,10 @@ const PICKS = [
   // hybrid pads, so the engine verifies pieces spanning bytes that are on no disk
   { label: 'a hybrid folder', format: 'hybrid' as const, folder: true },
   /*
-   * And ONE FILE, which is the layout trap rather than a second helping of the same case.
-   *
-   * libtorrent writes a single-file torrent at `savePath/<name>` with no directory at all, and
-   * `name` is whatever the dialog was left showing, which is editable. So the path on disk is the
-   * TORRENT's name and has nothing to do with what the file was called when it was picked. Deriving
-   * it from the pick, which is the obvious thing to do, puts the bytes somewhere the engine's check
-   * will not look, and the symptom is a torrent at 0% trying to download what its own author just
-   * made.
-   */
-  { label: 'one file', format: 'v1' as const, folder: false },
-  /*
-   * And the same file as V2, which is a different layout rule again rather than a third helping.
-   *
-   * `dropsFolderName` in make-torrent.ts quotes libtorrent's own line: a v2 file tree whose top
-   * level is a single leaf, with no v1 `files` list to say otherwise, DISCARDS the torrent name and
-   * puts the file on its own. So this is the one shape where the path is neither `name/path` nor
-   * `name`, and getting it wrong writes the bytes where the engine's check will not look.
+   * And one file as V2, a layout rule of its own: a single file sits at `savePath/<name>` with no directory, under the
+   * torrent's name and not the file's, and `dropsFolderName` in make-torrent.ts quotes libtorrent on a v2 file tree
+   * whose top level is a single leaf, which DISCARDS the torrent name. Written elsewhere, the engine's check finds
+   * nothing. add-trackers.spec.ts has the v1 one.
    */
   { label: 'one file as v2', format: 'v2' as const, folder: false },
 ]

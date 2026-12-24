@@ -1,5 +1,5 @@
 /*
- * A folder holding exactly ONE file, in every format.
+ * A folder holding exactly ONE file, as hybrid and as v2 (add-trackers.spec.ts makes and seeds a v1 one).
  *
  * Its own spec because it is the one shape where hybrid and v2 need DIFFERENT file lists while
  * producing identical bytes, which is a combination nothing else in the suite can catch:
@@ -33,7 +33,7 @@ const PIECE = 64 * 1024
 const ONLY = { name: 'only.mkv', bytes: 100_000, fill: 0x55 }
 
 /** hybrid keeps libtorrent's writer rule, v2 takes its parser's. Both were read off the parser. */
-const WANTED_FILES = { v1: 1, hybrid: 1, v2: 2 } as const
+const WANTED_FILES = { hybrid: 1, v2: 2 } as const
 
 const install = (only: typeof ONLY) => {
   // ripple's page only: the frames FKN's lib adds load nothing in this lane, and an error page has no storage
@@ -74,7 +74,7 @@ const install = (only: typeof ONLY) => {
   ;(window as any).showDirectoryPicker = async () => w.__sourceReady
 }
 
-for (const format of ['v1', 'hybrid', 'v2'] as const) {
+for (const format of ['hybrid', 'v2'] as const) {
   test(`a folder holding one file verifies and seeds as ${format}`, async ({ page }) => {
     test.setTimeout(180_000)
     const pageErrors: string[] = []
