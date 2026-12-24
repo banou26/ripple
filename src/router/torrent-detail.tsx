@@ -281,7 +281,7 @@ const Files = ({
                 <span className="num">{writePercent(Math.floor(share * 100 + 1e-9) / 100)}</span>
               </>
             )}
-            <span className="num">{bytes(f.size)}</span>
+            <span className="num size">{bytes(f.size)}</span>
             {t.infoHash && <FileButtons infoHash={t.infoHash} file={f.index}/>}
             {onSave && (
               <button type="button" onClick={() => onSave(f.index)} disabled={s != null}>
@@ -343,7 +343,7 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
         <div className="row" key={p.endpoint}>
           <span className="name">
             {/* a WebRTC peer's endpoint is the engine's own number for it, not an address */}
-            <span className="mono" dir="auto">{p.transport === 'webrtc' ? '' : p.endpoint}</span>
+            {p.transport !== 'webrtc' && <span className="mono" dir="auto">{p.endpoint}</span>}
             <span className="tags">{peerTags(p, intl).map((tag) => <span className="tag" key={tag}>{tag}</span>)}</span>
           </span>
           {/* arbitrary text a stranger chose, so never as markup */}
@@ -900,10 +900,34 @@ export const dockStyle = css`
       grid-template-columns: 1fr;
     }
 
-    .row .client,
     .row .wide,
-    .row .bar {
+    .row .bar,
+    .row.head .name {
       display: none;
+    }
+
+    /* beside its figures and buttons a name had no room at all */
+    .row {
+      flex-wrap: wrap;
+      row-gap: 4px;
+
+      .name {
+        flex-basis: 100%;
+        grid-column: 1 / -1;
+      }
+
+      .client {
+        width: auto;
+      }
+    }
+
+    .file .num {
+      min-width: 3em;
+      text-align: start;
+    }
+
+    .file .size {
+      margin-inline-end: auto;
     }
 
     .peers,

@@ -885,6 +885,38 @@ describe('the docked torrent details', () => {
     expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth)
   })
 
+  // Beside its size, Save and Delete a file's name had 1 px at 360 px in English, a letter to a line, and the row was 1377 px tall
+  it('gives each name a line of its own on a phone, with its figures and buttons under it, in every language', async () => {
+    onTestFinished(async () => { await showEnglish(); await page.viewport(1280, 720) })
+    const wrong: string[] = []
+    for (const [path, words] of [['English', null] as const, ...Object.entries(CATALOGUES)]) {
+      await (words ? showIn(path.replace(/.*\/|\.json/g, ''), words) : showEnglish())
+      const pack = halfHeld('Some.Show.S01.1080p.WEB-DL.DDP5.1.H.264-GROUP')
+      const screen = await render(
+        <TorrentDetailDock t={{ ...pack, stats: { ...pack.stats!, savePath: `/dl/${pack.infoHash}` } }} handle={7} saving={{}} onSave={() => {}} onDelete={async () => true} onClose={onClose}/>,
+        { wrapper: IntlRoot },
+      )
+      send({ peers: PEERS, trackers: TRACKERS })
+      for (const tab of [1, 2, 3]) {
+        screen.container.querySelectorAll<HTMLElement>('.tabs button')[tab]!.click()
+        await expect.poll(() => screen.container.querySelectorAll('.tabs button')[tab]!.getAttribute('aria-pressed')).toBe('true')
+        const pane = screen.container.querySelector<HTMLElement>('.pane')!
+        const rows = [...pane.querySelectorAll<HTMLElement>('.row:not(.head)')]
+        for (const width of [320, 360, 411, 600]) {
+          await page.viewport(width, 800)
+          const fine = rows.length > 1 && pane.scrollWidth <= pane.clientWidth && rows.every((row) => {
+            const name = row.querySelector('.name')!.getBoundingClientRect()
+            const under = [...row.querySelectorAll('.client, .num:not(.wide), button')].map((one) => one.getBoundingClientRect())
+            return name.width === row.clientWidth && under.length > 2 && under.every((at) => at.width > 0 && at.top >= name.bottom)
+          })
+          if (!fine) wrong.push(`${path} at ${width}, tab ${tab}`)
+        }
+      }
+      await screen.unmount()
+    }
+    expect(wrong).toEqual([])
+  }, 60_000)
+
   it('draws the pieces held under Pieces, and nothing before the engine has said', async () => {
     const screen = await mount(halfHeld())
     const canvas = screen.container.querySelector<HTMLCanvasElement>('.fact.has-bar canvas')!
