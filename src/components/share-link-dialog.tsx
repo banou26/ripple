@@ -136,6 +136,8 @@ const style = css`
     position: relative;
     overflow: hidden;
 
+    &:has(:focus-visible) { outline: auto; }
+
     input[type='file'] {
       position: absolute;
       inset-block-start: 0;

@@ -150,12 +150,12 @@ export const HomeHeader = ({
             className="icon file-button"
             onMouseDown={keepFocus}
             {...hint(intl.formatMessage({ id: 'Open a .torrent file', defaultMessage: 'Open a .torrent file' }))}
-            aria-label={intl.formatMessage({ id: 'Open a .torrent file', defaultMessage: 'Open a .torrent file' })}
             aria-disabled={storageUnavailable || undefined}
           >
             <FilePlus/>
             <input
               type="file"
+              aria-label={intl.formatMessage({ id: 'Open a .torrent file', defaultMessage: 'Open a .torrent file' })}
               accept=".torrent,application/x-bittorrent"
               multiple
               disabled={storageUnavailable}

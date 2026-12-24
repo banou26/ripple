@@ -151,7 +151,8 @@ export const style = css`
       border: 1px solid ${BORDER_INTERACTIVE};
       transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 
-      &:focus-within {
+      /* the buttons in here have rings of their own */
+      &:has(input:not([type='file']):focus) {
         border-color: ${FOCUS_RING};
         box-shadow: 0 0 0 3px ${FOCUS_RING};
       }
@@ -213,7 +214,8 @@ export const style = css`
         color: ${TEXT};
       }
 
-      &:focus-visible {
+      &:focus-visible,
+      &:has(:focus-visible) {
         outline: none;
         box-shadow: 0 0 0 2px ${FOCUS_RING};
       }
