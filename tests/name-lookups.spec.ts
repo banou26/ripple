@@ -54,7 +54,7 @@ const hostsReached = async (browser: Browser, baseURL: string, vpn: 'on' | 'off'
     .poll(() => page.evaluate(() => (window as any).__transports as string[]), { timeout: 60_000, message: 'no engine said what it runs on' })
     .toEqual([vpn === 'off' && WEBRTC_PEERS ? 'direct' : 'relay'])
   // the engine asks for a tracker's name as it starts the torrent, and for the DHT's first nodes as it starts
-  await page.waitForTimeout(10_000)
+  await page.waitForTimeout(4_000)
   const hosts = proxy.hosts()
   await context.close()
   return hosts

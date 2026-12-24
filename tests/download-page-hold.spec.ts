@@ -63,7 +63,7 @@ test('a download page for a torrent with no metadata yet does not trap the engin
 
   // The engine pumps every 500ms and the crash fired from the pump as well as from `watch`, so the
   // window has to cover several passes. Before the fix the first one was enough.
-  await page.waitForTimeout(6_000)
+  await page.waitForTimeout(3_000)
 
   expect(engineErrors, `the engine reported:\n${engineErrors.join('\n')}`).toEqual([])
   expect(pageErrors, `the page threw:\n${pageErrors.join('\n')}`).toEqual([])

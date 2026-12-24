@@ -269,6 +269,12 @@ const watchSaves = () => {
 
 const opened = (target: Page | Frame) => target.evaluate(() => (window as any).__opened as number)
 
+/** Past the 2 s after which a page starts its save by itself, on the page's own clock, and long enough for a save to be seen. */
+const pastItsStart = async (page: Page) => {
+  await page.clock.runFor(4_000)
+  await page.waitForTimeout(1_000)
+}
+
 /*
  * A download link opened as its own page starts the save by itself, 2 s after its files are in, when the service
  * worker can hand it to the browser's downloads, so with no worker in control it waits for one. Framed, or with a
@@ -279,6 +285,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
   test.skip(browserName === 'firefox', LOSES_CONTROL)
   test.setTimeout(300_000)
   await grantClipboard(context, browserName)
+  await context.clock.install()
   await context.addInitScript(watchSaves)
   await libraryFile(page)
   await page.locator('.torrent', { hasText: FILE.name }).click({ button: 'right' })
@@ -301,7 +308,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
     await expect(top.frameLocator('iframe[src*="/download"]').locator('button.cta')).toBeEnabled({ timeout: 60_000 })
     const frame = top.frames().find((f) => f.url().includes('/download'))!
     expect(await frame.evaluate(() => navigator.serviceWorker.controller !== null), 'no worker in the frame, so this proves nothing').toBe(true)
-    await top.waitForTimeout(6_000)
+    await pastItsStart(top)
     expect(await opened(frame)).toBe(0)
     await top.close()
   })
@@ -314,7 +321,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
     own.on('download', () => downloads++)
     await own.goto(link)
     await expect(cta(own)).toBeEnabled({ timeout: 60_000 })
-    await own.waitForTimeout(6_000)
+    await pastItsStart(own)
     expect(downloads).toBe(0)
     expect(await opened(own)).toBe(0)
 
@@ -342,7 +349,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
     // the worker's 3 s to answer, then the button again
     await expect(cta(own)).toHaveText('Download', { timeout: 15_000 })
     await expect(cta(own)).toBeEnabled()
-    await own.waitForTimeout(3_000)
+    await pastItsStart(own)
     expect(downloads, 'it fell back to an arm that needs a click').toBe(0)
     await expect(own.getByText(/The download stopped/)).toHaveCount(0)
     await own.close()
@@ -368,7 +375,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
     await expect(own.getByRole('button', { name: 'Create a torrent' })).toBeVisible({ timeout: 30_000 })
     await own.goBack()
     await expect(cta(own)).toBeEnabled({ timeout: 60_000 })
-    await own.waitForTimeout(6_000)
+    await pastItsStart(own)
     expect(started, 'back on the page, it saved the same file again').toHaveLength(1)
     expect(await opened(own)).toBe(1)
     await own.close()
@@ -381,7 +388,7 @@ test('a download link opened as its own page starts saving by itself', async ({ 
     const [download] = await Promise.all([own.waitForEvent('download', { timeout: 60_000 }), cta(own).click()])
     expect(readFileSync(await download.path()).equals(want)).toBe(true)
     await expect(cta(own)).toBeEnabled({ timeout: 30_000 })
-    await own.waitForTimeout(4_000)
+    await pastItsStart(own)
     expect(await opened(own)).toBe(1)
     await own.close()
   })
@@ -407,6 +414,7 @@ test('a second download link opened in the same tab is a page of its own', async
   const first = await linkTo(FILE)
   const second = await linkTo(SECOND)
 
+  await context.clock.install()
   const own = await context.newPage()
   const saves: Download[] = []
   own.on('download', (download) => saves.push(download))
@@ -427,7 +435,7 @@ test('a second download link opened in the same tab is a page of its own', async
   expect(new URL(own.url()).hash).toBe(new URL(first).hash)
   await expect(own.getByText(FILE.name).first()).toBeVisible({ timeout: 60_000 })
   await expect(own.locator('button.cta')).toBeEnabled({ timeout: 60_000 })
-  await own.waitForTimeout(6_000)
+  await pastItsStart(own)
   expect(saves, 'back on the first link, it saved its file again').toHaveLength(2)
   await own.close()
 })
