@@ -88,7 +88,7 @@ const left = { input: '', top: 0 }
 const Home = () => {
   const intl = useIntl()
   const rowPlugins = usePlaced('row-menu')
-  const { torrents, list, inboundNow, dhtNodes, addMagnet, addTorrentFile, start, startMany, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client } = useTorrents()
+  const { torrents, list, listRead, inboundNow, dhtNodes, addMagnet, addTorrentFile, start, startMany, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client } = useTorrents()
   const { pause, resume, retry, recheck } = client
   const [input, setInput] = useState(left.input)
   useEffect(() => { left.input = input }, [input])
@@ -777,7 +777,7 @@ const Home = () => {
 
       {/* before the first torrent too, for the VPN's switch: one more header item would put the header on two rows at the
           commonest laptop widths */}
-      {(torrents.length > 0 || vpnOffAvailable()) && (
+      {(torrents.length > 0 || (listRead && vpnOffAvailable())) && (
         <section className="stats surface">
           <div className="readouts">
             {torrents.length > 0 && (
@@ -815,7 +815,7 @@ const Home = () => {
       <main ref={listRef} onScroll={(e) => { left.top = e.currentTarget.scrollTop }} {...interaction}>
         {sampleOffered && torrents.length === 0 && <SampleOffer onAnswer={answerSample}/>}
         {torrents.length === 0
-          ? (
+          ? listRead && (
             <div className="empty">
               <h1>{intl.formatMessage({ id: 'Download. Stream.', defaultMessage: 'Download. Stream.' })}<br/><em>{intl.formatMessage({ id: 'In your browser.', defaultMessage: 'In your browser.' })}</em></h1>
               <div className="hints">

@@ -262,6 +262,8 @@ export type UseTorrents = {
   inboundNow: InboundNow
   /** Null until an engine has said. */
   dhtNodes: number | null
+  /** False while the list of somebody who was here before has not been read, so nobody can say yet that it is empty. */
+  listRead: boolean
   /** A first visit in this browser, with an empty library. */
   sampleOffered: boolean
   /** Answers the offer for good in this browser; true adds the sample. */
@@ -284,6 +286,7 @@ const addDemo = (client: TorrentClient) =>
     .catch(() => client.addMagnet(DEMO_MAGNET, { savePath: DEMO_SAVE_PATH, ephemeral: true }))
 
 const sampleAnswered = () => { try { localStorage.setItem(DEMO_SEEDED_KEY, '1') } catch { } }
+const wasHereBefore = () => { try { return localStorage.getItem(DEMO_SEEDED_KEY) !== null } catch { return false } }
 
 export const useTorrents = (): UseTorrents => {
   const client = getTorrentClient()
@@ -291,6 +294,7 @@ export const useTorrents = (): UseTorrents => {
   const words = useIntl()
   const [snaps, setSnaps] = useState<TorrentSnapshot[]>([])
   const [list, setList] = useState<Persisted[]>([])
+  const [listRead, setListRead] = useState(() => !wasHereBefore())
   const [storageUnavailable, setStorageUnavailable] = useState(false)
   const [workerError, setWorkerError] = useState<string | null>(null)
   const [reachable, setReachable] = useState<Reachability | null>(null)
@@ -303,14 +307,15 @@ export const useTorrents = (): UseTorrents => {
     const offTransport = client.onTransport(setTransport)
     const offInbound = client.onInboundNow(setInboundNow)
     const offDht = client.onDhtNodes(setDhtNodes)
-    const offUnavailable = client.onStorageUnavailable(() => setStorageUnavailable(true))
-    const offWorkerError = client.onWorkerError(({ message, fatal }) => { if (fatal) setWorkerError(message) })
+    const offUnavailable = client.onStorageUnavailable(() => { setStorageUnavailable(true); setListRead(true) })
+    const offWorkerError = client.onWorkerError(({ message, fatal }) => { if (fatal) { setWorkerError(message); setListRead(true) } })
     // The snapshots go too: their handles name other torrents in the next engine. Every started entry then shows as
     // `starting` until that engine reports it. `list` stays, since it comes from IndexedDB and belongs to no engine.
     const offReset = client.onEngineReset(() => { setWorkerError(null); setStorageUnavailable(false); setSnaps([]) })
     let checkedDemo = false
     const offList = client.onList((l) => {
       setList(l)
+      setListRead(true)
       // a temporary torrent (the sample, or a film opened in the player) does not answer the offer
       if (l.some((e) => !e.ephemeral)) { sampleAnswered(); setSampleOffered(false) }
     })
@@ -344,5 +349,5 @@ export const useTorrents = (): UseTorrents => {
     setSampleOffered(false)
     if (add) void addDemo(client)
   }, [client])
-  return { torrents, list, inboundNow, dhtNodes, addMagnet, addTorrentFile, start, startMany, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client }
+  return { torrents, list, listRead, inboundNow, dhtNodes, addMagnet, addTorrentFile, start, startMany, storageUnavailable, workerError, reachable, transport, sampleOffered, answerSample, client }
 }

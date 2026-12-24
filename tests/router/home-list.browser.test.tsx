@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
 import { IntlRoot } from '../../src/i18n'
+import { DEMO_SEEDED_KEY } from '../../src/torrent/constants'
 import { GROUPS_KEY, createGroup } from '../../src/torrent/groups'
 import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, currentListOrder, saveListOrder } from '../../src/torrent/list-order'
 import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_SORT_KEY } from '../../src/torrent/list-view'
@@ -33,6 +34,7 @@ vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, u
 const real = await import('../../src/torrent/client')
 const { default: Home } = await import('../../src/router/home')
 
+const show = () => render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
 /** Opens the library with the choices the page `kept`, by their storage keys, on a device that has the torrents of `here`. */
 const open = async (kept: Record<string, string> = {}, here = NAMES) => {
   const id = await createGroup('Series', EPISODES.map(hashOf))
@@ -42,7 +44,6 @@ const open = async (kept: Record<string, string> = {}, here = NAMES) => {
     NAMES.map((name, i) => entry(hashOf(name), { name, magnet: magnetOf(name), addedAt: i + 1, started: here.includes(name), ephemeral: name === 'Bravo' })),
     here.map((name, i) => ({ handle: i + 1, magnet: magnetOf(name) })), false,
   )
-  const show = () => render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
   const { unmount } = await show()
   await expect.poll(() => document.querySelector('.list-toolbar')).toBeTruthy()
   // until the page has read the order, a move starts from the one of the test before
@@ -58,13 +59,42 @@ const drawn = () => [...document.querySelectorAll('main .title strong')].map((ti
 const rows = () => drawn().toSorted()
 
 const forget = async () => {
-  for (const key of [LIST_FILTER_KEY, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_SORT_KEY]) localStorage.removeItem(key)
+  for (const key of [LIST_FILTER_KEY, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_SORT_KEY, DEMO_SEEDED_KEY]) localStorage.removeItem(key)
   await del(GROUPS_KEY)
   await del(LIST_ORDER_KEY)
 }
 beforeEach(async () => { await forget(); engine = engineDouble(real) })
 // the page keeps what was searched for who comes back to it
 afterEach(async () => { await field.fill(''); engine.client.destroy(); await forget() })
+
+const HEADLINE = 'Download. Stream.In your browser.'
+const headline = () => document.querySelector('main h1')?.textContent
+
+it('tells somebody new what Ripple is, before the engine has said a word', async () => {
+  engine.attach()
+  await show()
+  expect(headline()).toBe(HEADLINE)
+  expect(document.querySelector('.stats')).not.toBeNull()
+})
+
+// it stood there for a moment on every visit, before the list of who has torrents
+it.each([
+  ['their list is empty', { type: 'list', list: [] }],
+  ['nothing can be kept', { type: 'storage-unavailable' }],
+  ['the engine stopped', { type: 'fatal', message: 'out of memory' }],
+])('tells it to who was here before only once %s', async (_, said) => {
+  localStorage.setItem(DEMO_SEEDED_KEY, '1')
+  engine.attach()
+  await show()
+  await expect.element(field).toBeVisible()
+  expect(document.querySelector('main')!.textContent).toBe('')
+  expect(document.querySelector('.stats')).toBeNull()
+  engine.say(said)
+  await expect.poll(headline).toBe(HEADLINE)
+  // the field is off without a store, and every test empties it at its end
+  engine.start([])
+  await expect.element(field).toBeEnabled()
+})
 
 it('shows every torrent again with Show after a search', async () => {
   await open()
