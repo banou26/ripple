@@ -21,7 +21,7 @@ import { cloudRestoreSettled } from './use-cloud-backup'
 import { keepSyncedTorrentFile } from './torrent-file-sync'
 import { chosenFiles } from './types'
 import { holdWhileStored } from '../utils/page-work'
-import { writeDuration } from './uptime'
+import { fmtEta } from './uptime'
 
 // keys are libtorrent torrent_status state_t; 4 is `finished`, every chosen file and not every piece, which uploads what it has
 const STATE: Record<number, TorrentState> = {
@@ -60,13 +60,6 @@ const etaSecondsOf = (status: TorrentSnapshot['status'], remain: number): number
   if (!status || status.state === 5 || status.state === 4 || CHECKING_STATES.has(status.state)) return undefined
   if (remain <= 0 || status.downloadRate <= 0) return undefined
   return Math.round(remain / status.downloadRate)
-}
-
-const fmtEta = (s: number | undefined): string => {
-  if (s === undefined) return '-'
-  if (s < 60) return writeDuration({ seconds: s })
-  if (s < 3600) return writeDuration({ minutes: Math.floor(s / 60), seconds: s % 60 })
-  return writeDuration({ hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60) })
 }
 
 export const snapshotState = (s: TorrentSnapshot): TorrentState => {

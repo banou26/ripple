@@ -8,7 +8,7 @@ import { formatLimit, isLimit } from '../torrent/rate-limits'
 import { watchHref } from '../torrent/watch'
 import { useThumbnail } from '../torrent/use-thumbnails'
 import { getHumanReadableByteString, writePercent } from '../utils/bytes'
-import { formatDuration } from '../torrent/uptime'
+import { fmtEta, formatDuration } from '../torrent/uptime'
 import { hint } from '../components/hint'
 import { finished, isIncomplete, onlyChosenFile, stopped } from '../torrent/types'
 import { noPeersLine } from '../torrent/no-peers'
@@ -98,6 +98,22 @@ const Poster = ({ url, t }: { url: string | null, t: Torrent }) =>
     ? <img className="poster" src={url} alt="" />
     : <div className="poster placeholder"><FileGlyph name={t.name} files={t.files}/></div>
 
+// What a row goes through by itself: in the room of the widest a badge keeps its width, and the buttons beside it their place
+const RUNNING = ['queued', 'checking', 'downloading', 'paused', 'seeding', 'completed'] as const
+
+const Badge = ({ state }: { state: Torrent['state'] }) => {
+  const intl = useIntl()
+  return (
+    <span className={`badge ${state}`}>
+      <span data-room={RUNNING.map((one) => intl.formatMessage(STATE_LABEL[one])).join('\n')}>{intl.formatMessage(STATE_LABEL[state])}</span>
+    </span>
+  )
+}
+
+const Percent = ({ progress }: { progress: number }) => (
+  <span className="pct" data-room={writePercent(1, 1)}>{writePercent(progress, progress < 1 ? 1 : 0)}</span>
+)
+
 /** No handlers and no controls: this row's id gives no engine handle, so any command from it would name no torrent. */
 const StartingRow = ({ t, poster }: { t: Torrent, poster: string | null }) => {
   const intl = useIntl()
@@ -111,7 +127,7 @@ const StartingRow = ({ t, poster }: { t: Torrent, poster: string | null }) => {
             <div className="meta"><span>{intl.formatMessage({ id: 'Connecting', defaultMessage: 'Connecting' })}</span></div>
           </div>
           <div className="side">
-            <span className={`badge ${t.state}`}>{intl.formatMessage(STATE_LABEL[t.state])}</span>
+            <Badge state={t.state}/>
           </div>
         </div>
       </div>
@@ -162,7 +178,7 @@ const MissingRow = ({
             </div>
           </div>
           <div className="side">
-            <span className={`badge ${t.state}`}>{intl.formatMessage(STATE_LABEL[t.state])}</span>
+            <Badge state={t.state}/>
             {/* A created source has no Download: `start` would add it at its /source path with no handles registered, which is a
                 fatal disk error on the first read, and write its entry back as started, which hides it here and its Remove. */}
             <div className="actions">
@@ -199,6 +215,7 @@ const MissingRow = ({
  */
 export const WIDEST_SPEEDS = [999.9, 999.9e3, 999.9e6, 999.95e6, 9.99e9]
 const WIDEST_SIZES = [999.9, 999.9e3, 999.9e6, 999.99e9, 999.99e12]
+const WIDEST_TIMES = [59, 3599, 3_599_940]
 
 /** One per line, as data-room takes them. */
 export const room = (write: (figure: number) => string, figures: number[]) => figures.map(write).join('\n')
@@ -211,16 +228,32 @@ const rowFigures = (intl: IntlShape, size: number, chosen?: number) => {
   const down = (bps: number) => intl.formatMessage({ id: '↓ {speed}', defaultMessage: '↓ {speed}' }, { speed: speed(bps) })
   const up = (bps: number) => intl.formatMessage({ id: '↑ {speed}', defaultMessage: '↑ {speed}' }, { speed: speed(bps) })
   const peers = (count: number) => intl.formatMessage({ id: '{count, plural, one {{count} peer} other {{count} peers}}', defaultMessage: '{count, plural, one {{count} peer} other {{count} peers}}' }, { count })
+  const left = (eta: string) => intl.formatMessage({ id: '{eta} left', defaultMessage: '{eta} left' }, { eta })
   return {
-    pair, down, up, peers,
+    pair, down, up, peers, left,
     rooms: {
       pair: room(pair, WIDEST_SIZES),
       down: room(down, WIDEST_SPEEDS),
       up: room(up, WIDEST_SPEEDS),
       peers: peers(999),
+      left: room((seconds) => left(fmtEta(seconds)), WIDEST_TIMES),
     },
   }
 }
+type Figures = ReturnType<typeof rowFigures>
+
+const Speeds = ({ figures, down, up, peers }: { figures: Figures, down: number, up: number, peers: number }) => (
+  <>
+    <span className={'rate down' + (down > 0 ? ' live' : '')} data-room={figures.rooms.down}>{figures.down(down)}</span>
+    <span className={'rate up' + (up > 0 ? ' live' : '')} data-room={figures.rooms.up}>{figures.up(up)}</span>
+    <span className="peers" data-room={figures.rooms.peers}>{figures.peers(peers)}</span>
+  </>
+)
+
+/** Drawn with no `eta` too: a line that comes and goes moves the buttons under it. */
+const TimeLeft = ({ figures, eta }: { figures: Figures, eta: string | null }) => (
+  <span data-room={figures.rooms.left}>{eta && figures.left(eta)}</span>
+)
 
 /**
  * Every engine tick rebuilds every row's data, and a row whose values did not move skips its render: at 500 idle torrents, 297
@@ -320,10 +353,7 @@ export const TorrentRow = memo(({
                 </button>
               )}
               <span className="pair" data-room={figures.rooms.pair}>{figures.pair(chosen?.done ?? t.downloaded)}</span>
-              <span className={'rate down' + (t.down > 0 ? ' live' : '')} data-room={figures.rooms.down}>{figures.down(t.down)}</span>
-              <span className={'rate up' + (t.up > 0 ? ' live' : '')} data-room={figures.rooms.up}>{figures.up(t.up)}</span>
-              <span className="peers" data-room={figures.rooms.peers}>{figures.peers(t.peers)}</span>
-              {t.state === 'downloading' && t.eta !== '-' && <span>{intl.formatMessage({ id: '{eta} left', defaultMessage: '{eta} left' }, { eta: t.eta })}</span>}
+              <Speeds figures={figures} down={t.down} up={t.up} peers={t.peers}/>
               {isFinished && (t.stats?.seedingSeconds ?? 0) > 0 && (
                 <span className="seeded">
                   {intl.formatMessage({ id: 'seeded for {duration}', defaultMessage: 'seeded for {duration}' }, { duration: formatDuration(t.stats?.seedingSeconds ?? 0) })}
@@ -346,7 +376,9 @@ export const TorrentRow = memo(({
                 ? <span className="retry">{retryLine(t, t.retry)}</span>
                 : t.unavailable
                   ? <span className="unavailable" role="status">{unavailableLine()}</span>
-                  : t.noPeers && transport === 'direct' && <span className="retry">{noPeersLine(transport)}</span>}
+                  : t.noPeers && transport === 'direct'
+                    ? <span className="retry">{noPeersLine(transport)}</span>
+                    : !isFinished && <TimeLeft figures={figures} eta={t.state === 'downloading' && t.eta !== '-' ? t.eta : null}/>}
             </div>
             {/* at 100% the bar would only repeat the percentage */}
             {(t.progress < 1 || t.state === 'checking') && (
@@ -358,8 +390,8 @@ export const TorrentRow = memo(({
           {/* beside the text and not the controls, so it reads as a report and not as something to click */}
           {rates && <RowGraph down={rates.down} up={rates.up}/>}
           <div className="side">
-            <span className={`badge ${t.state}`}>{intl.formatMessage(STATE_LABEL[t.state])}</span>
-            <span className="pct">{writePercent(t.progress, t.progress < 1 ? 1 : 0)}</span>
+            <Badge state={t.state}/>
+            <Percent progress={t.progress}/>
             {/* the constant actions only: the occasional and the destructive ones are in the menu */}
             <div className="actions">
               {href && (
@@ -386,23 +418,22 @@ export const TorrentRow = memo(({
                     : <Download size={16} aria-hidden="true"/>}
                 </button>
               )}
-              {t.state !== 'checking' && (
-                <button
-                  onClick={() => onToggle(t)}
-                  {...hint(running
-                    ? (isFinished ? intl.formatMessage({ id: 'Stop', defaultMessage: 'Stop' }) : intl.formatMessage({ id: 'Pause', defaultMessage: 'Pause' }))
-                    : isFinished ? intl.formatMessage({ id: 'Start', defaultMessage: 'Start' }) : intl.formatMessage({ id: 'Resume', defaultMessage: 'Resume' }))}
-                  aria-label={running
-                    ? (isFinished
-                      ? intl.formatMessage({ id: 'Stop {name}', defaultMessage: 'Stop {name}' }, { name: t.name })
-                      : intl.formatMessage({ id: 'Pause {name}', defaultMessage: 'Pause {name}' }, { name: t.name }))
-                    : isFinished
-                      ? intl.formatMessage({ id: 'Start {name}', defaultMessage: 'Start {name}' }, { name: t.name })
-                      : intl.formatMessage({ id: 'Resume {name}', defaultMessage: 'Resume {name}' }, { name: t.name })}
-                >
-                  {running ? (isFinished ? <Square size={16} aria-hidden="true"/> : <Pause size={16} aria-hidden="true"/>) : <Play size={16} aria-hidden="true"/>}
-                </button>
-              )}
+              <button
+                onClick={() => onToggle(t)}
+                disabled={t.state === 'checking'}
+                {...hint(running
+                  ? (isFinished ? intl.formatMessage({ id: 'Stop', defaultMessage: 'Stop' }) : intl.formatMessage({ id: 'Pause', defaultMessage: 'Pause' }))
+                  : isFinished ? intl.formatMessage({ id: 'Start', defaultMessage: 'Start' }) : intl.formatMessage({ id: 'Resume', defaultMessage: 'Resume' }))}
+                aria-label={running
+                  ? (isFinished
+                    ? intl.formatMessage({ id: 'Stop {name}', defaultMessage: 'Stop {name}' }, { name: t.name })
+                    : intl.formatMessage({ id: 'Pause {name}', defaultMessage: 'Pause {name}' }, { name: t.name }))
+                  : isFinished
+                    ? intl.formatMessage({ id: 'Start {name}', defaultMessage: 'Start {name}' }, { name: t.name })
+                    : intl.formatMessage({ id: 'Resume {name}', defaultMessage: 'Resume {name}' }, { name: t.name })}
+              >
+                {running ? (isFinished ? <Square size={16} aria-hidden="true"/> : <Pause size={16} aria-hidden="true"/>) : <Play size={16} aria-hidden="true"/>}
+              </button>
               <button
                 className="more"
                 aria-haspopup="dialog"
@@ -449,6 +480,7 @@ export const GroupRow = ({
   const intl = useIntl()
   const entryKey = `g:${group.id}` as const
   const active = summary.state !== 'missing' && summary.state !== 'starting'
+  const figures = useMemo(() => rowFigures(intl, summary.size), [intl, summary.size])
   const showBar = summary.count > 0 && (summary.progress < 1 || summary.state === 'checking')
   const dragProps = rowDragAttrs({ dragActions, dragKey: entryKey, payload: { kind: 'top', key: entryKey }, allowInto: true, isDragging, dropPlace })
   return (
@@ -497,19 +529,9 @@ export const GroupRow = ({
                 {summary.size > 0 && <span>{getHumanReadableByteString(summary.size, true)}</span>}
                 {active && (
                   <>
-                    <span className={'rate down' + (summary.down > 0 ? ' live' : '')}>
-                      {intl.formatMessage({ id: '↓ {speed}', defaultMessage: '↓ {speed}' }, { speed: speed(summary.down) })}
-                    </span>
-                    <span className={'rate up' + (summary.up > 0 ? ' live' : '')}>
-                      {intl.formatMessage({ id: '↑ {speed}', defaultMessage: '↑ {speed}' }, { speed: speed(summary.up) })}
-                    </span>
-                    <span>
-                      {intl.formatMessage({ id: '{count, plural, one {{count} peer} other {{count} peers}}', defaultMessage: '{count, plural, one {{count} peer} other {{count} peers}}' }, { count: summary.peers })}
-                    </span>
-                    {summary.state === 'downloading' && summary.etaSeconds !== undefined && (
-                      <span>
-                        {intl.formatMessage({ id: '{eta} left', defaultMessage: '{eta} left' }, { eta: formatDuration(summary.etaSeconds) })}
-                      </span>
+                    <Speeds figures={figures} down={summary.down} up={summary.up} peers={summary.peers}/>
+                    {!finished(summary) && (
+                      <TimeLeft figures={figures} eta={summary.state === 'downloading' && summary.etaSeconds !== undefined ? formatDuration(summary.etaSeconds) : null}/>
                     )}
                   </>
                 )}
@@ -521,8 +543,8 @@ export const GroupRow = ({
               )}
             </div>
             <div className="side">
-              <span className={`badge ${summary.state}`}>{intl.formatMessage(STATE_LABEL[summary.state])}</span>
-              {summary.count > 0 && <span className="pct">{writePercent(summary.progress, summary.progress < 1 ? 1 : 0)}</span>}
+              <Badge state={summary.state}/>
+              {summary.count > 0 && <Percent progress={summary.progress}/>}
               <div className="actions">
                 {summary.fetchable.length > 0 && (
                   <button

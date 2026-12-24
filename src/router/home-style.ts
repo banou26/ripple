@@ -18,15 +18,16 @@ export const CREATE_WORDS_MIN = 960
 
 // Every rule is scoped to this element, so a row outside it has no styles.
 //
-// [data-room]: the texts a live figure can show, one per line, so it keeps the room of the widest in any font. A fixed width
-// does not: 5.4em holds 999.9 MB/s in Noto Sans Bold (5.35em), not in DejaVu Sans Bold (6.23em). Its ::after needs
-// min-width, since overflow makes it a scroll container, whose automatic minimum in a grid is 0.
+// [data-room]: the texts a live figure can show, one per line, so it keeps the room of the widest in any font, and a line's
+// height while it is empty. A fixed width does not: 5.4em holds 999.9 MB/s in Noto Sans Bold (5.35em), not in DejaVu Sans Bold
+// (6.23em). Its ::after needs min-width, since overflow makes it a scroll container, whose automatic minimum in a grid is 0.
 // .logo img filter: the file's own blues are 1.8:1 on the bar.
 // .file-button input: sized to nothing, since display: none would take the file picker out of the tab order.
 // .fades: drawn over the line, since a mask also cut away the quota offer the VPN switch raises under it.
 // .line padding: or the scroll cuts the VPN switch's overhanging target and the focus rings.
 // .vpn strong::after: no room kept for its widest word, which would be a gap before the next readout, 73px in English.
-// .inbound button line-height: normal makes room for a fallback font, 0.7px taller (Devanagari, WebKit on macOS 15).
+// .inbound button, .meta line-height: normal makes room for a fallback font, 0.7px for Devanagari (WebKit on macOS 15) and 4px
+// for Thai, so a line whose words give way to figures would move the buttons under it.
 // svg.graph: a class, never a bare svg, which has the specificity of the VPN readout's own glyph rule: the later one inserted
 // wins, and Emotion inserts in the order pages are visited.
 // main margin-top: a scroller's padding scrolls away with its content.
@@ -55,6 +56,7 @@ export const style = css`
 
   [data-room] {
     display: inline-grid;
+    min-height: 1lh;
 
     &::after {
       content: attr(data-room);
@@ -811,6 +813,7 @@ export const style = css`
       gap: 3px 14px;
       color: ${TEXT_MUTED};
       font-size: 0.8rem;
+      line-height: 1.35;
       font-variant-numeric: tabular-nums;
 
       .rate.down.live { color: ${STATE_DOWN}; }

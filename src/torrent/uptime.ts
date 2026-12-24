@@ -85,3 +85,11 @@ export const formatDuration = (totalSeconds: number): string => {
   if (hours > 0) return writeDuration(minutes > 0 ? { hours, minutes } : { hours })
   return writeDuration({ minutes })
 }
+
+/** `7m 05s`, `2h 5m`: with its seconds, since it counts down. */
+export const fmtEta = (s: number | undefined): string => {
+  if (s === undefined) return '-'
+  if (s < 60) return writeDuration({ seconds: s })
+  if (s < 3600) return writeDuration({ minutes: Math.floor(s / 60), seconds: s % 60 })
+  return writeDuration({ hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60) })
+}

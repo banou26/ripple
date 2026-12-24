@@ -81,9 +81,7 @@ test('live figures keep their room whatever the font, the language and the width
         const pair = meta.querySelector('.pair') as HTMLElement
         const [down, up] = meta.querySelectorAll<HTMLElement>('.rate')
         const peers = meta.querySelector('.peers') as HTMLElement
-        // a paused row ends at its peer count, so this stands for the time left a download shows there
-        const timeLeft = meta.appendChild(document.createElement('span'))
-        timeLeft.textContent = '4m left'
+        const timeLeft = peers.nextElementSibling as HTMLElement
         const total = pair.textContent.split(' / ')[1]!
 
         // each figure, and the box after it, whose position is what a figure growing would shove
@@ -113,7 +111,6 @@ test('live figures keep their room whatever the font, the language and the width
           }
         }
         sheet.remove()
-        timeLeft.remove()
         return out
       }, { fonts: FONTS, ...figures })
 
