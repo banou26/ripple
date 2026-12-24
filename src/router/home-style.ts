@@ -11,6 +11,8 @@ import { badgeRules, stateHues } from './badge-style'
 import { pickedRowStyle } from '../components/bulk-actions'
 
 const PHONE_MAX = 700
+// with its badge and buttons beside it, a row's text had 130px at 768, an iPad's width: a name took five lines
+const ROW_STACKS_MAX = 1000
 const WORDMARK_MIN = 800
 // the add field's floor wherever it is open: a phone's row that leaves it less folds it to its glyph until it is used
 export const FIELD_FLOOR = 240
@@ -1113,6 +1115,26 @@ export const style = css`
     }
   }
 
+  @media (max-width: ${ROW_STACKS_MAX}px) {
+    .torrent .main, .sample .main {
+      flex-wrap: wrap;
+    }
+
+    .torrent .side, .sample .side {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+    }
+
+    .torrent .actions, .sample .actions {
+      justify-content: flex-start;
+    }
+
+    .sample .actions {
+      flex: 1;
+    }
+  }
+
   @media (max-width: ${PHONE_MAX}px) {
     header {
       --gap: 8px;
@@ -1298,26 +1320,8 @@ export const style = css`
       }
     }
 
-    .torrent .main, .sample .main {
-      flex-wrap: wrap;
-    }
-
     .torrent .spark {
       display: none;
-    }
-
-    .torrent .side, .sample .side {
-      flex-basis: 100%;
-      flex-wrap: wrap;
-      justify-content: flex-start;
-    }
-
-    .torrent .actions, .sample .actions {
-      justify-content: flex-start;
-    }
-
-    .sample .actions {
-      flex: 1;
     }
 
     .torrent .poster, .sample .poster {
