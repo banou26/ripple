@@ -24,7 +24,8 @@ import { getHumanReadableByteString } from '../utils/bytes'
 
 // `.primary` sets its hover colours again: `button:hover:not(:disabled)` out-specifies it, and would put a light label
 // on the light fill
-// `.files` has one height for every list and for none yet, or Add would move from under the pointer as the list comes in
+// `.files` has one height for every list and for none yet, or Add would move from under the pointer as the list comes in. In a
+// narrow window the line above it wraps with its figures too, so the question fills the window there and `.files` takes the rest.
 const style = css`
   width: 100%;
   max-width: 760px;
@@ -86,6 +87,13 @@ const style = css`
     border-radius: 6px;
     height: 180px;
     overflow-y: auto;
+  }
+
+  @media (max-width: 700px) {
+    .card { height: 100dvh; }
+    .body { flex: auto; }
+    .group:has(.files) { flex: 1 0 auto; }
+    .files { flex: 1 0 180px; }
   }
 
   .file {

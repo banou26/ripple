@@ -2,8 +2,8 @@ import type { PersistState } from '../../src/torrent/storage-permission'
 import type { TorrentFile } from '../../src/torrent/types'
 
 import { useState } from 'react'
-import { userEvent } from '@vitest/browser/context'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { page, userEvent } from '@vitest/browser/context'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 
 import { defaultChoices, selectNone } from '../../src/torrent/add-options'
@@ -14,6 +14,8 @@ import { showEnglish, showIn } from '../i18n/show-in'
 import { wordsIn } from '../i18n/words-in'
 
 import de from '../../src/locales/de.json'
+
+const CATALOGUES = import.meta.glob<Record<string, string>>('../../src/locales/*.json', { import: 'default', eager: true })
 
 /**
  * "This will not fit", said where the decision is made.
@@ -184,21 +186,21 @@ describe('the add dialog for a pack of thousands of files', () => {
 
 describe('the add dialog before its file list is there', () => {
   const place = () => {
-    const { left, top } = named('Add torrent')!.getBoundingClientRect()
+    const { left, top } = document.querySelector('footer .primary')!.getBoundingClientRect()
     return { left, top }
   }
+  const dialog = (list: TorrentFile[], onConfirm = () => {}) => (
+    <IntlRoot>
+      <AddTorrentDialog
+        name="Film" files={list} choices={defaultChoices({ files: list, location: 'browser' })} onChoices={() => {}} onConfirm={onConfirm} onCancel={() => {}}
+        onNeverAsk={() => {}}
+      />
+    </IntlRoot>
+  )
 
   it('adds, and its buttons stay in place as the list comes in', async () => {
     const onConfirm = vi.fn()
-    const dialog = (list: TorrentFile[]) => (
-      <IntlRoot>
-        <AddTorrentDialog
-          name="Film" files={list} choices={defaultChoices({ files: list, location: 'browser' })} onChoices={() => {}} onConfirm={onConfirm} onCancel={() => {}}
-          onNeverAsk={() => {}}
-        />
-      </IntlRoot>
-    )
-    const screen = await render(dialog([]))
+    const screen = await render(dialog([], onConfirm))
     await expect.poll(() => named('Add torrent')).toBeDefined()
     const before = place()
     named('Add torrent')!.click()
@@ -206,11 +208,33 @@ describe('the add dialog before its file list is there', () => {
     expect(['Select all', 'Select none'].map((name) => named(name)!.disabled)).toEqual([true, true])
 
     for (const list of [files(GB), files(...Array.from({ length: 30 }, () => GB))]) {
-      await screen.rerender(dialog(list))
+      await screen.rerender(dialog(list, onConfirm))
       expect(document.querySelectorAll('.file')).toHaveLength(list.length)
       expect(place()).toEqual(before)
     }
   })
+
+  // on a phone the count of files comes in on a line of its own, or two: Add went down by 13 px
+  it('keeps them in place in every language and width', async () => {
+    onTestFinished(() => page.viewport(1280, 720))
+    const moved: string[] = []
+    for (const [path, words] of [['English', null] as const, ...Object.entries(CATALOGUES)]) {
+      await (words ? showIn(path.replace(/.*\/|\.json/g, ''), words) : showEnglish())
+      const screen = await render(dialog([]))
+      for (const [width, height] of [[320, 640], [360, 740], [390, 844], [411, 914], [480, 800], [600, 900], [720, 800], [800, 600]] as const) {
+        await page.viewport(width, height)
+        await screen.rerender(dialog([]))
+        const before = place()
+        for (const count of [1, 1_200]) {
+          await screen.rerender(dialog(files(...Array.from({ length: count }, () => 129_300_000))))
+          const { left, top } = place()
+          if (left !== before.left || top !== before.top) moved.push(`${path} at ${width}: ${before.left},${before.top} to ${left},${top}`)
+        }
+      }
+      await screen.unmount()
+    }
+    expect(moved).toEqual([])
+  }, 60_000)
 
   it.each([['the person\'s own add', false, 'Add torrent'], ['one that came from outside', true, 'Cancel']])('gives the first key on %s to the safe answer', async (_, external, answer) => {
     mount({ files: [], external })
