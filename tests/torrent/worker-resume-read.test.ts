@@ -48,6 +48,7 @@ const armHold = () => {
 
 vi.mock('@fkn/lib/net', () => ({ connect: () => { throw new Error('offline') }, createServer: () => ({ on () {}, listen () {}, close () {} }) }))
 vi.mock('@fkn/lib/dgram', () => ({ createSocket: () => ({ on () {}, bind () {}, send () {}, close () {} }) }))
+vi.mock('@fkn/lib/dns', () => ({ lookup: () => Promise.reject(new Error('offline')) }))
 vi.mock('libtorrent-wasm', async (importOriginal) => {
   const real = await importOriginal<typeof import('libtorrent-wasm')>()
   return {

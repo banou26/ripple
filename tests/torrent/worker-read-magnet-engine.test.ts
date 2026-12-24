@@ -46,6 +46,7 @@ const offline = vi.hoisted(() => ({
 }))
 vi.mock('@fkn/lib/net', () => offline.net)
 vi.mock('@fkn/lib/dgram', () => offline.dgram)
+vi.mock('@fkn/lib/dns', () => ({ lookup: () => Promise.reject(new Error('offline')) }))
 vi.mock('libtorrent-wasm', async (importOriginal) => {
   const real = await importOriginal<typeof import('libtorrent-wasm')>()
   type Options = Parameters<typeof real.createSession>[0]
