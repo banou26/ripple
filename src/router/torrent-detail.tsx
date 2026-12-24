@@ -916,14 +916,18 @@ export const dockStyle = css`
         grid-column: 1 / -1;
       }
 
+      /* no more than three lines, since a stranger's client may call itself anything */
       .client {
         width: auto;
+        max-height: 3lh;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
     }
 
-    .head .client,
-    .trackers .client {
-      white-space: normal;
+    /* 72px each left a tracker's state 76px of 328, less than a word of it in nine languages */
+    .trackers .num {
+      min-width: 3.5em;
     }
 
     .file .num {

@@ -544,6 +544,16 @@ describe('the docked torrent details', () => {
         }
         const room = cells[0]!.getBoundingClientRect().width
         if (room < 80) problems.push(`${table}: ${room} px for a name`)
+        for (const cell of screen.container.querySelectorAll('.trackers .client')) {
+          const text = cell.firstChild as Text
+          for (const { 0: word, index } of text.data.matchAll(/\S+/g)) {
+            const range = document.createRange()
+            range.setStart(text, index)
+            range.setEnd(text, index + word.length)
+            const [start, ...more] = range.getClientRects()
+            if (more.some((box) => box.top > start!.bottom - 2)) problems.push(`${table}: ${word} is broken in two`)
+          }
+        }
       }
       return problems
     }
