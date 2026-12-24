@@ -2,7 +2,7 @@ import type { TorrentClient } from '../../src/torrent/client'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { isSaveCancelled, saveTorrentEntriesAsZipToDisk, saveTorrentFileToDisk } from '../../src/torrent/save-file'
+import { DownloadUnavailableError, saveTorrentEntriesAsZipToDisk, saveTorrentFileToDisk } from '../../src/torrent/save-file'
 
 /**
  * A save asks for its torrent by the number one engine gave it, and the next engine may give that number to another
@@ -23,14 +23,14 @@ const client = {
 } as unknown as TorrentClient
 
 const FILE = { index: 0, path: 'Pack/a.bin', size: 4 }
-const saves: [string, (signal?: AbortSignal) => Promise<void>][] = [
-  ['file', (signal) => saveTorrentFileToDisk(client, 1, FILE.index, FILE.path, FILE.size, undefined, { signal })],
-  ['zip', (signal) => saveTorrentEntriesAsZipToDisk(client, 1, 'Pack', [FILE], undefined, { signal })],
+const saves: [string, () => Promise<void>][] = [
+  ['file', () => saveTorrentFileToDisk(client, 1, FILE.index, FILE.path, FILE.size)],
+  ['zip', () => saveTorrentEntriesAsZipToDisk(client, 1, 'Pack', [FILE])],
 ]
 
-/** Replaces the engine under a save, and answers with how it ended: of one that was stopped, nothing is said. */
+/** Replaces the engine under a save, and answers with what it is said to have ended in. */
 const replaceUnder = async (save: Promise<void>) => {
-  const ended = save.then(() => 'saved', (error: unknown) => (isSaveCancelled(error) ? 'stopped' : 'failed'))
+  const ended = save.then(() => 'saved', (error: unknown) => (error instanceof DownloadUnavailableError ? error.message : error))
   await vi.waitFor(() => { expect(waiting).toHaveLength(1) })
   replaced = true
   waiting[0]!(new Error('the engine behind this tab was replaced'))
@@ -48,14 +48,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-it.each(saves)('a %s being saved fails once another engine takes over, rather than take its bytes', async (_, save) => {
+it.each(saves)('a %s being saved ends once another engine takes over, rather than take its bytes, and says to start it again', async (_, save) => {
   const ended = await replaceUnder(save())
-  expect({ ended, taken, listeners: listeners.size }).toEqual({ ended: 'failed', taken: 0, listeners: 0 })
-})
-
-it.each(saves)('a %s the page stops itself on that change reads as stopped, so the page\'s own words stand', async (_, save) => {
-  const page = new AbortController()
-  const off = client.onEngineReset(() => page.abort(new DOMException('stopped', 'AbortError')))
-  expect(await replaceUnder(save(page.signal))).toBe('stopped')
-  off()
+  expect({ ended, taken, listeners: listeners.size }).toEqual({ ended: 'The download stopped. Start it again.', taken: 0, listeners: 0 })
 })

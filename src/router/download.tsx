@@ -764,14 +764,6 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   // An ephemeral torrent with no viewers is paused, so an export left running after unmount would wait for ever on its reads
   useEffect(() => () => { mounted.current = false; cancel() }, [])
 
-  // The handle is a session-local number that the next session gives to another torrent, so an export that went on reading
-  // across a reset would take that torrent's bytes
-  useEffect(() => client.onEngineReset(() => {
-    if (!abortRef.current) return
-    cancel()
-    setFailure(intl.formatMessage({ id: 'The download stopped. Start it again.', defaultMessage: 'The download stopped. Start it again.' }))
-  }), [client, intl])
-
   const status = (unreadable ? intl.formatMessage({ id: 'That is not a valid magnet link', defaultMessage: 'That is not a valid magnet link' }) : null)
     ?? engineError
     // a save the removal cut off says so itself

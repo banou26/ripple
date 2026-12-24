@@ -6,6 +6,8 @@ import { render } from 'vitest-browser-react'
 import { userEvent } from '@vitest/browser/context'
 import { MemoryRouter } from 'react-router-dom'
 
+import { intl } from '../../src/i18n'
+import { DownloadUnavailableError } from '../../src/torrent/save-file'
 import { showEnglish, showIn } from '../i18n/show-in'
 import { wordsIn } from '../i18n/words-in'
 
@@ -50,20 +52,17 @@ const listed = {
   current: [{ infoHash: 'abc', magnet: 'magnet:?xt=urn:btih:abc', ephemeral: true, firstLast: false }],
 }
 
-/** All that listens for an engine reset, the page and its pictures, which the walk below calls as the engine would. */
-const resets = new Set<() => void>()
-
 const torrent = (over: Partial<DownloadTorrent> = {}): DownloadTorrent => ({
   /*
-   * The page subscribes to engine resets, to stop an export holding a handle the reset invalidated,
-   * and to state, because the card draws a frame of the release where the file glyph used to be and
-   * thumbnail generation watches the engine for the bytes to make one from.
+   * The page subscribes to engine resets and to state, because the card draws a frame of the release
+   * where the file glyph used to be and thumbnail generation watches the engine for the bytes to make
+   * one from.
    *
    * `onState` never fires here: with no snapshot arriving there is nothing to make a picture out of,
    * so these tests see the glyph, which is what they were written against.
    */
   client: {
-    onEngineReset: (cb: () => void) => { resets.add(cb); return () => { resets.delete(cb) } },
+    onEngineReset: () => () => {},
     onState: () => () => {},
     // latched in the real client, so a page that subscribes late is still answered
     onList: (cb: (list: unknown[]) => void) => { cb(listed.current); return () => {} },
@@ -1064,10 +1063,10 @@ const everyState = async () => {
   read('stopped for no reason')
   await press('.file button', 0)
   await expect.poll(() => saved.settle).not.toBeNull()
-  for (const reset of resets) reset()
-  await expect.poll(() => card().querySelector('.failure')?.textContent).toBeTruthy()
+  // in the save's own words, once another engine takes over (tests/torrent/save-engine-change.test.ts)
+  const words = intl.formatMessage({ id: 'The download stopped. Start it again.', defaultMessage: 'The download stopped. Start it again.' })
+  await settled(({ reject }) => reject(new DownloadUnavailableError(words)))
   read('engine replaced')
-  await settled(({ reject }) => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })))
 
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
   const note = () => card().querySelector('[data-testid="share-note"]')?.textContent
@@ -1142,10 +1141,7 @@ const ENGLISH = {
     ...rows('Downloading', 'Saved', 'Saved', 'Saved'), ...HINTS,
   ],
   'stopped for no reason': after('The download stopped: unknown error'),
-  'engine replaced': [
-    'Pack.Name', '4.5 GB · 4 files', 'Downloading E01.mkv', ...SHARE, '0%', '0 bytes of 1.4 GB', 'Cancel',
-    'The download stopped. Start it again.', '82 peers', '8.7 MB/s', '4 files', ...BULK, ...rows('Downloading', 'Saved', 'Saved', 'Saved'), ...HINTS,
-  ],
+  'engine replaced': after('The download stopped. Start it again.'),
   'magnet copied': after('Magnet copied', 'The download stopped. Start it again.'),
   'magnet refused': after('Could not copy the magnet', 'The download stopped. Start it again.'),
   'the .torrent building': [

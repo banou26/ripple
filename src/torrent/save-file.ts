@@ -26,7 +26,7 @@ const MAX_BUFFERED_BYTES = 1024 * 1024 * 1024
 export const isSaveCancelled = (error: unknown): boolean =>
   (error as { name?: string })?.name === 'AbortError'
 
-/** No sink works here. The message is fit to show someone. */
+/** A save that cannot start here, or cannot go on. The message is fit to show someone. */
 export class DownloadUnavailableError extends Error {
   constructor(message: string) {
     super(message)
@@ -167,14 +167,16 @@ const readChunk = async (
 
 /**
  * Ends the save once another engine takes over: a handle is one engine's number, and may name another torrent in the
- * next, whose bytes would finish the file. With an ordinary Error, since an AbortError reads as the person stopping it.
+ * next, whose bytes would finish the file. Not with an AbortError, which reads as the person stopping it.
  * The browser asks before the tab closes meanwhile, but not in a frame, whose closing is up to the page around it.
  */
 const underOneEngine = (client: TorrentClient, options: SaveOptions, save: (options: SaveOptions, end: (reason: Error) => void) => Promise<void>) =>
   pageWork(async () => {
     const ended = new AbortController()
     const end = (reason: Error) => ended.abort(reason)
-    const off = client.onEngineReset(() => end(new Error('the engine was replaced')))
+    const off = client.onEngineReset(() => end(new DownloadUnavailableError(
+      intl.formatMessage({ id: 'The download stopped. Start it again.', defaultMessage: 'The download stopped. Start it again.' }),
+    )))
     const signal = options.signal ? AbortSignal.any([options.signal, ended.signal]) : ended.signal
     const stopAsking = isFramed() ? () => {} : askBeforeLeaving()
     try { await save({ ...options, signal }, end) } finally { off(); stopAsking() }
