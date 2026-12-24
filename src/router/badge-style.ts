@@ -64,9 +64,11 @@ export const badgeRules = css`
       background: currentColor;
     }
 
-    &.downloading, &.checking, &.starting, &.retrying {
-      &::before {
-        animation: ${pulse} 1.6s ease-in-out infinite;
+    @media (prefers-reduced-motion: no-preference) {
+      &.downloading, &.checking, &.starting, &.retrying {
+        &::before {
+          animation: ${pulse} 1.6s ease-in-out infinite;
+        }
       }
     }
   }

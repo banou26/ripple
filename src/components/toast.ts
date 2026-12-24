@@ -19,7 +19,10 @@ export const toastStyle = css`
   padding: 11px 20px;
   font-size: 0.85rem;
   z-index: ${MODAL_Z_INDEX};
-  animation: slide-up 200ms ease-out;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: slide-up 200ms ease-out;
+  }
 
   @keyframes slide-up {
     from {

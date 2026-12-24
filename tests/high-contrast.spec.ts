@@ -1,4 +1,4 @@
-// A high contrast theme (Windows has them) replaces the page's own colours, and what is chosen has to show in it too.
+// What a person asked of their system: a high contrast theme (Windows has them), which replaces the page's own colours, and less motion.
 import type { Locator } from '@playwright/test'
 
 import { expect, test } from './offline'
@@ -20,4 +20,24 @@ test('a high contrast theme shows which view is chosen, and which torrent is tic
   await table.click()
   await expect.poll(() => background(table)).toBe(chosen)
   expect(await background(cards)).toBe(plain)
+})
+
+test('nothing breathes or slides for a person who asked for less motion', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ripple:demo-seeded', '1'))
+  await page.goto('/')
+  await page.locator('label.file-button input[type="file"]').setInputFiles('src/assets/sintel.torrent')
+  const row = page.locator('.torrent')
+  await expect(row.locator('.badge')).toHaveText('Downloading', { timeout: 30_000 })
+  const moves = async () => {
+    await row.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Copy magnet' }).click()
+    return page.evaluate(() => [
+      getComputedStyle(document.querySelector('.torrent .badge')!, '::before').animationName,
+      getComputedStyle(document.querySelector('.toast')!).animationName,
+    ].map((name) => name !== 'none'))
+  }
+  expect(await moves()).toEqual([true, true])
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await moves()).toEqual([false, false])
 })
