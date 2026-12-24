@@ -44,11 +44,6 @@ jobs:
   # Not `continue-on-error`: the run then reads green, and eleven red ones in ten days went unread.
   browser:
     runs-on: ubuntu-24.04
-    # two machines, as more files at a time on one only take longer: 173 s with three, 190 to 227 with six and nine (2026-12-25)
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     # 30, not 15: a cold runner optimizes the vite dep graph before a single test runs, and the first
     # attempt was killed at 15m17s, which GitHub reports as "cancelled" rather than as a timeout.
     timeout-minutes: 30
@@ -76,10 +71,11 @@ jobs:
       # A mid run reload can still end green, and that is how `react-router` reloaded every run on
       # main until 2026-10-04 (tests/optimize-deps.test.ts), so the reload fails the step by name.
       # `shell: bash` runs with pipefail, so a failing suite still fails through the tee.
+      # Three files at a time, vitest's own number here: six and nine took longer (2026-12-25).
       - name: Browser tests, with no mid run reload
         shell: bash
         run: |
-          npm run test:browser -- --shard=${{ matrix.shard }}/2 2>&1 | tee "$RUNNER_TEMP/browser.log"
+          npm run test:browser 2>&1 | tee "$RUNNER_TEMP/browser.log"
           if grep -qE 'optimized dependencies changed|unexpectedly reloaded a test' "$RUNNER_TEMP/browser.log"; then
             echo "::error::vite reloaded a test page mid run: add the dependency it names to optimizeDeps.include"
             exit 1
@@ -89,13 +85,13 @@ jobs:
   # these are deterministic, so they can gate a push.
   e2e-local:
     runs-on: ubuntu-24.04
-    # Every language's layouts are half of it, and a new spec joins the second half. Three tests at a time, as most of a test
+    # Every language's layouts are half of it, and a new spec joins the other half. Three tests at a time, as most of a test
     # waits: one after the other they took two machines half an hour each (2026-12-25).
     strategy:
       fail-fast: false
       matrix:
         part: [--grep home-language, --grep-invert home-language]
-        shard: [1, 2, 3]
+        shard: [1, 2]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,7 +109,7 @@ jobs:
       # tests/volume-normalizer.spec.ts builds its episode with ffmpeg, as media-player's CI does its fixtures
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # by test and not by file, as one file holds half of them
-      - run: npm run test:e2e:local -- ${{ matrix.part }} --fully-parallel --workers=3 --shard=${{ matrix.shard }}/3
+      - run: npm run test:e2e:local -- ${{ matrix.part }} --fully-parallel --workers=3 --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
