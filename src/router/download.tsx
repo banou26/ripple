@@ -516,6 +516,8 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
   const quota = useQuota(vpnOffAvailable())
 
   const [job, setJob] = useState<Job>(null)
+  const jobRef = useRef(job)
+  jobRef.current = job
   const [failure, setFailure] = useState<string | null>(null)
   /** A file's name, or how many files went into the zip. */
   const [finished, setFinished] = useState<string | number | null>(null)
@@ -629,6 +631,14 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
       firstLast: owned.firstLast,
     })
   }, [client, handle, contentCount])
+
+  // another engine took over, and holds the torrent still until it hears of the save that goes on in it
+  useEffect(() => { if (jobRef.current) claim(jobRef.current.indices) }, [claim])
+  // Read when a save ends, which may be under a later engine's number: the first one's may be another torrent's by then.
+  // A claim outlives the export that made it: without the release a CANCELLED download goes on into browser storage until
+  // the tab closes, and the engine never writes the plan. The plan is sent again since the ticks may have moved.
+  const letGoRef = useRef(() => {})
+  letGoRef.current = () => { plan(); release() }
 
   /*
    * Only the files this link asked for may supply the picture: `pickThumbnailSource` prefers a cover image over a video, and
@@ -751,13 +761,9 @@ const DownloadPage = ({ magnet, selection, linked, link }: Props) => {
         abortRef.current = null
         saveEnded(link)
         setJob(null)
-        if (!mounted.current) return
-        // A claim outlives the export that made it: without the release a CANCELLED download goes on into browser storage until
-        // the tab closes, and the engine never writes the plan. The plan is sent again since the ticks may have moved.
-        plan()
-        release()
+        if (mounted.current) letGoRef.current()
       })
-  }, [client, handle, viewer, claim, release, plan, torrentName, intl, link])
+  }, [client, handle, viewer, claim, plan, torrentName, intl, link])
 
   const cancel = () => abortRef.current?.abort(Object.assign(new Error('cancelled'), { name: 'AbortError' }))
 

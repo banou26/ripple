@@ -37,8 +37,10 @@ const FILES = [
 const claimed: number[][] = []
 /** Every plan the page has sent the engine, which is what decides what the swarm is asked for. */
 const planned: { wanted?: number[], firstLast?: boolean }[] = []
+/** The torrents they were for, by the engine's numbers. */
+const plannedFor: number[] = []
 /** How many times the page has handed its claim back, which is what stops the fetching. */
-const released = { count: 0 }
+const released = { count: 0, in: [] as number[] }
 /** Every torrent handle the page asked the engine to resume before starting a download. */
 const resumed: number[] = []
 
@@ -66,7 +68,7 @@ const torrent = (over: Partial<DownloadTorrent> = {}): DownloadTorrent => ({
     onState: () => () => {},
     // latched in the real client, so a page that subscribes late is still answered
     onList: (cb: (list: unknown[]) => void) => { cb(listed.current); return () => {} },
-    setPlan: (_handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push(plan) },
+    setPlan: (handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push(plan); plannedFor.push(handle) },
     resume: (handle: number) => { resumed.push(handle) },
   } as unknown as DownloadTorrent['client'],
   claim: (toRead: number[]) => { claimed.push(toRead) },
@@ -189,7 +191,9 @@ describe('the download route', () => {
     saved.settle = null
     claimed.length = 0
     planned.length = 0
+    plannedFor.length = 0
     released.count = 0
+    released.in = []
     resumed.length = 0
     listed.current = [{ infoHash: 'abc', magnet: 'magnet:?xt=urn:btih:abc', ephemeral: true, firstLast: false }]
   })
@@ -746,6 +750,50 @@ describe('the download route', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
 
     expect(released.count, 'a claim was handed back for a page that is gone').toBe(0)
+  })
+
+  /** The page's torrent as the engine that runs now names it, or null while the next one has yet to list it. */
+  const inEngine = (handle: number | null) => torrent({
+    handle,
+    ...(handle === null ? { snapshot: null } : { snapshot: { ...torrent().snapshot!, handle } }),
+    claim: (toRead) => { if (handle !== null) claimed.push([handle, ...toRead]) },
+    release: () => { if (handle !== null) released.in.push(handle) },
+  })
+
+  /**
+   * A save goes on when another engine takes over, and that engine knows nothing of it: with no claim it holds the
+   * torrent still, and what the page sends at the end under the old number would reach another torrent.
+   */
+  it('claims a running save\'s files again in the next engine, and ends it there', async () => {
+    saved.holds = true
+    state.current = inEngine(7)
+    const screen = await mount()
+    await screen.getByRole('button', { name: 'Download E02.mkv', exact: true }).click()
+    await expect.poll(() => claimed).toEqual([[7, 1]])
+
+    for (const handle of [null, 3]) {
+      state.current = inEngine(handle)
+      await screen.rerender(await downloadPage())
+    }
+    await expect.poll(() => claimed).toEqual([[7, 1], [3, 1]])
+    await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(saved.file, 'the page started the save again').toHaveLength(1)
+
+    saved.settle!.resolve()
+    await expect.poll(() => released.in).toEqual([3])
+    expect(plannedFor, 'one as the save starts, and one as it ends').toEqual([7, 3])
+  })
+
+  it('claims nothing in the next engine for a save that has ended', async () => {
+    state.current = inEngine(7)
+    const screen = await mount()
+    await screen.getByRole('button', { name: 'Download E02.mkv', exact: true }).click()
+    await expect.poll(() => released.in).toEqual([7])
+    claimed.length = 0
+    state.current = inEngine(3)
+    await screen.rerender(await downloadPage())
+    await expect.element(screen.getByRole('button', { name: 'Download E02.mkv', exact: true })).toBeEnabled()
+    expect(claimed).toEqual([])
   })
 
   it('claims the row that was pressed, not the head of the page selection', async () => {

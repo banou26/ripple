@@ -8,7 +8,8 @@
  * the STUN host and FKN's own hosts are all out of reach.
  */
 import type { BrowserContext, Page } from '@playwright/test'
-import { stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
 
 import { expect, grantLoopbackPeers, test } from './offline'
 
@@ -99,14 +100,14 @@ const engines = (page: Page) => page.workers().filter((worker) => /\/assets\/wor
 const row = async (page: Page, infoHash: string) => (await seen(page)).rows.find((r) => r.infoHash === infoHash)
 
 /** A browser of its own, with its own storage and so its own engine. */
-const visitor = async (context: BrowserContext, origin: string, vpn: 'on' | 'off' = 'off') => {
+const visitor = async (context: BrowserContext, origin: string, vpn: 'on' | 'off' = 'off', file = FILE) => {
   await grantLoopbackPeers(context, origin)
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(String(error)))
   // the engine's wasm says so on the console when it aborts
   page.on('console', (message) => { if (/Aborted\(|RuntimeError/.test(message.text())) errors.push(message.text()) })
-  await page.addInitScript(install, { file: FILE, photos: PHOTOS, vpn })
+  await page.addInitScript(install, { file, photos: PHOTOS, vpn })
   await page.goto('/')
   return { page, errors }
 }
@@ -131,6 +132,17 @@ const seed = async (page: Page, tracker: string) => {
 const add = async (page: Page, magnet: string) => {
   await page.getByPlaceholder('Add a magnet link').fill(magnet)
   await page.getByRole('button', { name: 'Add', exact: true }).click()
+}
+
+/** Holds the engine's downloads to `kBps`, and every engine after it, since the limit is kept. */
+const limitDownload = async (page: Page, kBps: number) => {
+  const button = page.locator('footer .controls button:has-text("down")')
+  await button.click()
+  const limit = page.getByRole('dialog')
+  await limit.getByRole('checkbox').uncheck()
+  await limit.getByRole('spinbutton').fill(String(kBps))
+  await limit.getByRole('button', { name: /Limit to/ }).click()
+  await expect(button).toHaveText(`${kBps} kB/s down`)
 }
 
 let tracker: Awaited<ReturnType<typeof startTracker>>
@@ -327,7 +339,7 @@ test('on the library, the VPN is switched off after its warning, a torrent a Web
   expect(tracker.seen.answers).toBeGreaterThan(0)
   for (const each of [seeder.page, page]) expect((await seen(each)).made).toBeGreaterThan(0)
 
-  // back on asks nothing, and the engine follows once no page saves a file, as this one does here (src/utils/page-work.ts).
+  // back on asks nothing, and the engine follows once no page's work needs it, as this one's does here (src/utils/page-work.ts).
   // Until it has, peers still see the address, and the switch stays drawn off
   await page.evaluate(() => new Promise<void>((saving) => {
     void navigator.locks.request('ripple:page-work', { mode: 'shared' }, () => new Promise<void>((saved) => { Object.assign(window, { __saved: saved }); saving() }))
@@ -371,13 +383,8 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
   await expect.poll(async () => (await seen(borrower.page)).transports, { timeout: 60_000, message: 'the second tab never heard the engine' }).toEqual(['direct'])
   expect(engines(borrower.page), 'the second tab started an engine of its own').toHaveLength(0)
 
-  // 150 kB/s: the 6 MB take 40 s, and the engine keeps the limit for every engine after it
-  await engine.page.locator('footer .controls button:has-text("down")').click()
-  const limit = engine.page.getByRole('dialog')
-  await limit.getByRole('checkbox').uncheck()
-  await limit.getByRole('spinbutton').fill('150')
-  await limit.getByRole('button', { name: /Limit to/ }).click()
-  await expect(engine.page.locator('footer .controls button:has-text("down")')).toHaveText('150 kB/s down')
+  // the 6 MB take 40 s
+  await limitDownload(engine.page, 150)
 
   await add(engine.page, `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`)
   await expect.poll(async () => (await row(engine.page, infoHash))?.progress, { timeout: 60_000, message: 'nothing arrived before the changes' }).toBeGreaterThan(0)
@@ -396,6 +403,7 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
 
   // the limit has done its part, and the rest of the file would take half a minute under it
   await engine.page.locator('footer .controls button:has-text("down")').click()
+  const limit = engine.page.getByRole('dialog')
   await limit.getByRole('checkbox').check()
   await limit.getByRole('button', { name: 'Remove limit' }).click()
   await expect
@@ -415,4 +423,58 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
   expect((await seen(borrower.page)).engines, 'the tab that borrows the engine started one').toBe(0)
   expect([...engines(engine.page), ...engines(borrower.page)], 'an engine worker was left behind').toHaveLength(1)
   expect((await seen(seeder.page)).fatal).toEqual([])
+})
+
+/*
+ * A file saved from its link comes whole, whatever happens to the engine that reads it: the tab that runs it closes,
+ * the VPN goes on, where nobody has the file, and off again. Each is another engine, which gives the torrent a number of
+ * its own. A save used to end with its engine, and so held back a change of the VPN for its whole length, which is for
+ * good when nobody has the file.
+ */
+test('a file being saved comes whole, though the tab that runs the engine closes and the VPN is switched', async ({ browser, baseURL }) => {
+  test.setTimeout(300_000)
+  // two of the reads a save makes, 8 MiB each
+  const file = { ...FILE, bytes: 12_000_000 }
+  const url = `ws://ripple-tracker.test:${tracker.port}`
+  const seeder = await visitor(await browser.newContext(), baseURL!, 'off', file)
+  const infoHash = await seed(seeder.page, url)
+  const film = await seeder.page.evaluate(async (name) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('ripple-vpn-off')
+    const sum = await crypto.subtle.digest('SHA-256', await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer())
+    return [...new Uint8Array(sum)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  }, file.name)
+
+  const context = await browser.newContext()
+  const library = await visitor(context, baseURL!)
+  await expect.poll(async () => (await seen(library.page)).transports, { timeout: 60_000 }).toEqual(['direct'])
+  // the first read takes 21 s, and the second 9 s
+  await limitDownload(library.page, 400)
+
+  const { page, errors } = await visitor(context, baseURL!)
+  const saved = page.waitForEvent('download', { timeout: 240_000 })
+    .then(async (download) => createHash('sha256').update(await readFile(await download.path())).digest('hex'))
+    .catch((error: unknown) => `the browser's download failed: ${error}`)
+  const state = () => Promise.race([
+    saved, page.locator('.failure').textContent({ timeout: 0 }).catch(() => 'the page is gone'), new Promise((resolve) => { setTimeout(resolve, 100, 'still saving') }),
+  ])
+  const magnet = `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`
+  await page.goto(`/download?${new URLSearchParams({ magnet: btoa(magnet), fileIndex: '0' })}`)
+  await page.locator('button.cta').click({ timeout: 60_000 })
+  await expect.poll(async () => (await row(page, infoHash))?.progress, { timeout: 90_000, message: 'the first read never ended' }).toBeGreaterThan(0.72)
+  expect(engines(page), 'the page that saves runs the engine, so closing the other proves nothing').toHaveLength(0)
+
+  await library.page.close()
+  await expect.poll(() => engines(page).length, { timeout: 60_000, message: 'no engine took over' }).toBe(1)
+  const vpn = page.getByRole('switch', { name: /^VPN/ })
+  await vpn.click()
+  await expect.poll(async () => (await seen(page)).transports.at(-1), { timeout: 30_000, message: 'the engine never followed the switch' }).toBe('relay')
+  await vpn.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click()
+  await expect.poll(async () => (await seen(page)).transports.at(-1), { timeout: 30_000, message: 'the engine never followed the switch back' }).toBe('direct')
+  expect(await state(), 'the file was in before the last engine started, or the save has ended').toBe('still saving')
+
+  await expect.poll(state, { timeout: 120_000 }).toBe(film)
+  await expect(page.getByText(`Saved ${file.name}`)).toBeVisible()
+  expect((await seen(page)).fatal).toEqual([])
+  expect(errors).toEqual([])
 })

@@ -2,8 +2,9 @@ import { hasWebLocks } from '../torrent/engine-protocol'
 
 const WORK = 'ripple:page-work'
 const ADD = 'ripple:page-work:add'
+const SAVE = 'ripple:page-work:save'
 
-const running = { [WORK]: 0, [ADD]: 0 }
+const running = { [WORK]: 0, [ADD]: 0, [SAVE]: 0 }
 
 const hold = async <T>(lock: keyof typeof running, work: () => Promise<T>): Promise<T> => {
   running[lock]++
@@ -26,17 +27,20 @@ const held = async (...locks: (keyof typeof running)[]): Promise<boolean> => {
 }
 
 /**
- * Runs work that an update would throw away: a save to disk, creating a torrent, moving files. While any runs, in this
- * page or another Ripple page of the origin, the update gate neither reloads nor takes a new worker over, and a change of
- * the VPN waits. `work` runs synchronously up to its first await, so a picker it opens there keeps the click's activation.
+ * Runs work that an update would throw away: creating a torrent, moving files. While any runs, in this page or another
+ * Ripple page of the origin, the update gate neither reloads nor takes a new worker over, and a change of the VPN waits.
+ * `work` runs synchronously up to its first await, so a picker it opens there keeps the click's activation.
  */
 export const pageWork = <T>(work: () => Promise<T>): Promise<T> => hold(WORK, work)
 
-export const pageWorkHere = (): boolean => running[WORK] > 0 || running[ADD] > 0
+/** {@link pageWork} that no change of the VPN waits for: a save to disk, which goes on with the next engine. */
+export const saveWork = <T>(work: () => Promise<T>): Promise<T> => hold(SAVE, work)
 
-export const pageWorkRunning = (): Promise<boolean> => held(WORK, ADD)
+export const pageWorkHere = (): boolean => Object.values(running).some((count) => count > 0)
 
-/** Page work that a new engine would end, which leaves out an add: the engine before it stores that first. */
+export const pageWorkRunning = (): Promise<boolean> => held(WORK, ADD, SAVE)
+
+/** Page work that a new engine would end. An add is none, since the engine before it stores that first. */
 export const pageWorkNeedsEngine = (): Promise<boolean> => held(WORK)
 
 /**

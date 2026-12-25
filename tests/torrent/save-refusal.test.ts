@@ -1,4 +1,4 @@
-import type { TorrentClient } from '../../src/torrent/client'
+import type { TorrentClient, TorrentSnapshot } from '../../src/torrent/client'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +10,10 @@ import { showEnglish, showIn } from '../i18n/show-in'
 import de from '../../src/locales/de.json'
 
 /** A client whose engine is never replaced. */
-const ONE_ENGINE: Partial<TorrentClient> = { onEngineReset: () => () => {} }
+const ONE_ENGINE: Partial<TorrentClient> = {
+  onEngineReset: () => () => {},
+  onState: (listener) => { listener([{ handle: 1, magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}`, files: {} } as TorrentSnapshot]); return () => {} },
+}
 
 /**
  * The one thing `save-file.ts` needs from `@banou/ponyfill`, asserted across the boundary.

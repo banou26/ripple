@@ -27,7 +27,7 @@ export const useTorrentFiles = ({ client, torrents, defaultLocation, showToast }
   const onSave = useCallback((t: Torrent, fileIndex: number) => {
     const file = t.files?.[fileIndex]
     if (!file) return
-    const key = savingKey(t.id, fileIndex)
+    const key = savingKey(t, fileIndex)
     setSaving((s) => ({ ...s, [key]: 0 }))
     saveTorrentFileToDisk(client, Number(t.id), fileIndex, file.name, file.size, (f) => setSaving((s) => ({ ...s, [key]: f })))
       .catch((error) => { if (!isSaveCancelled(error)) showToast(intl.formatMessage({ id: 'Saving {name} failed', defaultMessage: 'Saving {name} failed' }, { name: file.name })) })
@@ -37,7 +37,7 @@ export const useTorrentFiles = ({ client, torrents, defaultLocation, showToast }
   const onSaveZip = useCallback((t: Torrent) => {
     const files = chosenFiles(t)
     if (!files.length) return
-    const key = savingKey(t.id, -1)
+    const key = savingKey(t, -1)
     setSaving((s) => ({ ...s, [key]: 0 }))
     saveTorrentAsZipToDisk(client, Number(t.id), t.name, files, (f) => setSaving((s) => ({ ...s, [key]: f })))
       .catch((error) => { if (!isSaveCancelled(error)) showToast(intl.formatMessage({ id: 'Saving {name} failed', defaultMessage: 'Saving {name} failed' }, { name: t.name })) })

@@ -733,7 +733,7 @@ let shared: TorrentClient | null = null
 export const runningTorrentClient = (): TorrentClient | null => shared
 
 /**
- * Stores the choice, and replaces the engine in whichever page runs it, once no page is saving a file. Resolves once
+ * Stores the choice, and replaces the engine in whichever page runs it, once no page's work needs it. Resolves once
  * this page has done its part, which for one that only borrows the engine is storing the choice.
  */
 export const setVpn = async (on: boolean): Promise<void> => {

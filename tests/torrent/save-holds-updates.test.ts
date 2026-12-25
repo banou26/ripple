@@ -12,6 +12,7 @@ describe('a save to disk holds updates', () => {
     const held = new Promise<boolean>((resolve) => { release = resolve })
     const client = {
       onEngineReset: () => () => {},
+      onState: (listener: (torrents: unknown[]) => void) => { listener([{ handle: 1, magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}`, files: {} }]); return () => {} },
       read: async (_handle: number, _index: number, _offset: number, len: number) => {
         // AbortError is the person stopping the save, which ends it without a retry
         if (await held) throw new DOMException('stopped', 'AbortError')

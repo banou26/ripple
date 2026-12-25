@@ -23,7 +23,7 @@ import { GroupPoster } from '../components/group-icon'
 import { pickable } from './bulk-selection'
 import type { TorrentGroup } from '../torrent/groups'
 import type { GroupIcon } from '../torrent/group-appearance'
-import type { GroupSummary } from '../torrent/group-rows'
+import { rowKey, type GroupSummary } from '../torrent/group-rows'
 import { GROUP_LABEL, INCOMPLETE_HINT, NO_COLLAPSED, TEMPORARY_HINT, reclaimable } from '../torrent/list-view'
 import type { CardGroup, ListGroup } from '../torrent/list-view'
 
@@ -56,9 +56,9 @@ const RowGraph = ({ down, up }: { down: number[], up: number[] }) => {
 }
 
 // a fileIndex of -1 is the save of the whole torrent as a zip
-export const savingKey = (id: string, fileIndex: number) => `${id}:${fileIndex}`
+export const savingKey = (t: Torrent, fileIndex: number) => `${rowKey(t)}:${fileIndex}`
 
-export const rowSavingKey = (t: Torrent) => savingKey(t.id, onlyChosenFile(t)?.index ?? -1)
+export const rowSavingKey = (t: Torrent) => savingKey(t, onlyChosenFile(t)?.index ?? -1)
 
 type RowProps = {
   t: Torrent

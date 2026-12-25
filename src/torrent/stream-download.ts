@@ -2,7 +2,7 @@
 
 import { intl } from '../i18n'
 import { STREAM_PREFIX } from '../stream-guard'
-import { pageWork } from '../utils/page-work'
+import { saveWork } from '../utils/page-work'
 
 // Short enough to stay inside the click's transient activation so the download is not treated as unsolicited.
 const READY_MS = 3_000
@@ -155,7 +155,7 @@ export const openStreamSink = async (name: string, size = 0, onFailure: (error: 
       port.postMessage({ type: 'end' })
       // Not torn down yet, see CLOSE_GRACE_MS. Updates wait for it too: the worker still holds the last chunks, and
       // Firefox ends its streams the moment a new worker takes over (a 512 MB save ended 11 MB short).
-      void pageWork(() => grace(teardown))
+      void saveWork(() => grace(teardown))
     },
     abort: async () => abort(),
   }

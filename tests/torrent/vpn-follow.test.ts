@@ -65,13 +65,13 @@ it('ends 20 changes in a row on the last one, each engine started on the choice 
   expect(state.started.every((on, i) => i === 0 || on !== state.started[i - 1])).toBe(true)
 })
 
-it('waits while a page saves a file, and gives up the change if it is taken back meanwhile', async () => {
+it('waits while a page does what needs the engine, and gives up the change if it is taken back meanwhile', async () => {
   const { state, follow } = page()
   state.busy = true
   state.wanted = false
   const done = follow()
   await new Promise((resolve) => setTimeout(resolve, 30))
-  expect(state.started, 'a new engine would have ended the save').toEqual([true])
+  expect(state.started, 'a new engine would have ended it').toEqual([true])
   state.busy = false
   await done
   expect(state.started).toEqual([true, false])

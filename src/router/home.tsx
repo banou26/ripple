@@ -318,7 +318,7 @@ const Home = () => {
   const selectedTorrent = rowOf(selectedKey)
   const dockSaving: Record<number, number> = {}
   selectedTorrent?.files?.forEach((_, i) => {
-    const at = saving[savingKey(selectedTorrent.id, i)]
+    const at = saving[savingKey(selectedTorrent, i)]
     if (at != null) dockSaving[i] = at
   })
 

@@ -129,7 +129,7 @@ it('stops offering Force reannounce once the VPN is off', async () => {
   await expect.poll(offered).toBe(false)
 })
 
-it('says a save failed rather than finish it with another torrent\'s bytes', async () => {
+it('goes on with a save, on its own row, rather than finish it with another torrent\'s bytes', async () => {
   await open('/dl/')
   const written: Uint8Array[] = []
   let ended = ''
@@ -137,10 +137,15 @@ it('says a save failed rather than finish it with another torrent\'s bytes', asy
     write: async (chunk: Uint8Array) => { written.push(chunk) }, close: async () => { ended = 'saved' }, abort: async () => { ended = 'dropped' },
   }) }) })
   const films = () => written.filter((chunk) => chunk.length === MiB).map((chunk) => `Film${chunk[0]}`)
+  const saving = () => [...document.querySelectorAll('.torrent')].filter((row) => row.querySelector('.saving')).map((row) => row.querySelector('.title')?.textContent)
   document.querySelector<HTMLElement>('button[aria-label="Save Film2 as a zip"]')!.click()
   await expect.poll(films).toEqual(['Film2'])
-  startEngine({ 1: 'Film2', 2: 'Film3' })
-  // past the tries a save makes at a read that failed
+  expect(saving()).toEqual(['Film2'])
+  // the third shows that the rows are the next engine's
+  startEngine({ 1: 'Film2', 2: 'Film3', 3: 'Film4' })
+  await expect.poll(() => document.querySelectorAll('.torrent').length).toBe(3)
+  expect({ saving: saving(), ended }, 'the save moved to another row, or is not shown').toEqual({ saving: ['Film2'], ended: '' })
   await expect.poll(() => ended, { timeout: 8_000 }).not.toBe('')
-  expect({ films: films(), ended, said: document.querySelector('.toast')?.textContent }).toEqual({ films: ['Film2'], ended: 'dropped', said: 'Saving Film2 failed' })
+  expect({ films: films(), ended, said: document.querySelector('.toast')?.textContent }).toEqual({ films: ['Film2', 'Film2'], ended: 'saved', said: undefined })
+  await expect.poll(saving).toEqual([])
 })

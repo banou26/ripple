@@ -8,7 +8,7 @@ import de from '../../src/locales/de.json'
 /** page work in flight, counted here rather than through the lock, which other test files share */
 const work = vi.hoisted(() => ({ running: 0 }))
 vi.mock('../../src/utils/page-work', () => ({
-  pageWork: async <T,>(fn: () => Promise<T>): Promise<T> => {
+  saveWork: async <T,>(fn: () => Promise<T>): Promise<T> => {
     work.running++
     try { return await fn() } finally { work.running-- }
   },

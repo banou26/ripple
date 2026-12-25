@@ -42,6 +42,7 @@ it.each([
   let read: AbortSignal | undefined
   const client = {
     onEngineReset: () => () => {},
+    onState: (listener: (torrents: unknown[]) => void) => { listener([{ handle: 1, magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}`, files: {} }]); return () => {} },
     read: (...args: unknown[]) => { read = args[6] as AbortSignal; return new Promise(() => {}) },
   } as unknown as TorrentClient
 

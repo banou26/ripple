@@ -2,7 +2,7 @@ export type VpnFollowing = {
   wanted: () => boolean
   /** Whether this page's engine was started behind the relay, or null when this page runs none. */
   running: () => boolean | null
-  /** Whether a page is saving a file, which a new engine would end. */
+  /** Whether a page does what a new engine would end, such as creating a torrent. */
   busy: () => Promise<boolean>
   /** Lets the engine write its resume data, for as long as the caller allows. */
   flush: () => Promise<unknown>

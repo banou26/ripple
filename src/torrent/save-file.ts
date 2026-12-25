@@ -6,19 +6,23 @@ import type { TorrentClient } from './client'
 import type { TorrentFile } from './types'
 
 import { intl } from '../i18n'
+import { magnetInfoHash, sameInfoHash } from './magnet'
 import { contentFiles } from './types'
 import type { Sink } from './stream-download'
 import { openStreamSink } from './stream-download'
 import { writeZip } from './zip'
 import { askBeforeLeaving } from '../utils/ask-before-leaving'
 import { isFramed } from '../utils/framed'
-import { pageWork } from '../utils/page-work'
+import { saveWork } from '../utils/page-work'
 
 const CHUNK = 8 * 1024 * 1024
 
 /** For real failures only. A piece that has not come yet is none: a save waits for it as long as the person lets it. */
 const READ_ATTEMPTS = 4
 const RETRY_BACKOFF_MS = 1_000
+
+/** How often a save looks for its torrent in an engine that took over, a second apart, before it gives up. */
+const NEXT_ENGINE_LOOKS = 60
 
 /** For the last arm of `openSink`, which holds the whole file in memory. */
 const MAX_BUFFERED_BYTES = 1024 * 1024 * 1024
@@ -127,9 +131,43 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', onAbort, { once: true })
   })
 
+/**
+ * A save's torrent, under the number that the engine of the moment has for it. The next engine may give that number to
+ * another torrent, whose bytes would then finish the file, so the torrent is found again by its info hash.
+ */
+const followTorrent = (client: TorrentClient, handle: number) => {
+  // null from the end of an engine until the next one has listed the torrent with its files
+  let current: number | null = handle
+  let infoHash: string | null = null
+  const offReset = client.onEngineReset(() => { current = null })
+  // called at once with what the engine listed last
+  const offState = client.onState((torrents) => {
+    infoHash ??= magnetInfoHash(torrents.find((torrent) => torrent.handle === current)?.magnet ?? '')
+    current = torrents.find((torrent) => torrent.files && sameInfoHash(magnetInfoHash(torrent.magnet), infoHash))?.handle ?? current
+  })
+  // no engine that has listed its torrents gave this number, so the next one's would be another torrent
+  if (!infoHash) current = null
+  return {
+    is: (number: number) => current === number,
+    number: async (signal?: AbortSignal): Promise<number> => {
+      for (let looks = 0; current === null; looks++) {
+        if (looks === NEXT_ENGINE_LOOKS) {
+          throw new DownloadUnavailableError(
+            intl.formatMessage({ id: 'The download stopped. Start it again.', defaultMessage: 'The download stopped. Start it again.' }),
+          )
+        }
+        await sleep(RETRY_BACKOFF_MS, signal)
+      }
+      return current
+    },
+    stop: () => { offReset(); offState() },
+  }
+}
+type FollowedTorrent = ReturnType<typeof followTorrent>
+
 const readChunk = async (
   client: TorrentClient,
-  handle: number,
+  torrent: FollowedTorrent,
   fileIndex: number,
   offset: number,
   len: number,
@@ -139,6 +177,7 @@ const readChunk = async (
   for (let failed = 0; failed < READ_ATTEMPTS;) {
     if (signal?.aborted) throw abortError(signal)
     if (last) await sleep(RETRY_BACKOFF_MS * Math.max(1, failed), signal)
+    const handle = await torrent.number(signal)
     try {
       // the signal goes into the read: a read only abandoned here is retried in the worker, and claims the file again
       const read = client.read(handle, fileIndex, offset, len, true, viewer, signal)
@@ -154,7 +193,8 @@ const readChunk = async (
     } catch (error) {
       if (isSaveCancelled(error)) throw error
       last = error
-      if (!/did not arrive/.test(String(error))) failed++
+      // one that its engine left unanswered is asked of the next
+      if (torrent.is(handle) && !/did not arrive/.test(String(error))) failed++
     }
   }
   throw last instanceof Error
@@ -165,21 +205,19 @@ const readChunk = async (
     : last
 }
 
-/**
- * Ends the save once another engine takes over: a handle is one engine's number, and may name another torrent in the
- * next, whose bytes would finish the file. Not with an AbortError, which reads as the person stopping it.
- * The browser asks before the tab closes meanwhile, but not in a frame, whose closing is up to the page around it.
- */
-const underOneEngine = (client: TorrentClient, options: SaveOptions, save: (options: SaveOptions, end: (reason: Error) => void) => Promise<void>) =>
-  pageWork(async () => {
+/** The browser asks before the tab closes meanwhile, but not in a frame, whose closing is up to the page around it. */
+const saveOf = (
+  client: TorrentClient,
+  handle: number,
+  options: SaveOptions,
+  save: (options: SaveOptions, torrent: FollowedTorrent, end: (reason: Error) => void) => Promise<void>,
+) =>
+  saveWork(async () => {
     const ended = new AbortController()
-    const end = (reason: Error) => ended.abort(reason)
-    const off = client.onEngineReset(() => end(new DownloadUnavailableError(
-      intl.formatMessage({ id: 'The download stopped. Start it again.', defaultMessage: 'The download stopped. Start it again.' }),
-    )))
     const signal = options.signal ? AbortSignal.any([options.signal, ended.signal]) : ended.signal
+    const torrent = followTorrent(client, handle)
     const stopAsking = isFramed() ? () => {} : askBeforeLeaving()
-    try { await save({ ...options, signal }, end) } finally { off(); stopAsking() }
+    try { await save({ ...options, signal }, torrent, (reason) => ended.abort(reason)) } finally { torrent.stop(); stopAsking() }
   })
 
 export type SaveEntry = {
@@ -197,13 +235,13 @@ export const saveTorrentFileToDisk = async (
   fileBytes: number,
   onProgress?: (fraction: number) => void,
   given: SaveOptions = {},
-): Promise<void> => underOneEngine(client, given, async (options, end) => {
+): Promise<void> => saveOf(client, handle, given, async (options, torrent, end) => {
   const baseName = filePath.split('/').pop() || 'download'
   const sink = await openSink(baseName, { contentLength: fileBytes, totalBytes: fileBytes, streamOnly: options.streamOnly, onFailure: end })
   try {
     for (let offset = 0; offset < fileBytes; offset += CHUNK) {
       const len = Math.min(CHUNK, fileBytes - offset)
-      const chunk = await readChunk(client, handle, fileIndex, offset, len, options)
+      const chunk = await readChunk(client, torrent, fileIndex, offset, len, options)
       await sink.write(chunk)
       onProgress?.((offset + len) / fileBytes)
     }
@@ -221,7 +259,7 @@ export const saveTorrentEntriesAsZipToDisk = async (
   entries: SaveEntry[],
   onProgress?: (fraction: number) => void,
   given: SaveOptions = {},
-): Promise<void> => underOneEngine(client, given, async (options, end) => {
+): Promise<void> => saveOf(client, handle, given, async (options, torrent, end) => {
   const baseName = (zipName.replace(/[/\\]/g, '_') || 'torrent') + '.zip'
   const totalBytes = entries.reduce((n, e) => n + e.size, 0)
   // no contentLength: a zip's is unknown until its central directory is written
@@ -231,7 +269,7 @@ export const saveTorrentEntriesAsZipToDisk = async (
       entries.map((entry) => ({
         path: entry.path,
         size: entry.size,
-        read: (offset: number, len: number) => readChunk(client, handle, entry.index, offset, len, options),
+        read: (offset: number, len: number) => readChunk(client, torrent, entry.index, offset, len, options),
       })),
       sink.write,
       onProgress,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ENGINE_STORE_MS, addRunning, holdWhileStored, pageWork, pageWorkHere, pageWorkNeedsEngine, pageWorkRunning } from '../../src/utils/page-work'
+import { ENGINE_STORE_MS, addRunning, holdWhileStored, pageWork, pageWorkHere, pageWorkNeedsEngine, pageWorkRunning, saveWork } from '../../src/utils/page-work'
 
 /** Ripple's update gate holds while this answers true, for work in any Ripple page of the origin. */
 describe('page work', () => {
@@ -56,6 +56,23 @@ describe('page work', () => {
     expect([await pageWorkNeedsEngine(), await addRunning()]).toEqual([true, false])
     other.release()
     await expect.poll(pageWorkRunning).toBe(false)
+  })
+
+  // a save held a change of the VPN back for its whole length, which is for good while nobody has the file
+  it('counts a save as work for an update, and not for a new engine, in every page', async () => {
+    const running = async () => [await pageWorkRunning(), pageWorkHere(), await addRunning(), await pageWorkNeedsEngine()]
+    await expect.poll(running, { message: 'the control: nothing runs' }).toEqual([false, false, false, false])
+    const save = held()
+    const saving = saveWork(() => save.done)
+    await expect.poll(running).toEqual([true, true, false, false])
+    save.release()
+    await saving
+    await expect.poll(running).toEqual([false, false, false, false])
+    const other = held()
+    void navigator.locks.request('ripple:page-work:save', { mode: 'shared' }, () => other.done)
+    await expect.poll(running).toEqual([true, false, false, false])
+    other.release()
+    await expect.poll(running).toEqual([false, false, false, false])
   })
 
   // an update's reload loses a torrent the engine has yet to store, and a change of the VPN does not: it waited 12 s after an add
