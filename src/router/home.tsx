@@ -209,7 +209,11 @@ const Home = () => {
   // the dialog does not close while a pass runs: only its own Cancel ends one
   const create = useCreateTorrent(client)
   const [createOpen, setCreateOpen] = useState(false)
-  const closeCreate = useCallback(() => setCreateOpen(false), [])
+  const closeCreate = () => {
+    setCreateOpen(false)
+    // a pick that has yet to become a torrent is kept, and what is over is not told again
+    if (create.state.stage === 'done' || !create.state.plan) create.reset()
+  }
   const { waiting: waitingSources, allow: allowSource } = useCreatedSources(client, list, torrents)
 
   // a second click on its row keeps it selected: the dock's own button and Escape close it

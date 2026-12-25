@@ -3,13 +3,14 @@ import type { EngineDouble } from '../plugins/engine-double'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { MemoryRouter } from 'react-router-dom'
+import { page, userEvent } from '@vitest/browser/context'
 
 import { IntlRoot } from '../../src/i18n'
 import { torrentKey } from '../../src/torrent/library'
 import { entry, snapshot } from '../plugins/engine-double'
 
 /**
- * A torrent made here from the person's own files, on a later visit. No engine runs it until a page hands its files
+ * A torrent made here from the person's own files, mostly on a later visit: no engine runs it until a page hands its files
  * over, for which the browser may want a click. The page and its client are the real ones, the engine is made up.
  */
 const memory = vi.hoisted(() => ({ store: new Map<string, unknown>() }))
@@ -24,6 +25,10 @@ vi.mock('../../src/torrent/client', async (importOriginal) => {
   engine.double = (await import('../plugins/engine-double')).engineDouble(real)
   return { ...real, getTorrentClient: () => engine.double.client, runningTorrentClient: () => null }
 })
+const picker = vi.hoisted(() => ({ next: [] as FileSystemFileHandle[] }))
+vi.mock('@banou/ponyfill', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@banou/ponyfill')>()), showOpenFilePicker: async () => picker.next,
+}))
 vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, useThumbnailGeneration: () => {} }))
 const { default: Home } = await import('../../src/router/home')
 
@@ -109,4 +114,30 @@ it('keeps each Remove on the line of its own name, on a phone too', async () => 
     expect(remove!.right).toBeLessThanOrEqual(card.right)
   }
   expect(lines[1]![0]!.top).toBeGreaterThanOrEqual(lines[0]![0]!.bottom)
+})
+
+it('starts with the choice of a file each time the window that makes one is opened', async () => {
+  const file = await (await navigator.storage.getDirectory()).getFileHandle('Cove.bin', { create: true })
+  const writable = await file.createWritable()
+  await writable.write(new Uint8Array(70_000).fill(7))
+  await writable.close()
+  picker.next = [file]
+  await open(true, [])
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const buttons = () => [...document.querySelectorAll('[aria-labelledby="create-torrent-title"] footer button')].map((button) => button.textContent)
+  const choice = ['Cancel', 'Choose a file', 'Choose a folder']
+  await press('Create a torrent')
+  expect(buttons()).toEqual(choice)
+  await press('Choose a file')
+  await expect.poll(buttons).toEqual(['Pick something else', 'Create and start sharing'])
+  // closed with a pick that is no torrent yet, it goes on from there
+  await userEvent.keyboard('{Escape}')
+  await expect.poll(buttons).toEqual([])
+  await press('Create a torrent')
+  await press('Create and start sharing')
+  await expect.poll(buttons).toContain('Create another')
+  expect(engine.double.posted.filter((message) => message.type === 'create-source')).toHaveLength(1)
+  await press('Close')
+  await press('Create a torrent')
+  expect(buttons()).toEqual(choice)
 })
