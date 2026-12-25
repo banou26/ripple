@@ -114,6 +114,22 @@ describe('deleting local files while keeping the library entry', () => {
     expect(entry(hash)?.wantedFiles).toBeUndefined()
   })
 
+  it('tells the page at once that the row has no engine behind it any more', async () => {
+    const { h } = await add()
+    rig.send({ type: 'delete-local-files', handle: h })
+    await vi.waitFor(() => expect(sessions.at(-1)!.removed).toContain(h))
+    // well within the half second between two states of the loop, in which a press would still name the old handle
+    await vi.waitFor(() => expect((rig.of('state').at(-1)!.torrents as { handle: number }[]).map((t) => t.handle)).not.toContain(h), { timeout: 100, interval: 5 })
+  })
+
+  it('removes a torrent that is asked to go while its files are being deleted', async () => {
+    const { h, hash } = await add()
+    rig.send({ type: 'delete-local-files', handle: h })
+    rig.send({ type: 'remove', handle: h, deleteFiles: true })
+    await vi.waitFor(() => expect(sessions.at(-1)!.removed).toContain(h))
+    await vi.waitFor(() => expect(entry(hash)).toBeUndefined())
+  })
+
   it('never touches temporary torrents or rows stored in a granted folder or created from source files', async () => {
     const temp = await add({ savePath: '/cache/<hash>', ephemeral: true })
     const folder = await add({ savePath: '/native/<hash>' })

@@ -184,7 +184,7 @@ const handleMessage = async (session: Session, m: Message) => {
     } else if (m.type === 'cancel-read') {
       cancelRead(m)
     } else if (m.type === 'remove') {
-      const ih = infoHashByHandle.get(m.handle)
+      const ih = infoHashByHandle.get(m.handle) ?? m.infoHash
       failReads(m.handle, TORRENT_REMOVED)
       session.removeTorrent(m.handle, !!m.deleteFiles)
       untrack(m.handle)
@@ -538,6 +538,8 @@ self.addEventListener('message', (e: MessageEvent) => {
   if (m.type === 'start-many') post({ type: 'answer', id: m.id, value: true })
   if (m.type === 'clear-list') resumingCommands.clear()
   else if ((m.type === 'pause' || m.type === 'remove') && typeof m.handle === 'number') resumingCommands.delete(m.handle)
+  // a deletion of its files that is still being done gives the handle up before this has its turn
+  if (m.type === 'remove') m.infoHash = infoHashByHandle.get(m.handle)
   const runCommand = inLane(() => handleMessage(live, m))
   if (
     typeof m.handle === 'number'

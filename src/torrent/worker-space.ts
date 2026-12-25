@@ -20,6 +20,7 @@ import {
 } from './worker-state'
 import { loadList, patchList, forgetPlaces } from './worker-list'
 import { isIdbFull, withIdbRetry, resumeInFlight } from './worker-resume'
+import { postState } from './worker-report'
 import { resolveAutoViewers, windows, roomByHandle, tooBig, giving, claimsOn, onlyViewed, leftBehind, activeViewers, replan } from './worker-viewing'
 
 // What kept downloads may grow browser storage by, as the last budget pass measured it, against every write's growth
@@ -214,6 +215,8 @@ export const releaseStorage = async (live: Session, h: number, ih: string, reaso
     if (before !== undefined) await settleAfterDelete(before)
     await withIdbRetry(() => patchList(ih, { started: false, paused: false, ...patch }))
   }
+  // the page's row names the handle until the next state, and a command for it would be lost
+  postState()
 }
 
 const evict = (live: Session, h: number, ih: string) =>
