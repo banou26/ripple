@@ -179,12 +179,12 @@ it('leaves the person\'s pause to them around a player, and a removed torrent ta
   expect(flagsOf(queued), 'a player started a torrent the person paused').toEqual(STOPPED)
   rig.send({ type: 'unwatch', viewer: 'player' })
 
-  // a recheck is the queue's to start once a Pause has ended the Force start
+  // a recheck starts it, and leaves it as the person did
   rig.send({ type: 'force-start', handle: queued })
   rig.send({ type: 'pause', handle: queued })
   rig.send({ type: 'recheck', handle: queued })
   await pumps()
-  expect(flagsOf(queued), 'a Pause left the Force start in place').toEqual(HELD)
+  expect(flagsOf(queued), 'a check started a torrent the person paused').toEqual(STOPPED)
 
   // removed and added again, it gets its old handle back from the engine, and none of its Force start
   rig.send({ type: 'force-start', handle: queued })

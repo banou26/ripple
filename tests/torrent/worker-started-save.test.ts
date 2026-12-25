@@ -66,7 +66,6 @@ vi.mock('libtorrent-wasm', async () => {
       setStreamWindow: () => true,
       pauseTorrent: (h: number) => { engine.paused.add(h); engine.log.push(`pause ${name(h)}`) },
       resumeTorrent: (h: number) => { engine.paused.delete(h); engine.log.push(`resume ${name(h)}`) },
-      // libtorrent's check clears a pause itself
       forceRecheck: (h: number) => { engine.paused.delete(h); engine.log.push(`recheck ${name(h)}`) },
       saveResumeData: async () => new Uint8Array([1]),
       setDownloadLimit: () => {},
@@ -153,16 +152,16 @@ it('keeps running one the person resumed while a Save read it, after the Save an
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 25_000)
 
-it('ends the Start with the person\'s Stop, so once a check has cleared the Stop it is parked as before', async () => {
+it('ends the Start with the person\'s Stop, which neither a check nor a player ends', async () => {
   rig.send({ type: 'pause', handle: handleOf('g') })
   await vi.waitFor(() => expect(entryOf('g')).toMatchObject({ paused: true, resumed: false }))
-  // a check clears the person's pause, as libtorrent's does
   rig.send({ type: 'recheck', handle: handleOf('g') })
-  await vi.waitFor(() => expect(entryOf('g')).toMatchObject({ paused: false }))
-  comeAndGo('g', 'player:2')
+  // the engine's check starts the torrent
   await vi.waitFor(() => expect(of('g')).toEqual(['pause', 'resume', 'resume', 'pause', 'recheck', 'pause']), { timeout: 2_000 })
-  expect((await save('after the check', 'g', 8 * MiB)).type).toBe('read-result')
-  await vi.waitFor(() => expect(of('g').slice(6)).toEqual(['resume', 'pause']), { timeout: 8_000 })
+  comeAndGo('g', 'player:2')
+  await pumps(2)
+  expect(of('g')).toHaveLength(6)
+  expect(entryOf('g')).toMatchObject({ paused: true, resumed: false })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 20_000)
 
@@ -182,10 +181,10 @@ it('keeps the person\'s Start through a Force recheck', async () => {
   rig.send({ type: 'resume', handle: handleOf('g') })
   await vi.waitFor(() => expect(entryOf('g')).toMatchObject({ paused: false, resumed: true }))
   rig.send({ type: 'recheck', handle: handleOf('g') })
-  await vi.waitFor(() => expect(of('g').slice(8)).toEqual(['resume', 'recheck']))
+  await vi.waitFor(() => expect(of('g').slice(6)).toEqual(['resume', 'recheck']))
   comeAndGo('g', 'player:4')
   await pumps(2)
-  expect(of('g').slice(8)).toEqual(['resume', 'recheck'])
+  expect(of('g').slice(6)).toEqual(['resume', 'recheck'])
   expect(entryOf('g')).toMatchObject({ paused: false, resumed: true })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 })

@@ -19,8 +19,8 @@ import {
 } from './worker-state'
 import type { Message } from './worker-state'
 import {
-  isSeedStopped, hasSeedBypass, setStopReason, clearStopReason, setCtrlFlag, clearAllSeedBypass, wantPaused, wantStarted,
-  wantStart, settlePauses, COMPLETE_STATES, skipsQueue, run, wake, holdingUpload,
+  isUserPaused, isSeedStopped, hasSeedBypass, setStopReason, clearStopReason, setCtrlFlag, clearAllSeedBypass, wantPaused,
+  wantStarted, wantPause, wantStart, settlePauses, COMPLETE_STATES, skipsQueue, run, wake, holdingUpload,
 } from './worker-control'
 import {
   addedTrackersKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, removeFromList,
@@ -371,20 +371,28 @@ const handleMessage = async (session: Session, m: Message) => {
       // or the finished torrent would not be saved again after the check
       resumeSaved.delete(m.handle)
       failReads(m.handle, forPage.formatMessage({ id: 'torrent rechecking', defaultMessage: 'torrent rechecking' }))
-      // a paused torrent is out of the only rotation that starts checks, so wantPaused goes too; neither want replaces
-      // it, as forceRecheck clears the pause itself and libtorrent's queue starts the check
-      clearStopReason(m.handle)
-      wantPaused.delete(m.handle)
-      wantStarted.delete(m.handle)
+      // a paused torrent is out of the only rotation that starts checks, so forceRecheck clears the pause and libtorrent's
+      // queue starts the check; what the person paused is paused again once it is over
+      const staysPaused = isUserPaused(m.handle)
+      if (staysPaused) wantPause(m.handle)
+      else {
+        clearStopReason(m.handle)
+        wantPaused.delete(m.handle)
+        wantStarted.delete(m.handle)
+        setCtrlFlag(m.handle, 'seedBypass', false)
+      }
       wokenByRead.delete(m.handle)
-      setCtrlFlag(m.handle, 'seedBypass', false)
       recovery.forget(m.handle)
       if (isNativeSavePath(savePathByHandle.get(m.handle))) folderUnchecked.add(m.handle)
       session.forceRecheck(m.handle)
       // forceRecheck turns auto-management on, as a resume does
       if (skipsQueue(m.handle)) session.setFlags(m.handle, 0, TORRENT_FLAG.autoManaged)
+      // the status from before the check reads as if the pause to come had landed
+      session.postStatus(m.handle)
+      session.tick()
+      pumpAlerts(session)
       recovery.hold(m.handle, Date.now())
-      if (ih) await patchList(ih, { paused: false, seedStopped: false, seedBypass: false })
+      if (ih && !staysPaused) await patchList(ih, { paused: false, seedStopped: false, seedBypass: false })
     } else if (m.type === 'retry-now') {
       recovery.retryNow(Date.now())
     } else if (m.type === 'retry') {
