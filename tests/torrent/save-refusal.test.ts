@@ -76,6 +76,17 @@ describe('a chunk the engine could not hand over', () => {
   })
 })
 
+// Firefox lists a download only once its first bytes are in: a whole chunk took 80 s at 100 kB/s, with nothing to see
+it('a save asks for a little first, and for the rest in whole chunks', async () => {
+  vi.stubGlobal('document', { createElement: () => ({ click () {}, remove () {} }), body: { appendChild () {} } })
+  const asked: number[][] = []
+  const read = async (_handle: number, _file: number, offset: number, length: number) => { asked.push([offset, length]); return new Uint8Array(length) }
+  const KiB = 1024, MiB = 1024 * KiB
+  await saveTorrentFileToDisk({ ...ONE_ENGINE, read } as unknown as TorrentClient, 1, 0, 'Pack/Film.mkv', 9 * MiB)
+  vi.unstubAllGlobals()
+  expect(asked).toEqual([[0, 256 * KiB], [256 * KiB, 8 * MiB], [256 * KiB + 8 * MiB, MiB - 256 * KiB]])
+})
+
 describe('a chunk whose pieces do not come for hours, as with the connection gone', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 

@@ -433,7 +433,7 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
  */
 test('a file being saved comes whole, though the tab that runs the engine closes and the VPN is switched', async ({ browser, baseURL }) => {
   test.setTimeout(300_000)
-  // two of the reads a save makes, 8 MiB each
+  // more than the 8 MiB that a save reads at a time
   const file = { ...FILE, bytes: 12_000_000 }
   const url = `ws://ripple-tracker.test:${tracker.port}`
   const seeder = await visitor(await browser.newContext(), baseURL!, 'off', file)
@@ -447,7 +447,7 @@ test('a file being saved comes whole, though the tab that runs the engine closes
   const context = await browser.newContext()
   const library = await visitor(context, baseURL!)
   await expect.poll(async () => (await seen(library.page)).transports, { timeout: 60_000 }).toEqual(['direct'])
-  // the first read takes 21 s, and the second 9 s
+  // 30 s for all of it, and the last read has 9 of them
   await limitDownload(library.page, 400)
 
   const { page, errors } = await visitor(context, baseURL!)
@@ -460,7 +460,7 @@ test('a file being saved comes whole, though the tab that runs the engine closes
   const magnet = `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`
   await page.goto(`/download?${new URLSearchParams({ magnet: btoa(magnet), fileIndex: '0' })}`)
   await page.locator('button.cta').click({ timeout: 60_000 })
-  await expect.poll(async () => (await row(page, infoHash))?.progress, { timeout: 90_000, message: 'the first read never ended' }).toBeGreaterThan(0.72)
+  await expect.poll(async () => (await row(page, infoHash))?.progress, { timeout: 90_000, message: 'the last read was never reached' }).toBeGreaterThan(0.72)
   expect(engines(page), 'the page that saves runs the engine, so closing the other proves nothing').toHaveLength(0)
 
   await library.page.close()

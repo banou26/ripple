@@ -171,6 +171,8 @@ self.addEventListener('fetch', (event) => {
   try {
     headers = new Headers({
       'Content-Type': 'application/octet-stream',
+      // else Chromium looks at the first bytes before it lists the download, and they can take a minute to come
+      'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': disposition(entry.name),
       'Cache-Control': 'no-store',
     })

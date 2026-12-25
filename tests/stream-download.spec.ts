@@ -22,9 +22,12 @@ const expected = () => {
   return bytes
 }
 
-/** Opens a download named `name` and starts feeding it, through a hand-rolled copy of the wire protocol in src/torrent/stream-download.ts. */
-const startStream = (page: Page, name: string) =>
-  page.evaluate(async ({ total, chunkSize, name }) => {
+/**
+ * Opens a download named `name` and starts feeding it, through a hand-rolled copy of the wire protocol in src/torrent/stream-download.ts.
+ * With `waits`, nothing is sent before the page calls `__go`.
+ */
+const startStream = (page: Page, name: string, waits = false) =>
+  page.evaluate(async ({ total, chunkSize, name, waits }) => {
     const registration = await navigator.serviceWorker.ready
     const worker = registration.active!
     const id = crypto.randomUUID()
@@ -59,6 +62,7 @@ const startStream = (page: Page, name: string) =>
     document.body.appendChild(frame)
 
     ;(window as any).__feed = (async () => {
+      if (waits) await new Promise((resolve) => { (window as any).__go = resolve })
       for (let offset = 0; offset < total; offset += chunkSize) {
         while (credits <= 0) await new Promise<void>((resolve) => { wake = resolve })
         peakOutstanding = Math.max(peakOutstanding, credits)
@@ -72,7 +76,7 @@ const startStream = (page: Page, name: string) =>
       port.postMessage({ type: 'end' })
       return peakOutstanding
     })()
-  }, { total: TOTAL, chunkSize: CHUNK, name })
+  }, { total: TOTAL, chunkSize: CHUNK, name, waits })
 
 test('the service worker turns posted chunks into a real download', async ({ page }) => {
   const pageErrors: string[] = []
@@ -102,6 +106,18 @@ test('the service worker turns posted chunks into a real download', async ({ pag
     .toBe(createHash('sha256').update(expected()).digest('hex'))
   expect(peak).toBe(1)
   expect(pageErrors).toEqual([])
+})
+
+// it used to show nothing of a save on a slow line until the first 8 MiB were there, which is a minute or more
+test('the browser lists a save before its first bytes are there', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox waits for the first bytes, whatever the headers say (measured 2026-12-26)')
+  await page.goto('/')
+  await page.waitForFunction(() => navigator.serviceWorker?.controller != null, undefined, { timeout: 30_000 })
+  const listed = page.waitForEvent('download', { timeout: 15_000 })
+  await startStream(page, 'slow.bin', true)
+  const download = await listed
+  await page.evaluate(() => (window as any).__go())
+  expect(readFileSync(await download.path()).length).toBe(TOTAL)
 })
 
 /*

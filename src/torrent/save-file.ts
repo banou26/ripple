@@ -16,6 +16,8 @@ import { isFramed } from '../utils/framed'
 import { saveWork } from '../utils/page-work'
 
 const CHUNK = 8 * 1024 * 1024
+/** Firefox lists a download only once it has bytes, and a whole chunk of a slow one takes a minute. */
+const FIRST_CHUNK = 256 * 1024
 
 /** For real failures only. A piece that has not come yet is none: a save waits for it as long as the person lets it. */
 const READ_ATTEMPTS = 4
@@ -239,8 +241,8 @@ export const saveTorrentFileToDisk = async (
   const baseName = filePath.split('/').pop() || 'download'
   const sink = await openSink(baseName, { contentLength: fileBytes, totalBytes: fileBytes, streamOnly: options.streamOnly, onFailure: end })
   try {
-    for (let offset = 0; offset < fileBytes; offset += CHUNK) {
-      const len = Math.min(CHUNK, fileBytes - offset)
+    for (let offset = 0, len = 0; offset < fileBytes; offset += len) {
+      len = Math.min(offset ? CHUNK : FIRST_CHUNK, fileBytes - offset)
       const chunk = await readChunk(client, torrent, fileIndex, offset, len, options)
       await sink.write(chunk)
       onProgress?.((offset + len) / fileBytes)

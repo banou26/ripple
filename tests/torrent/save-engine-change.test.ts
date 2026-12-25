@@ -11,7 +11,8 @@ import { DownloadUnavailableError, saveTorrentEntriesAsZipToDisk, saveTorrentFil
  */
 const MINE = '1'.repeat(40)
 const OTHER = '2'.repeat(40)
-const CHUNK = 8 * 1024 * 1024
+/** What a save reads first. */
+const FIRST = 256 * 1024
 const listeners = { reset: new Set<() => void>(), state: new Set<(torrents: TorrentSnapshot[]) => void>() }
 let engine: Record<number, string>
 let state: TorrentSnapshot[]
@@ -49,16 +50,16 @@ const engineEnds = () => {
   for (const listener of [...listeners.reset]) listener()
 }
 
-/** The file a save made, one byte per run of equal ones, or what it says it ended in. */
+/** The size of the file a save made and the torrents its bytes are from, or what the save says it ended in. */
 let saved: Blob | null
 const outcome = (save: Promise<void>) => save.then(
   async () => {
     const bytes = new Uint8Array(await saved!.arrayBuffer())
-    return { size: bytes.length, from: [...new Set([bytes[0], bytes[CHUNK - 1], bytes[CHUNK], bytes.at(-1)])] }
+    return { size: bytes.length, from: [...new Set([bytes[0], bytes[FIRST - 1], bytes[FIRST], bytes.at(-1)])] }
   },
   (error: unknown) => (error instanceof DownloadUnavailableError ? error.message : error),
 )
-const SIZE = CHUNK + 4
+const SIZE = FIRST + 4
 const film = () => saveTorrentFileToDisk(client, 5, 0, 'Pack/a.bin', SIZE)
 
 beforeEach(() => {
@@ -91,7 +92,7 @@ it('goes on in the next engine where it was, under the number that engine gives 
   lists({ 5: OTHER, 6: MINE })
   await vi.runAllTimersAsync()
   expect(await save).toEqual({ size: SIZE, from: [1] })
-  expect(asked).toEqual(['1 file 0 at 0', '1 file 0 at 0', `1 file 0 at ${CHUNK}`])
+  expect(asked).toEqual(['1 file 0 at 0', '1 file 0 at 0', `1 file 0 at ${FIRST}`])
   expect([listeners.reset.size, listeners.state.size], 'it still listens').toEqual([0, 0])
 })
 
@@ -108,7 +109,7 @@ it('goes on when the engine ends between two reads', async () => {
   } as TorrentClient, 5, 0, 'Pack/a.bin', SIZE))
   await vi.runAllTimersAsync()
   expect(await save).toEqual({ size: SIZE, from: [1] })
-  expect(asked).toEqual(['1 file 0 at 0', `1 file 0 at ${CHUNK}`])
+  expect(asked).toEqual(['1 file 0 at 0', `1 file 0 at ${FIRST}`])
 })
 
 it('goes on when the same engine lists its torrent under another number, as after a move to another folder', async () => {
