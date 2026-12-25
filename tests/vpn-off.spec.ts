@@ -105,9 +105,6 @@ const visitor = async (context: BrowserContext, origin: string, vpn: 'on' | 'off
   return { page, errors }
 }
 
-/** The page holds a change of the VPN back while its engine stores a torrent just added: src/utils/page-work.ts. */
-const pastTheHold = (page: Page) => page.clock.fastForward(12_000)
-
 /** Makes the torrent from the page's folder, naming `tracker` alone, and waits until the engine seeds it. */
 const seed = async (page: Page, tracker: string) => {
   await page.getByRole('button', { name: 'Create a torrent' }).click()
@@ -222,7 +219,6 @@ test('a magnet that has found nobody is still looked for by the engine a reload 
 test('a torrent made from a folder is still listed and shared after the VPN is switched, each way', async ({ browser, baseURL }) => {
   test.setTimeout(300_000)
   const { page, errors } = await visitor(await browser.newContext(), baseURL!)
-  await page.clock.install()
   const infoHash = await seed(page, `ws://ripple-tracker.test:${tracker.port}`)
   await expect(page.locator('.torrent')).toHaveCount(1)
   const vpn = page.locator('.stats .stat.vpn')
@@ -231,7 +227,6 @@ test('a torrent made from a folder is still listed and shared after the VPN is s
   for (const transport of ['relay', 'direct']) {
     await vpn.click()
     if (transport === 'direct') await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click()
-    else await pastTheHold(page)
     // the rows read below are the new engine's from its first word on
     await expect.poll(async () => (await seen(page)).transports.at(-1), { timeout: 90_000, message: `the engine never followed to ${transport}` }).toBe(transport)
     await expect
@@ -301,7 +296,6 @@ test('on the library, the VPN is switched off after its warning, a torrent a Web
   expect((await seen(page)).transports.at(-1)).toBe('direct')
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('ripple:vpn')))).toEqual(['ripple:vpn'])
 
-  await page.clock.install()
   await add(page, `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`)
   // every piece passed its hash in the engine, or the progress would be short of 1
   await expect
@@ -314,13 +308,16 @@ test('on the library, the VPN is switched off after its warning, a torrent a Web
   expect(tracker.seen.answers).toBeGreaterThan(0)
   for (const each of [seeder.page, page]) expect((await seen(each)).made).toBeGreaterThan(0)
 
-  // back on asks nothing, and the engine follows once the torrent it was handed is stored. Until it has, peers
-  // still see the address, and the switch stays drawn off
+  // back on asks nothing, and the engine follows once no page saves a file, as this one does here (src/utils/page-work.ts).
+  // Until it has, peers still see the address, and the switch stays drawn off
+  await page.evaluate(() => new Promise<void>((saving) => {
+    void navigator.locks.request('ripple:page-work', { mode: 'shared' }, () => new Promise<void>((saved) => { Object.assign(window, { __saved: saved }); saving() }))
+  }))
   await vpn.click()
   await expect(warning).toHaveCount(0)
   await expect(vpn.locator('strong')).toHaveText('Waiting')
   await expect(vpn).toHaveAttribute('aria-checked', 'false')
-  await pastTheHold(page)
+  await page.evaluate(() => (window as unknown as { __saved: () => void }).__saved())
   await expect.poll(async () => (await seen(page)).transports.at(-1), { timeout: 60_000, message: 'no engine behind the relay took over' }).toBe('relay')
   await expect(vpn).toHaveAttribute('aria-checked', 'true')
   // no relay is in reach of this machine, and the switch says that rather than Off
@@ -363,13 +360,8 @@ test('20 changes of the VPN in a row from another tab, while peers connect, leav
   await limit.getByRole('button', { name: /Limit to/ }).click()
   await expect(engine.page.locator('footer .controls button:has-text("down")')).toHaveText('150 kB/s down')
 
-  await engine.page.clock.install()
   await add(engine.page, `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(url)}`)
   await expect.poll(async () => (await row(engine.page, infoHash))?.progress, { timeout: 60_000, message: 'nothing arrived before the changes' }).toBeGreaterThan(0)
-  await pastTheHold(engine.page)
-  await expect
-    .poll(() => engine.page.evaluate(async () => (await navigator.locks.query()).held?.some((lock) => lock.name === 'ripple:page-work')), { timeout: 30_000 })
-    .toBe(false)
   const before = (await row(engine.page, infoHash))!.progress
   expect(before, 'the file was already here, so nothing was connecting during the changes').toBeLessThan(0.6)
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { destroyTorrentClient, getTorrentClient, setVpn } from '../../src/torrent/client'
 import { ICE_SERVERS } from '../../src/torrent/vpn-config'
+import { ENGINE_STORE_MS, holdWhileStored } from '../../src/utils/page-work'
 
 type Message = { type: string, id?: number, [key: string]: unknown }
 
@@ -201,6 +202,30 @@ it('gives it to the engine that stays when the choice goes back while it saves',
   await Promise.all([off, on])
   expect(alive()).toEqual([only])
   await vi.waitFor(() => expect(typesOf(only)).toContain('add-magnet'))
+})
+
+// peers see the person's address until the engine is replaced, and an add used to put that off for 12 s
+it('replaces the engine right after an add once it says what it was given is stored, and waits for that as long as it can take', async () => {
+  getTorrentClient()
+  const first = FakeWorker.made[0]!
+  first.say({ type: 'ready' })
+  vi.useFakeTimers()
+  holdWhileStored()
+  const off = setVpn(false)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(typesOf(first)).toContain('flush-resume')
+  answerFlush(first)
+  await off
+  expect(first.terminated).toBe(true)
+
+  const second = FakeWorker.made[1]!
+  second.say({ type: 'ready' })
+  const on = setVpn(true)
+  await vi.advanceTimersByTimeAsync(ENGINE_STORE_MS - 1)
+  expect(alive(), 'ended with an add it had yet to store').toEqual([second])
+  await vi.advanceTimersByTimeAsync(1)
+  await on
+  expect(second.terminated).toBe(true)
 })
 
 // the relay keeps a worker's sockets until they are closed, and ending a worker closes none

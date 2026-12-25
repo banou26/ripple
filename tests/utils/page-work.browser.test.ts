@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { pageWork, pageWorkRunning } from '../../src/utils/page-work'
+import { ENGINE_STORE_MS, addRunning, holdWhileStored, pageWork, pageWorkHere, pageWorkNeedsEngine, pageWorkRunning } from '../../src/utils/page-work'
 
 /** Ripple's update gate holds while this answers true, for work in any Ripple page of the origin. */
 describe('page work', () => {
@@ -53,7 +53,28 @@ describe('page work', () => {
     const other = held()
     void navigator.locks.request('ripple:page-work', { mode: 'shared' }, () => other.done)
     await expect.poll(pageWorkRunning).toBe(true)
+    expect([await pageWorkNeedsEngine(), await addRunning()]).toEqual([true, false])
     other.release()
     await expect.poll(pageWorkRunning).toBe(false)
+  })
+
+  // an update's reload loses a torrent the engine has yet to store, and a change of the VPN does not: it waited 12 s after an add
+  it('counts an add as work for an update, and not for a new engine, in every page', async () => {
+    const running = async () => [await pageWorkRunning(), pageWorkHere(), await addRunning(), await pageWorkNeedsEngine()]
+    expect(await running(), 'the control: nothing runs').toEqual([false, false, false, false])
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      holdWhileStored()
+      expect(await running()).toEqual([true, true, true, false])
+      await vi.advanceTimersByTimeAsync(ENGINE_STORE_MS)
+    } finally {
+      vi.useRealTimers()
+    }
+    await expect.poll(running).toEqual([false, false, false, false])
+    const other = held()
+    void navigator.locks.request('ripple:page-work:add', { mode: 'shared' }, () => other.done)
+    await expect.poll(running).toEqual([true, false, true, false])
+    other.release()
+    await expect.poll(running).toEqual([false, false, false, false])
   })
 })

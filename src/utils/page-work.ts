@@ -1,35 +1,43 @@
 import { hasWebLocks } from '../torrent/engine-protocol'
 
-const LOCK = 'ripple:page-work'
+const WORK = 'ripple:page-work'
+const ADD = 'ripple:page-work:add'
 
-let running = 0
+const running = { [WORK]: 0, [ADD]: 0 }
+
+const hold = async <T>(lock: keyof typeof running, work: () => Promise<T>): Promise<T> => {
+  running[lock]++
+  let settle = () => {}
+  const settled = new Promise<void>((resolve) => { settle = resolve })
+  if (hasWebLocks()) void navigator.locks.request(lock, { mode: 'shared' }, () => settled).catch(() => {})
+  try {
+    return await work()
+  } finally {
+    running[lock]--
+    settle()
+  }
+}
+
+const held = async (...locks: (keyof typeof running)[]): Promise<boolean> => {
+  if (locks.some((lock) => running[lock] > 0)) return true
+  if (!hasWebLocks()) return false
+  const { held = [] } = await navigator.locks.query().catch(() => ({ held: [] }))
+  return held.some(({ name }) => locks.some((lock) => lock === name))
+}
 
 /**
  * Runs work that an update would throw away: a save to disk, creating a torrent, moving files. While any runs, in this
  * page or another Ripple page of the origin, the update gate neither reloads nor takes a new worker over, and a change of
  * the VPN waits. `work` runs synchronously up to its first await, so a picker it opens there keeps the click's activation.
  */
-export const pageWork = async <T>(work: () => Promise<T>): Promise<T> => {
-  running++
-  let settle = () => {}
-  const settled = new Promise<void>((resolve) => { settle = resolve })
-  if (hasWebLocks()) void navigator.locks.request(LOCK, { mode: 'shared' }, () => settled).catch(() => {})
-  try {
-    return await work()
-  } finally {
-    running--
-    settle()
-  }
-}
+export const pageWork = <T>(work: () => Promise<T>): Promise<T> => hold(WORK, work)
 
-export const pageWorkHere = (): boolean => running > 0
+export const pageWorkHere = (): boolean => running[WORK] > 0 || running[ADD] > 0
 
-export const pageWorkRunning = async (): Promise<boolean> => {
-  if (pageWorkHere()) return true
-  if (!hasWebLocks()) return false
-  const { held = [] } = await navigator.locks.query().catch(() => ({ held: [] }))
-  return held.some((lock) => lock.name === LOCK)
-}
+export const pageWorkRunning = (): Promise<boolean> => held(WORK, ADD)
+
+/** Page work that a new engine would end, which leaves out an add: the engine before it stores that first. */
+export const pageWorkNeedsEngine = (): Promise<boolean> => held(WORK)
 
 /**
  * The engine stores an entry only once libtorrent reports the infohash, polled every 250 ms for up to 10 s (worker.ts),
@@ -38,4 +46,7 @@ export const pageWorkRunning = async (): Promise<boolean> => {
  */
 export const ENGINE_STORE_MS = 12_000
 
-export const holdWhileStored = () => { void pageWork(() => new Promise<void>((resolve) => setTimeout(resolve, ENGINE_STORE_MS))) }
+export const holdWhileStored = () => { void hold(ADD, () => new Promise<void>((resolve) => setTimeout(resolve, ENGINE_STORE_MS))) }
+
+/** Whether an engine may still be storing an add. */
+export const addRunning = (): Promise<boolean> => held(ADD)

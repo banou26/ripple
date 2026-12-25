@@ -21,6 +21,11 @@ import { installWorkerGlobals } from '../utils/worker-rig'
 const GB = 1_000_000_000
 const CREATED = 'b'.repeat(40)
 const ORDINARY = 'c'.repeat(40)
+const LATE = 'd'.repeat(40)
+const NEXT = 'e'.repeat(40)
+
+/** Whether the engine knows the hash of the one it is slow with. */
+const late = vi.hoisted(() => ({ known: false }))
 
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 1 * GB, quota: 10 * GB }) })
 
@@ -28,11 +33,11 @@ vi.mock('@fkn/lib/net', () => ({}))
 vi.mock('@fkn/lib/dgram', () => ({}))
 vi.mock('libtorrent-wasm', async () => {
   const { fakeSession } = await import('../utils/worker-rig')
-  const hashes = [CREATED, ORDINARY]
+  const hashes = [CREATED, ORDINARY, LATE, NEXT]
   return {
     createSession: async () => fakeSession({
-      // handles count from 1, so each add answers with its own hash on the first poll
-      infohash: (handle: number) => hashes[handle - 1] ?? null,
+      // handles count from 1, so each add but the late one answers with its own hash on the first poll
+      infohash: (handle: number) => (hashes[handle - 1] === LATE && !late.known ? null : hashes[handle - 1] ?? null),
       infohashV2: () => null,
     }),
     PRIORITY: { skip: 0 },
@@ -75,4 +80,20 @@ describe('the entry the worker writes for a torrent made on this device', () => 
     // the control, which is what stops a builder that always writes the flag from passing
     expect(byHash.get(ORDINARY)?.created, "an ordinary download was marked as the person's own").toBeUndefined()
   })
+})
+
+// the page ends the engine as soon as it is answered, and the add is in no list before the engine knows its hash
+it('answers a flush only once a .torrent that was handed over before it is in the list', async () => {
+  const listed = () => (rig.of('list').at(-1)!.list as Persisted[]).some((e) => e.infoHash === LATE)
+  rig.send(add(LATE, {}))
+  rig.send(add(NEXT, {}))
+  rig.send({ type: 'flush-resume', id: 7 })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect([rig.of('answer'), listed()]).toEqual([[], false])
+  late.known = true
+  await vi.waitFor(() => expect(rig.of('answer')).toEqual([{ type: 'answer', id: 7 }]))
+  expect(listed()).toBe(true)
+  // THE CONTROL: with nothing being added it is answered at once
+  rig.send({ type: 'flush-resume', id: 8 })
+  await vi.waitFor(() => expect(rig.of('answer')).toHaveLength(2), { timeout: 200 })
 })

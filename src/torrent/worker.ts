@@ -166,6 +166,9 @@ const init = async () => {
   self.addEventListener('online', () => recovery.retryNow(Date.now()))
 }
 
+/** Settles with the adds by file so far, which are outside the lane that a flush waits its turn in. */
+let fileAdds: Promise<unknown> = Promise.resolve()
+
 const handleMessage = async (session: Session, m: Message) => {
   try {
     if (m.type === 'add-magnet') {
@@ -394,8 +397,8 @@ const handleMessage = async (session: Session, m: Message) => {
       recovery.retry(m.handle, Date.now())
     } else if (m.type === 'flush-resume') {
       // answered only once saved, as the page then replaces this engine: a download that just completed would keep the
-      // blob of before its first piece
-      await Promise.all(handles.map(saveChanged))
+      // blob of before its first piece, and a .torrent still being added would be gone
+      await Promise.all([fileAdds, ...handles.map(saveChanged)])
       if (m.id !== undefined) post({ type: 'answer', id: m.id })
     } else if (m.type === 'watch') {
       // with a read length it is a reader advancing, held to a read's re-anchor test; without one, a seek
@@ -526,7 +529,11 @@ self.addEventListener('message', (e: MessageEvent) => {
     else post({ type: 'error', message: 'worker not initialized' })
     return
   }
-  if (UNQUEUED.has(m.type)) { void handleMessage(live, m); return }
+  if (UNQUEUED.has(m.type)) {
+    const run = handleMessage(live, m)
+    if (m.type === 'add-torrent-file') fileAdds = Promise.all([fileAdds, run])
+    return
+  }
   // on arrival, as a command may wait in the queue: an engine without this command never answers
   if (m.type === 'start-many') post({ type: 'answer', id: m.id, value: true })
   if (m.type === 'clear-list') resumingCommands.clear()

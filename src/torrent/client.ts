@@ -33,7 +33,7 @@ import { engineVpnState } from './vpn-status'
 import { onVpnStored, storeVpn, vpnOn } from './vpn-setting'
 import { hasStoredSeedingPolicy, normalizeSeedingPolicy, onSeedingPolicyStored, readSeedingPolicy } from './seeding-policy'
 import type { SeedingPolicy } from './seeding-policy'
-import { pageWorkRunning } from '../utils/page-work'
+import { ENGINE_STORE_MS, addRunning, pageWorkNeedsEngine } from '../utils/page-work'
 
 export type { Persisted, TorrentDetail }
 /** `healingLong`: healing with no listener up for a minute, by this page's clock, since the engine sends no time. */
@@ -758,10 +758,12 @@ export const getTorrentClient = (): TorrentClient => {
   const follower = vpnFollower({
     wanted: vpnOn,
     running: () => shared === client && client.owns() ? workerOnVpn : null,
-    busy: pageWorkRunning,
+    busy: pageWorkNeedsEngine,
     flush: async () => {
       client.hold()
-      if (client.started()) await client.ask({ type: 'flush-resume' }, FLUSH_TIMEOUT)
+      // an add that the engine has yet to store ends with it, so then it gets the longest that takes
+      const bound = await addRunning() ? ENGINE_STORE_MS : FLUSH_TIMEOUT
+      if (client.started()) await client.ask({ type: 'flush-resume' }, bound)
     },
     restart: async () => {
       if (workerOnVpn) await client.closeSockets()
