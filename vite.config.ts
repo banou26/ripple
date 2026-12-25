@@ -394,6 +394,8 @@ export default defineConfig((env) => ({
           name: 'unit',
           include: ['tests/**/*.test.{ts,tsx}'],
           exclude: ['tests/**/*.browser.test.{ts,tsx}'],
+          // the first test of a worker's file loads the whole engine module, over 5 s on a machine with other runs
+          testTimeout: 20_000,
         },
       },
       {
