@@ -336,7 +336,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     const selection = parseFileSelection(null, _fileIndex)
     return selection.kind === 'single' ? selection.index : undefined
   }, [_fileIndex])
-  const { snapshot, engineError, storageFull, unreadable, removed, fileIndex, read, readQuiet, prioritizeFrom } = usePlayerTorrent(magnet, named)
+  const { snapshot, engineError, storageFull, unreadable, removed, fileIndex, read, readQuiet } = usePlayerTorrent(magnet, named)
   const navigate = useNavigate()
   const prepare = usePrepare()
   useEmbedder((ask) => {
@@ -734,7 +734,6 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
         // Fail-fast and never prioritising: previews walk the whole file, and through playback's reader they would take the
         // download order from the bytes playback is blocked on
         thumbnailRead={readQuiet}
-        onSeek={(fraction) => { if (fileSize) prioritizeFrom(fraction * fileSize) }}
       >
         {/* inside the player, which in fullscreen shows nothing outside itself */}
         {vpn.answer && <div dir={dir} style={{ display: 'contents' }}><VpnWarning inline onAnswer={vpn.answer}/></div>}

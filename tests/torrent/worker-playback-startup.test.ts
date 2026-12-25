@@ -124,3 +124,25 @@ it('deadlines both pieces of a split Matroska index before the demuxer asks for 
   ], expect.objectContaining({ deadlines: true })))
   expect(rig.of('worker-error')).toEqual([])
 })
+
+it('fetches first what a read waits for just before the window, near the end of the film too', async () => {
+  const claimed = () => state.setStreamWindow.mock.lastCall![1].map(({ offset }) => offset)
+  const tail = splitIndex.totalSize - 1
+  state.read.mockImplementation(() => new Promise(() => {}))
+  const reads = (id: number, offset: number) => rig.send({ type: 'read', id, viewer: 'split', handle: 2, fileIndex: 0, offset, len: 2_500_000, partial: true })
+  rig.send({ type: 'watch', viewer: 'split', handle: 2, fileIndex: 0, fromOffset: 300_000_000 })
+  await vi.waitFor(() => expect(claimed()).toEqual([300_000_000, tail]))
+  reads(70, 299_000_000)
+  await vi.waitFor(() => expect(claimed()).toEqual([299_000_000, tail]))
+  // THE CONTROL: the window has what comes a little later
+  reads(71, 299_800_000)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(claimed()).toEqual([299_000_000, tail])
+
+  // one that ends in the last piece may be the index, so the window stays and its pieces are claimed beside it
+  rig.send({ type: 'watch', viewer: 'split', handle: 2, fileIndex: 0, fromOffset: 627_000_000 })
+  await vi.waitFor(() => expect(claimed()).toEqual([627_000_000, tail]))
+  reads(72, 626_200_000)
+  await vi.waitFor(() => expect(claimed()).toEqual([627_000_000, 626_200_000, tail]))
+  expect(rig.of('worker-error')).toEqual([])
+})

@@ -90,6 +90,14 @@ describe('shouldReanchor', () => {
     expect(shouldReanchor(span, 400 * pieceLength, 0, READ_SIZE)).toBe(true)
   })
 
+  it('takes a read that waits before the first piece of the window for a seek, however near it is', () => {
+    const head = 400 * pieceLength
+    expect(shouldReanchor(span, head, head - 1, READ_SIZE)).toBe(true)
+    // it has its bytes, or the window's first piece has them
+    expect(shouldReanchor(span, head, head - 1, READ_SIZE, true)).toBe(false)
+    expect(shouldReanchor(span, head + 5, head, READ_SIZE)).toBe(false)
+  })
+
   it('holds still for playback drifting forward inside the window', () => {
     const step = anchorStep(pieceLength)
     expect(shouldReanchor(span, 0, step - 1, READ_SIZE)).toBe(false)

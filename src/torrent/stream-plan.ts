@@ -22,7 +22,7 @@ export const windowPiecesFor = (pieceLength: number): number => {
 export const windowBytes = (pieceLength: number): number =>
   windowPiecesFor(pieceLength) * Math.max(0, pieceLength)
 
-/** How far from the plan a read is a seek. Smaller than the window, so a deadline always covers the playhead. */
+/** How far from the plan a read is a seek. Smaller than the window, so a deadline always covers a playhead that moves on. */
 export const anchorStep = (pieceLength: number): number =>
   Math.max(1, Math.floor(windowBytes(pieceLength) / 2))
 
@@ -35,15 +35,17 @@ export type FileSpan = { fileOffset: number, pieceLength: number, p1: number }
 
 /**
  * A read that ends in the file's last piece is the demuxer loading its index, not the playhead. Testing its start alone
- * lets a 2.5 MB read at the end through for every piece size below READ_SIZE.
+ * lets a 2.5 MB read at the end through for every piece size below READ_SIZE. The window has nothing before its first
+ * piece, so a read that waits there is a seek however near it is: its pieces came last, at one a second (2026-12-26).
  */
 export const shouldReanchor = (
   span: FileSpan,
   fromOffset: number,
   offset: number,
   len: number = READ_SIZE,
+  here = false,
 ): boolean => {
-  const lastByte = span.fileOffset + offset + Math.max(0, len - 1)
-  if (Math.floor(lastByte / span.pieceLength) >= span.p1) return false
-  return Math.abs(offset - fromOffset) >= anchorStep(span.pieceLength)
+  const pieceAt = (at: number) => Math.floor((span.fileOffset + at) / span.pieceLength)
+  if (pieceAt(offset + Math.max(0, len - 1)) >= span.p1) return false
+  return (!here && pieceAt(offset) < pieceAt(fromOffset)) || Math.abs(offset - fromOffset) >= anchorStep(span.pieceLength)
 }

@@ -680,11 +680,13 @@ export const anchorSequential = (viewer: string | undefined, h: number, fileInde
   const r = filePieceRange(h, fileIndex)
   if (!r) return
   const span = { fileOffset: r.file.offset, pieceLength: r.pieceLength, p1: r.p1 }
-  if (shouldReanchor(span, current.fromOffset, offset, len)) { watch(viewer, h, fileIndex, offset); return }
+  const here = hasBytes(h, fileIndex, offset, len)
+  if (shouldReanchor(span, current.fromOffset, offset, len, here)) { watch(viewer, h, fileIndex, offset); return }
   // A read of the index at the file's end. A partial read asks for one piece at a time, and no window covers these:
   // 14.6 s for the five of a 129 MB film, each after the one before it (Firefox 159, 2026-12-23).
   const asked = current.index ?? r.p1 * r.pieceLength - r.file.offset
-  if (offset - current.fromOffset < windowBytes(r.pieceLength) || offset >= asked || hasBytes(h, fileIndex, offset, len)) return
+  const ahead = offset - current.fromOffset
+  if ((ahead >= 0 && ahead < windowBytes(r.pieceLength)) || offset >= asked || here) return
   current.index = offset
   applyViewing(h)
 }

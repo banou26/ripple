@@ -39,7 +39,6 @@ const torrent = (over: Partial<PlayerTorrent> = {}): PlayerTorrent => ({
   fileIndex: 0,
   read: async () => new ArrayBuffer(0),
   readQuiet: async () => new ArrayBuffer(0),
-  prioritizeFrom: () => {},
   ...over,
 } as PlayerTorrent)
 

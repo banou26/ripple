@@ -25,6 +25,7 @@ const env = vi.hoisted(() => ({
   available: false,
   account: null as string | null,
   files: new Map<string, string>(),
+  watch: vi.fn(),
 }))
 
 vi.mock('@fkn/lib', () => ({
@@ -50,8 +51,9 @@ vi.mock('../../src/utils/framed', () => ({ isFramed: () => env.framed }))
 vi.mock('../../src/torrent/use-reachability', () => ({ useReachability: () => null, useEngineTransport: () => null }))
 vi.mock('../../src/torrent/use-quota', () => ({ useQuota: () => null }))
 vi.mock('../../src/router/embedder', () => ({ useEmbedder: () => {}, tellPicked: () => {} }))
-vi.mock('../../src/torrent/client', () => ({
-  getTorrentClient: () => ({
+vi.mock('../../src/torrent/client', () => {
+  // one for the page, as the real one: a new one with each render would let go of the torrent
+  const client = {
     newViewerId: () => 'v1',
     addMagnet: () => {},
     onStorageUnavailable: () => () => {},
@@ -59,11 +61,11 @@ vi.mock('../../src/torrent/client', () => ({
     onStorageFull: (cb: NonNullable<typeof env.full>) => { env.full = cb; return () => {} },
     onState: (cb: NonNullable<typeof env.state>) => { env.state = cb; return () => {} },
     onEngineReset: () => () => {},
-    watch: () => {},
+    watch: env.watch,
     unwatch: () => {},
-  }),
-  setVpn: () => {},
-}))
+  }
+  return { getTorrentClient: () => client, setVpn: () => {} }
+})
 
 const film = (ephemeral: boolean): TorrentSnapshot => ({
   handle: 2,
@@ -135,6 +137,18 @@ it('keeps a framed temporary film\'s source when only the person\'s own download
   env.full!('kept')
   await expect.element(tab.getByText('Out of storage space. Remove a download in Ripple to free room.')).toBeInTheDocument()
   await tab.unmount()
+})
+
+// The player says where the viewer jumped to as a share of the film's time. A place in the file made from that lies past the
+// key frame the player starts at, and it came after the read of that key frame, whose pieces then came last.
+it('leaves it to the reads to say where a film is read after a jump', async () => {
+  const screen = await mount()
+  env.state!([film(true)])
+  await expect.poll(() => latest()?.size).toBe(FILE.size)
+  env.watch.mockClear()
+  latest().onSeek?.(0.5)
+  expect(env.watch).not.toHaveBeenCalled()
+  await screen.unmount()
 })
 
 it('keeps session alwaysShowSubtitles when a remote subtitleLanguage update arrives', async () => {

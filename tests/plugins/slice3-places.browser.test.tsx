@@ -53,7 +53,6 @@ vi.mock('../../src/torrent/use-player-torrent', () => ({
     },
     read: async () => new ArrayBuffer(0),
     readQuiet: async () => new ArrayBuffer(0),
-    prioritizeFrom: () => {},
     fileIndex: 0,
     engineError: null,
     unreadable: playerMock.unreadable,

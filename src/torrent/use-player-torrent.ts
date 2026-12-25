@@ -23,7 +23,6 @@ export type PlayerTorrent = {
   fileIndex: number
   read: (offset: number, size: number) => Promise<ArrayBuffer>
   readQuiet: (offset: number, size: number) => Promise<ArrayBuffer>
-  prioritizeFrom: (offset: number) => void
 }
 
 /** How long a read waits for the next engine to list the torrent. Above the 8 s an engine gives its port reservation. */
@@ -201,10 +200,5 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
 
   const readQuiet = (offset: number, size: number) => readAt(offset, size, false)
 
-  const prioritizeFrom = (offset: number) => {
-    const handle = handleRef.current
-    if (handle != null) client.watch(viewerRef.current, handle, fileIndex, Math.max(0, Math.floor(offset)))
-  }
-
-  return { snapshot: currentSnapshot, engineError, storageFull: stopsTorrent(storageFull, currentSnapshot?.ephemeral), unreadable: !magnet || !readableMagnet(magnet), removed, fileIndex, read, readQuiet, prioritizeFrom }
+  return { snapshot: currentSnapshot, engineError, storageFull: stopsTorrent(storageFull, currentSnapshot?.ephemeral), unreadable: !magnet || !readableMagnet(magnet), removed, fileIndex, read, readQuiet }
 }
