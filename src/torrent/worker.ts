@@ -27,7 +27,7 @@ import {
   clearList,
 } from './worker-list'
 import { sessionLimits, setSessionLimits, switchesByHandle, startTotals, writeTotals, wantLimits, setSwitches } from './worker-entry'
-import { resumeSaved, savedFrom, keepTorrentFile, isPrivateEntry, resumeInFlight, persistResume, saveChanged, saveFinished } from './worker-resume'
+import { resumeSaved, keepTorrentFile, isPrivateEntry, resumeInFlight, persistResume, saveChanged, saveDownloads, saveFinished } from './worker-resume'
 import { reading, READ_LEASE_MS, dropReader, readMagnet } from './worker-magnet'
 import { pollPeers, withWebrtcTrackers, webrtc, closeSockets, findWebrtcPeers, observeSwarms } from './worker-peers'
 import { seedingPolicy, setSeedingPolicy, applySeedingPolicy } from './worker-seeding'
@@ -148,16 +148,11 @@ const init = async () => {
     pollPeers(session, now)
 
     postState()
+    saveDownloads(session, now)
     saveFinished(session, now)
   }, 500)
 
-  setInterval(() => {
-    for (const h of handles) {
-      const st = session.status(h)
-      if (st?.state === 3 && resumeSaved.get(h) !== savedFrom(st)) void persistResume(h)
-    }
-    writeTotals(session)
-  }, 15000)
+  setInterval(() => writeTotals(session), 15_000)
 
   setInterval(() => { void runStorageBudget() }, EVICT_INTERVAL_MS)
   void runStorageBudget()

@@ -125,11 +125,30 @@ export const persistResume = async (h: number): Promise<ResumeResult> => {
 // for a change to be saved: a save under way was asked before it, and a second is refused while that one runs
 export const saveChanged = async (h: number) => { await resumeInFlight.get(h); await persistResume(h) }
 
+const SAVE_MS = 15_000
+// When each download is saved next. The first saves follow closely, as a page reloaded soon after an add goes on from the
+// last one: with none it waits for a peer to send the file list again, then hashes the whole torrent, what is not there
+// included (2 s and 1.7 s for 1 GB, headless Chromium, 2026-12-25).
+const nextSave = byHandle<{ at: number, wait: number }>()
+/** For one added from its saved state, so that a start does not save the whole library. */
+export const cameBack = (h: number) => { nextSave.set(h, { at: Date.now() + SAVE_MS, wait: SAVE_MS }) }
+
+export const saveDownloads = (live: Session, now: number) => {
+  for (const h of handles) {
+    const st = live.status(h)
+    if (st?.state !== 3) continue
+    const { at, wait } = nextSave.get(h) ?? { at: now, wait: 1_000 }
+    if (now < at) continue
+    nextSave.set(h, { at: now + wait, wait: Math.min(wait * 2, SAVE_MS) })
+    if (resumeSaved.get(h) !== savedFrom(st)) void persistResume(h)
+  }
+}
+
 export const saveFinished = (live: Session, now: number) => {
   for (const h of handles) {
     const st = live.status(h)
     // Again when its pause changes too, though a finished torrent's pieces do not: the blob carries `paused`, so one
-    // parked as cache and then kept would come back stopped on every load. The 15 s saver below is for state 3 alone.
+    // parked as cache and then kept would come back stopped on every load.
     if (!st || (st.state !== 4 && st.state !== 5) || resumeSaved.get(h) === savedFrom(st) || resumeInFlight.has(h)) continue
     const retry = resumeRetry.get(h)
     if (retry && now < retry.at) continue

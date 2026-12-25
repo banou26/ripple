@@ -71,8 +71,8 @@ vi.mock('libtorrent-wasm', async () => {
       resumeTorrent: () => {},
       bitfield: (h: number) => (h === 1 ? state.bitfield : null),
       setDownloadLimit: (h: number, limit: number) => { state.limits.push([h, limit]) },
-      saveResumeData: async () => {
-        state.events.push(['save'])
+      saveResumeData: async (h: number) => {
+        if (h === 1) state.events.push(['save'])
         if (state.saveFails) throw new Error('save timed out')
         return new Uint8Array([1])
       },
@@ -133,6 +133,9 @@ const windowed = () => {
 
 const drops = () => state.events.filter(([what]) => what === 'drop').map(([, chunk]) => chunk)
 const chunks = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+/** What happened to `chunk`, and the saves of the film among it, from the moment it was given up. */
+const of = (chunk: number) => state.events.slice(state.events.findIndex(([what, at]) => what === 'forget' && at === chunk))
+  .filter(([, at]) => at === undefined || at === chunk)
 const LAST = FILM / C - 1
 
 describe('a cache film bigger than a fixed ceiling', () => {
@@ -186,8 +189,7 @@ describe('a cache film bigger than a fixed ceiling', () => {
     // the six farthest from the reader: the room is 10 GiB less the margin and a MiB, so 155 chunks
     // of it can be held, and the stretch wants 21
     await vi.waitFor(() => expect(drops()).toEqual(chunks(334, 340)))
-    expect(state.events.filter(([, chunk]) => chunk === undefined || chunk === 339))
-      .toEqual([['forget', 339], ['save'], ['forget', 339], ['drop', 339]])
+    expect(of(339)).toEqual([['forget', 339], ['save'], ['forget', 339], ['drop', 339]])
   })
 
   it('keeps a chunk whose piece came back between the save and the delete', async () => {

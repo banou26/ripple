@@ -215,7 +215,8 @@ it('takes one the library keeps before its metadata out of upload mode', async (
   engine.withMeta.add(KEPT)
   await vi.waitFor(() => expect(of(KEPT)).toContain('upload off'), { timeout: 2_000 })
   await pumps(1)
-  expect(of(KEPT)).toEqual(['upload on', 'past the queue', 'back in the queue', 'upload off'])
+  // saved only once out of it, or a reload would bring it back stuck
+  expect(of(KEPT)).toEqual(['upload on', 'past the queue', 'back in the queue', 'upload off', 'save plain'])
 })
 
 // the person's resume outranks the park of a temporary torrent nobody watches
@@ -254,6 +255,6 @@ it('forgets the hold of one removed, so the same hash added again saves its resu
   await vi.waitFor(() => expect(engine.registered.has(h)).toBe(true))
   rig.send({ type: 'pause', handle: h })
   await vi.waitFor(() => expect(of(REMOVED)).toContain('save plain'), { timeout: 2_000 })
-  expect(of(REMOVED).filter((line) => line.startsWith('save'))).toEqual(['save plain'])
+  expect(of(REMOVED)).not.toContain('save in upload mode')
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 })

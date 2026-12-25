@@ -51,7 +51,7 @@ vi.mock('libtorrent-wasm', async () => {
       resumeTorrent: () => {},
       setDownloadLimit: () => {},
       bitfield: (h: number) => (h === 1 ? { numPieces: FILM / PIECE, pieceLength: PIECE, length: FILM, pieces: state.pieces } : null),
-      saveResumeData: async () => { state.events.push(['save']); return new Uint8Array([1]) },
+      saveResumeData: async (h: number) => { if (h === 1) state.events.push(['save']); return new Uint8Array([1]) },
       read: () => new Promise(() => {}),
       forgetPieces: (_h: number, pieces: Iterable<number>) => {
         const list = [...pieces]
@@ -105,6 +105,9 @@ const pass = async () => {
 }
 const drops = () => state.events.filter(([what]) => what === 'drop').map(([, chunk]) => chunk)
 const chunks = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+/** What happened to `chunk`, and the saves of the film among it, from the moment it was given up. */
+const of = (chunk: number) => state.events.slice(state.events.findIndex(([what, at]) => what === 'forget' && at === chunk))
+  .filter(([, at]) => at === undefined || at === chunk)
 
 describe('a temporary film that holds every piece, watched through a window', () => {
   it('keeps its slack, and forgets it once the film is no longer a seed', async () => {
@@ -142,8 +145,7 @@ describe('a temporary film that holds every piece, watched through a window', ()
     state.chunks = [...chunks(0, 20), ...chunks(200, 340), LAST]
     await pass()
     await vi.waitFor(() => expect(drops()).toEqual(chunks(334, 340)))
-    expect(state.events.filter(([, chunk]) => chunk === undefined || chunk === 339))
-      .toEqual([['forget', 339, PER_CHUNK], ['save'], ['forget', 339, 0], ['drop', 339]])
+    expect(of(339)).toEqual([['forget', 339, PER_CHUNK], ['save'], ['forget', 339, 0], ['drop', 339]])
 
     // the window wants none of what went, so nothing of it is fetched and given back again
     const want = state.keeps.at(-1) as { start: number, end: number }[]

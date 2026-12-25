@@ -32,6 +32,7 @@ import { findWebrtcPeers } from './worker-peers'
 import { reservedHashes, runStorageBudget } from './worker-space'
 import { needsPriorityReset, setPlan, wantAll, activeViewers, applyViewing } from './worker-viewing'
 import { folderUnchecked, needed } from './worker-own-files'
+import { cameBack } from './worker-resume'
 import { postState } from './worker-report'
 
 /**
@@ -126,6 +127,7 @@ export const restoreList = async (session: Session) => {
         return
       }
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
+      if (resumed) cameBack(h)
       if (isNativeSavePath(savePath)) {
         folderUnchecked.add(h)
         if (resumed && written) writtenByPath.set(savePath, written)
