@@ -258,6 +258,12 @@ export type EngineClient = TorrentClient & {
   ended: () => { type: 'storage-unavailable' | 'fatal', message?: string } | null
   useTransport: (factory: TransportFactory, owns: boolean) => void
   /**
+   * Until `release`, an engine about to be replaced is sent nothing that the next one can do: it would wait behind the
+   * save of its resume data and end with it, after the page said it was done.
+   */
+  hold: () => void
+  release: () => void
+  /**
    * The relay keeps a worker's sockets when the worker is only ended. Sent past the gate: an engine still starting may
    * hold its port already. Resolves within 1.5 s and never rejects.
    */
@@ -300,6 +306,10 @@ const workerTransport: TransportFactory = (host: TransportHost): Transport => {
     },
   }
 }
+
+/** Whether a command is for the engine of its moment alone: its handles, what it is asked, and its own save. */
+const endsWithEngine = (type: unknown) =>
+  isSessionScoped(type) || type === 'flush-resume' || (typeof type === 'string' && ASKS.has(type))
 
 /** Exported for tests only: the app takes its one client from `getTorrentClient`. */
 export const createTorrentClient = (): EngineClient => {
@@ -380,6 +390,13 @@ export const createTorrentClient = (): EngineClient => {
   // Bumped by every reset, so a command that waited in the gate can tell that its engine is gone.
   let epoch = 0
 
+  let held: (() => void)[] | null = null
+  const release = () => {
+    const waiting = held ?? []
+    held = null
+    for (const attempt of waiting) attempt()
+  }
+
   // Whether this engine has sent a `state`, the only message that names handles. Until then, every handle a page holds
   // is its predecessor's: the worker posts its stored list before its engine has started.
   let listed = false
@@ -428,6 +445,7 @@ export const createTorrentClient = (): EngineClient => {
     const aimed = listed
     const attempt = () => {
       if (fatal) return
+      if (held && !endsWithEngine(msg?.type)) { held.push(attempt); return }
       if (!started) { gate.wait(attempt); return }
       // sent on, it would act on whichever torrent the new engine gave that number, and `remove` deletes files
       if ((epoch !== issued || !aimed) && isSessionScoped(msg?.type)) {
@@ -588,6 +606,8 @@ export const createTorrentClient = (): EngineClient => {
     owns: () => owned,
     sendRaw: (msg) => send(msg),
     ask,
+    hold: () => { held ??= [] },
+    release,
     useTransport: (factory, owns) => {
       const previous = transport
       // Taken before the reset: what this tab asked for while it had no leader, such as the addMagnet of `/watch`, would
@@ -735,17 +755,21 @@ export const getTorrentClient = (): TorrentClient => {
     client.useTransport(workerTransport, true)
   }
 
-  followVpn = vpnFollower({
+  const follower = vpnFollower({
     wanted: vpnOn,
     running: () => shared === client && client.owns() ? workerOnVpn : null,
     busy: pageWorkRunning,
-    flush: async () => { if (client.started()) await client.ask({ type: 'flush-resume' }, FLUSH_TIMEOUT) },
+    flush: async () => {
+      client.hold()
+      if (client.started()) await client.ask({ type: 'flush-resume' }, FLUSH_TIMEOUT)
+    },
     restart: async () => {
       if (workerOnVpn) await client.closeSockets()
       startEngine()
     },
   })
-  const follow = followVpn
+  // to the new engine, or to the old one when the choice went back while it saved
+  const follow = followVpn = () => follower().finally(client.release)
   stopFollowingVpn = onVpnStored(() => { void follow() })
 
   // a page without Web Locks has no storage for the engine either: it starts only to say so

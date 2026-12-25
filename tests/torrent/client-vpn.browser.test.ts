@@ -145,6 +145,64 @@ it('lets a running engine write its resume data first, for 2 s at most', async (
   expect(alive()).toHaveLength(1)
 })
 
+const typesOf = (worker: FakeWorker) => worker.posted.map((message) => message.type)
+const answerFlush = (worker: FakeWorker) => worker.say({ type: 'answer', id: worker.posted.find((message) => message.type === 'flush-resume')!.id })
+const MAGNET = 'magnet:?xt=urn:btih:' + 'a'.repeat(40)
+
+// the page says "Magnet added" as it sends one
+it('gives the next engine what is asked for while the old one writes its resume data', async () => {
+  const client = getTorrentClient()
+  const first = FakeWorker.made[0]!
+  first.say({ type: 'ready' })
+  first.say({ type: 'state', torrents: [] })
+  const off = setVpn(false)
+  await vi.waitFor(() => expect(typesOf(first)).toContain('flush-resume'))
+  client.addMagnet(MAGNET)
+  // a handle says nothing to the next engine, so this one may still do it
+  client.pause(1)
+  await vi.waitFor(() => expect(typesOf(first)).toContain('pause'))
+  answerFlush(first)
+  await off
+  expect(typesOf(first)).not.toContain('add-magnet')
+  const second = FakeWorker.made[1]!
+  second.say({ type: 'ready' })
+  await vi.waitFor(() => expect(second.posted).toContainEqual(expect.objectContaining({ type: 'add-magnet', magnet: MAGNET })))
+  expect(typesOf(second)).not.toContain('pause')
+  // THE CONTROL: from then on it is sent what is asked for at once
+  client.reserveStorage('b'.repeat(40), true)
+  await vi.waitFor(() => expect(typesOf(second)).toContain('reserve-storage'))
+})
+
+it('keeps what waited for an engine from one that is ready only as it is ended', async () => {
+  const client = getTorrentClient()
+  const starting = FakeWorker.made[0]!
+  FakeWorker.closes = false
+  client.addMagnet(MAGNET)
+  const off = setVpn(false)
+  await vi.waitFor(() => expect(typesOf(starting)).toContain('close-sockets'))
+  starting.say({ type: 'ready' })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  starting.say({ type: 'answer', id: starting.posted.find((message) => message.type === 'close-sockets')!.id })
+  await off
+  expect(typesOf(starting)).not.toContain('add-magnet')
+  FakeWorker.made[1]!.say({ type: 'ready' })
+  await vi.waitFor(() => expect(typesOf(FakeWorker.made[1]!)).toContain('add-magnet'))
+})
+
+it('gives it to the engine that stays when the choice goes back while it saves', async () => {
+  const client = getTorrentClient()
+  const only = FakeWorker.made[0]!
+  only.say({ type: 'ready' })
+  const off = setVpn(false)
+  await vi.waitFor(() => expect(typesOf(only)).toContain('flush-resume'))
+  client.addMagnet(MAGNET)
+  const on = setVpn(true)
+  answerFlush(only)
+  await Promise.all([off, on])
+  expect(alive()).toEqual([only])
+  await vi.waitFor(() => expect(typesOf(only)).toContain('add-magnet'))
+})
+
 // the relay keeps a worker's sockets until they are closed, and ending a worker closes none
 it('has an engine behind the relay close what it holds there before it is ended, one still starting too, for 1.5 s at most', async () => {
   getTorrentClient()
