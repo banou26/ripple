@@ -4,12 +4,11 @@
 // only this can show is the embed page serving the player it actually renders, source and all.
 //
 // Sintel is used because it carries a webseed, so the run does not depend on a swarm being alive.
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
+import { loadMediaPlayer } from './embedder'
+
 const SINTEL = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451&ws=https%3A%2F%2Fwebtorrent.io%2Ftorrents%2F'
-const HARNESS = 'test-results/remote-harness/remote-harness.js'
 
 type Snapshot = { paused: boolean, time: number, rate: number, ready: boolean, duration: number }
 
@@ -18,16 +17,10 @@ type Snapshot = { paused: boolean, time: number, rate: number, ready: boolean, d
 // nobody is at the machine.
 test.use({ headless: false })
 
-test.beforeAll(() => { execFileSync('node', ['scripts/bundle-remote-harness.mjs'], { stdio: 'inherit' }) })
-
 test('the embed serves its player to the page that frames it', async ({ page, baseURL }) => {
   test.setTimeout(180_000)
   await page.goto('/legal')
-  // Served at a same-origin url rather than injected inline: the page's CSP admits scripts from
-  // 'self' only, and a module script also runs deferred, so the global is waited for.
-  await page.route('**/remote-harness.js', route => route.fulfill({ body: readFileSync(HARNESS, 'utf8'), contentType: 'text/javascript' }))
-  await page.addScriptTag({ url: '/remote-harness.js', type: 'module' })
-  await page.waitForFunction(() => typeof window.mediaPlayer === 'function', null, { timeout: 10_000 })
+  await loadMediaPlayer(page)
 
   // Index 5 is the video.
   const src = `${baseURL}/watch?magnet=${Buffer.from(SINTEL).toString('base64')}&fileIndex=5`

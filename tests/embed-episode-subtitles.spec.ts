@@ -2,16 +2,16 @@
 // over @banou/media-player/remote on Ripple's /watch embed route.
 import type { Frame, FrameLocator, Page } from '@playwright/test'
 
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { loadMediaPlayer } from './embedder'
 import { expect, test } from './offline'
 import { linkParams } from '../src/router/path'
 
 const MAGNET = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel'
 const SRC = `/watch?${new URLSearchParams({ magnet: Buffer.from(MAGNET).toString('base64') })}`
-const HARNESS = 'test-results/remote-harness/remote-harness.js'
 const TENANT_CSP = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; base-uri 'self'"
 const NAME = 'External.Subtitles.Episode.mkv'
 
@@ -136,21 +136,9 @@ const openSubtitles = async (page: Page, ripple: FrameLocator) => {
   await expect(trackMenu(ripple)).toBeVisible()
 }
 
-const loadHarness = async (page: Page) => {
-  await page.route('**/remote-harness.js', (route) =>
-    route.fulfill({ body: readFileSync(HARNESS, 'utf8'), contentType: 'text/javascript' }),
-  )
-  await page.addScriptTag({ url: '/remote-harness.js', type: 'module' })
-  await page.waitForFunction(() => typeof window.mediaPlayer === 'function', null, { timeout: 10_000 })
-}
-
-test.beforeAll(() => {
-  execFileSync('node', ['scripts/bundle-remote-harness.mjs'], { stdio: 'inherit' })
-})
-
 test('an embedder sets previousEpisode and nextEpisode and receives step requests beside Play/Pause', async ({ page }) => {
   await page.goto('/legal')
-  await loadHarness(page)
+  await loadMediaPlayer(page)
   await page.evaluate(async (src) => {
     const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src, allow: 'autoplay' })
     Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: 'none' })
@@ -225,7 +213,7 @@ test('an embedder sets previousEpisode and nextEpisode and receives step request
 
 test('an embedder sets sourceSwitch and browseSubtitles and receives requests over @banou/media-player/remote', async ({ page }) => {
   await page.goto('/legal')
-  await loadHarness(page)
+  await loadMediaPlayer(page)
   await page.evaluate(async (src) => {
     const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src, allow: 'autoplay' })
     Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: 'none' })
@@ -327,7 +315,7 @@ test('an embedder pushes external SRT and ASS subtitles, serves subtitleloadrequ
     const watchHref = new URL((await link.getAttribute('href'))!, page.url()).href
 
     await page.goto('/legal')
-    await loadHarness(page)
+    await loadMediaPlayer(page)
     await page.evaluate(async ({ src, srt, ass }) => {
       const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src, allow: 'autoplay' })
       Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: 'none' })

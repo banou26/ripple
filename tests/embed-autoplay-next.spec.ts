@@ -5,20 +5,15 @@
 // next-in-place.spec.ts.
 import type { FrameLocator, Page } from '@playwright/test'
 
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-
+import { loadMediaPlayer } from './embedder'
 import { expect, test } from './offline'
 import { linkParams } from '../src/router/path'
 
 const MAGNET = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel'
 const SRC = `/watch?${new URLSearchParams({ magnet: Buffer.from(MAGNET).toString('base64') })}`
-const HARNESS = 'test-results/remote-harness/remote-harness.js'
 
 type Root = Page | FrameLocator
 type Embedder = Window & { player: ReturnType<Window['mediaPlayer']> & { autoplayNext: boolean | null }, heard: (boolean | null)[] }
-
-test.beforeAll(() => { execFileSync('node', ['scripts/bundle-remote-harness.mjs'], { stdio: 'inherit' }) })
 
 const menu = (root: Root) => root.locator('.popover.menu')
 const autoplaySwitch = (root: Root) => menu(root).locator('[role="switch"]', { hasText: 'Autoplay next episode' })
@@ -29,9 +24,7 @@ const openSettings = async (root: Root) => {
 
 test('the page framing /watch shows the player its autoplay switch, hears it flipped, and sets it once for every file', async ({ page }) => {
   await page.goto('/legal')
-  await page.route('**/remote-harness.js', route => route.fulfill({ body: readFileSync(HARNESS, 'utf8'), contentType: 'text/javascript' }))
-  await page.addScriptTag({ url: '/remote-harness.js', type: 'module' })
-  await page.waitForFunction(() => typeof window.mediaPlayer === 'function', null, { timeout: 10_000 })
+  await loadMediaPlayer(page)
   await page.evaluate(async (src) => {
     const frame = Object.assign(document.createElement('iframe'), { id: 'ripple', src, allow: 'autoplay' })
     Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: 'none' })
