@@ -188,6 +188,8 @@ export const fakeSession = (over: Partial<Record<string, unknown>> = {}): FakeSe
     pieceAvailability: () => null,
     dhtNodes: () => 0,
     setPriorities: () => {},
+    prioritizePieces: () => {},
+    hasStreamWindow: () => false,
     setFlags: () => {},
     // an add's limits go to the engine with it
     setDownloadLimit: () => {},

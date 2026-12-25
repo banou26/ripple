@@ -86,3 +86,15 @@ it('keeps what is still to come, and everything once the save is over', async ()
   await arrives(h, hash, 2)
   expect(drops(hash)).toHaveLength(given)
 }, 60_000)
+
+it('does not call the browser full over a file it has yet to come to', async () => {
+  const hash = 'd'.repeat(40)
+  const h = await add(hash, { sizes: [EPISODE, EPISODE, EPISODE], chunks: [chunks(0, WHOLE), chunks(0, 8), []] })
+  saves(h, [0, 1, 2])
+  // the browser took less than it had said, while the save still writes the first
+  state.refused.set(h, 1)
+  await pass()
+  expect(full()).toEqual([])
+  expect(await arrives(h, hash, 1), 'the save came to it').toBe(true)
+  expect(full()).toEqual([])
+}, 60_000)

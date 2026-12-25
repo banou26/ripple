@@ -1,7 +1,7 @@
 // How a first watch's window is planned: on the pump that brings the layout, not the next 500 ms pass, with a band of
 // exactly the first read's pieces and the file's tail. The band's last piece joins on the drain that brings those
-// pieces in; a seek, a second viewer, a save and a prepared file are planned whole at once, and so is the index at the
-// file's end once the player reads it.
+// pieces in; a seek, a second viewer and a prepared file are planned whole at once, and so is the index at the file's end
+// once the player reads it.
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
@@ -17,6 +17,7 @@ const engine = vi.hoisted(() => ({
   held: new Map<number, Set<number>>(),
   reads: [] as { handle: number, pieces: number[], answer: () => void }[],
   setStreamWindow: vi.fn((_handle: number, _claims: unknown[], _opts: unknown) => true),
+  prioritizePieces: vi.fn(),
 }))
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10_000_000_000 }) })
 const SIZE = 60_000_000
@@ -49,6 +50,7 @@ vi.mock('libtorrent-wasm', async () => {
       files: (h: number) => engine.listed.has(h) ? LAYOUT : null,
       bitfield: (h: number) => engine.listed.has(h) ? { numPieces: 115, pieceLength: 524_288, length: 115, pieces: bits(h) } : null,
       setStreamWindow: engine.setStreamWindow,
+      prioritizePieces: engine.prioritizePieces,
       clearStreamWindow: () => {},
       pauseTorrent: () => {},
       cancelPieceRequests: () => {},
@@ -58,7 +60,7 @@ vi.mock('libtorrent-wasm', async () => {
       }),
     }),
     offlineHost: () => ({ net: {}, dgram: {} }),
-    PRIORITY: { skip: 0 },
+    PRIORITY: { skip: 0, normal: 4 },
     TORRENT_FLAG: { uploadMode: 1 },
   }
 })
@@ -141,11 +143,11 @@ it('plans a seek whole at once, though the first read\'s pieces are not in', asy
   expect(rig.of('worker-error')).toEqual([])
 }, 10_000)
 
-it('plans a save\'s first claim whole', async () => {
+it('plans no band for a save, which reads its file in order', async () => {
   await firstWatch(4, { viewer: 'save-4', bulk: true })
   engine.arriving.listed.add(4)
-  await vi.waitFor(() => expect(plansOf(4).length).toBeGreaterThan(0))
-  expect(plansOf(4)[0]).toEqual([4, [HEAD], expect.objectContaining({ windowPieces: 6, deadlines: false })])
+  await vi.waitFor(() => expect(engine.prioritizePieces).toHaveBeenCalledWith(4, new Uint8Array(115).fill(4)))
+  expect(plansOf(4)).toEqual([])
 }, 10_000)
 
 it('plans a prepared file\'s first claim whole, so its tail band reaches the last piece', async () => {

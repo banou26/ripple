@@ -20,7 +20,7 @@ import {
 } from './worker-state'
 import { loadList, patchList, forgetPlaces } from './worker-list'
 import { isIdbFull, withIdbRetry, resumeInFlight } from './worker-resume'
-import { resolveAutoViewers, windows, roomByHandle, tooBig, giving, claimedFiles, onlyViewed, leftBehind, activeViewers, replan } from './worker-viewing'
+import { resolveAutoViewers, windows, roomByHandle, tooBig, giving, claimsOn, onlyViewed, leftBehind, activeViewers, replan } from './worker-viewing'
 
 // What kept downloads may grow browser storage by, as the last budget pass measured it, against every write's growth
 // since: one write into a sparse file can take gigabytes. A temporary torrent's is never refused.
@@ -108,8 +108,9 @@ const owedByViewers = async (space: Space, cold: { evictable: EvictionCandidate[
       watched.push({ ...await measure(fileIndex), cache: windowable && fileIndex === player?.fileIndex, chunkBytes })
     }
     const refusal = live.refusedFile(files.storageIndex)
-    // the record outlives the claim, and a file left behind owes nothing for a write nothing makes
-    if (refusal !== undefined && !(onlyViewed(h) && !claimedFiles(h).has(refusal))) refused.push(await measure(refusal))
+    // the record outlives the claim, and a file left behind, or one a save has yet to come to, owes nothing for a write
+    // nothing makes
+    if (refusal !== undefined && !(onlyViewed(h) && !claimsOn(h).some((v) => v.fileIndex === refusal))) refused.push(await measure(refusal))
     const gone = leftBehind(h)
     let spare = 0
     // a chunk that stays is counted whole, so this is never more than the drop gives back

@@ -169,7 +169,7 @@ const keepSlackMissing = (h: number) => {
   if (held.length * 2 >= w.slack.end - w.slack.start) session?.forgetPieces(h, held)
 }
 
-const claimsOn = (h: number) => [...viewers.get(h)?.values() ?? []]
+export const claimsOn = (h: number) => [...viewers.get(h)?.values() ?? []]
 
 export const claimedFiles = (h: number) => new Set(claimsOn(h).flatMap((v) => [v.fileIndex, ...v.needs ?? []]))
 
@@ -339,19 +339,21 @@ export const deleteOwn = async (h: number) => {
   }
 }
 
+const wantFiles = (live: Session, h: number, files: TorrentFiles, plan: { wanted?: number[], firstLast?: boolean }) =>
+  live.prioritizePieces(h, piecePlan({
+    files: files.files,
+    pieceLength: files.pieceLength,
+    numPieces: Math.ceil(files.totalSize / files.pieceLength),
+    ...plan,
+  }))
+
 /** Writes the ordinary map too: a plan back to every file has to undo the skips of the one before it. */
 const applyPiecePlan = (h: number) => {
   const plan = planByHandle.get(h)
   if (!session || !plan) return
   const files = session.files(h)
   if (!files) return
-  session.prioritizePieces(h, piecePlan({
-    files: files.files,
-    pieceLength: files.pieceLength,
-    numPieces: Math.ceil(files.totalSize / files.pieceLength),
-    wanted: plan.wanted,
-    firstLast: plan.firstLast,
-  }))
+  wantFiles(session, h, files, plan)
   splitTails(h)
 }
 
@@ -438,6 +440,26 @@ export const hasStreamWindow = (h: number, files: TorrentFiles | null, active: V
 
 // how far before its end a Matroska file's index is looked for
 const MATROSKA_TAIL_BYTES = 1024 * 1024
+
+/**
+ * Every file a save has yet to read, as far as the room allows. With one at a time nothing wanted was missing at the end
+ * of each, and the engine drops its seeds then: a folder of 40 KB photos came from one sharer at one a minute (2026-12-25).
+ */
+const planSaves = (live: Session, h: number, files: TorrentFiles, saves: Viewer[]) => {
+  let room = roomLeft()
+  const wanted: number[] = []
+  for (const { fileIndex, needs = [fileIndex] } of saves) {
+    for (const i of needs) {
+      if (!hasBytes(h, i, 0, Infinity)) room -= files.files[i]?.size ?? 0
+      if (room < 0 && i !== fileIndex) break
+      wanted.push(i)
+    }
+  }
+  // a player's, whose deadlines outlive it
+  if (live.hasStreamWindow(h)) live.clearStreamWindow(h)
+  wantFiles(live, h, files, { wanted })
+  live.setFlags(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
+}
 
 export const applyViewing = (h: number) => {
   if (!session) return
@@ -535,7 +557,9 @@ export const applyViewing = (h: number) => {
     ? players.map(({ fileIndex }) => files.files[fileIndex])
       .flatMap((file) => file?.size ? [piecesOf({ ...file, pieceLength: files.pieceLength }, 0, file.size)] : [])
     : undefined)
-  const planned = session.setStreamWindow(h, claims, {
+  const saved = !window && active.every((viewer) => viewer.bulk)
+  if (saved) planSaves(session, h, files, active)
+  const planned = saved || session.setStreamWindow(h, claims, {
     unclaimedPriority: PRIORITY.skip,
     windowPieces: first ? first.end - first.start : windowPiecesFor(files.pieceLength),
     deadlineStepMs: deadlineStepMsFor(files.pieceLength, session.status(h)?.downloadRate || 3_000_000),

@@ -8,6 +8,7 @@
  * the STUN host and FKN's own hosts are all out of reach.
  */
 import type { BrowserContext, Page } from '@playwright/test'
+import { stat } from 'node:fs/promises'
 
 import { expect, grantLoopbackPeers, test } from './offline'
 
@@ -29,10 +30,12 @@ type Row = { infoHash: string, progress: number, state: number | null, numPeers:
 type Seen = { transports: string[], rows: Row[], fatal: string[], made: number, engines: number }
 
 const FILE = { name: 'film.mkv', bytes: 6_000_000 }
+// beside it in the folder, less than a piece each
+const PHOTOS = 12
 const PIECE = 64 * 1024
 
 /** Runs in the page before anything: the VPN choice, a file to make a torrent from, and what the engine says. */
-const install = ({ file, vpn }: { file: typeof FILE, vpn: 'on' | 'off' }) => {
+const install = ({ file, photos, vpn }: { file: typeof FILE, photos: number, vpn: 'on' | 'off' }) => {
   // Firefox runs this in the empty page each new frame starts as too, which shares ripple's storage: it would undo the switch
   if (window !== window.top) return
   const w = window as any
@@ -80,10 +83,13 @@ const install = ({ file, vpn }: { file: typeof FILE, vpn: 'on' | 'off' }) => {
     for (let i = 0, x = 0x9e3779b9; i < bytes.length; i++) { x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) + i | 0; bytes[i] = x >>> 24 }
     const root = await navigator.storage.getDirectory()
     const dir = await root.getDirectoryHandle('ripple-vpn-off', { create: true })
-    const handle = await dir.getFileHandle(file.name, { create: true })
-    const writable = await (handle as any).createWritable()
-    await writable.write(bytes)
-    await writable.close()
+    const write = async (name: string, data: Uint8Array) => {
+      const writable = await (await dir.getFileHandle(name, { create: true }) as any).createWritable()
+      await writable.write(data)
+      await writable.close()
+    }
+    await write(file.name, bytes)
+    for (let i = 0; i < photos; i++) await write(`photo ${i}.jpg`, bytes.subarray(i * 40_000, (i + 1) * 40_000))
     return dir
   }
 }
@@ -100,7 +106,7 @@ const visitor = async (context: BrowserContext, origin: string, vpn: 'on' | 'off
   page.on('pageerror', (error) => errors.push(String(error)))
   // the engine's wasm says so on the console when it aborts
   page.on('console', (message) => { if (/Aborted\(|RuntimeError/.test(message.text())) errors.push(message.text()) })
-  await page.addInitScript(install, { file: FILE, vpn })
+  await page.addInitScript(install, { file: FILE, photos: PHOTOS, vpn })
   await page.goto('/')
   return { page, errors }
 }
@@ -236,8 +242,21 @@ test('a torrent made from a folder is still listed and shared after the VPN is s
   }
   expect((await seen(page)).transports).toEqual(['direct', 'relay', 'direct'])
   await expect.poll(() => tracker.peers(), { timeout: 30_000, message: 'the torrent is not announced again' }).toBe(1)
-  expect((await seen(page)).fatal).toEqual([])
-  expect(errors).toEqual([])
+
+  // Its link gives a friend the whole folder in one go. An engine with no piece left to ask for drops its seeds, and this
+  // one comes back a minute later, so a save that wanted one file at a time took a minute for each.
+  const friend = await visitor(await browser.newContext(), baseURL!)
+  await friend.page.addInitScript(() => { delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker })
+  const magnet = `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(`ws://ripple-tracker.test:${tracker.port}`)}`
+  await friend.page.goto(`/download?${new URLSearchParams({ magnet: btoa(magnet) })}`)
+  const saving = friend.page.waitForEvent('download', { timeout: 60_000 })
+  await friend.page.getByRole('button', { name: `Download ${PHOTOS + 1} files as .zip` }).click({ timeout: 60_000 })
+  const finished = (await saving).path().then(async (file) => (await stat(file)).size)
+  await expect.poll(() => Promise.race([finished, 0]), { timeout: 45_000, message: 'the folder never came whole' })
+    .toBeGreaterThan(FILE.bytes + PHOTOS * 40_000)
+
+  for (const each of [page, friend.page]) expect((await seen(each)).fatal).toEqual([])
+  expect([...errors, ...friend.errors]).toEqual([])
 })
 
 // THE CONTROL of the readouts above: the same page with the VPN on, and a relay this machine cannot reach

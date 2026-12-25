@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   metadata: false,
   setStreamWindow: vi.fn((_handle: number, _claims: { fileIndex: number, offset: number }[], _options: { windowPieces: number }) => true),
   clearStreamWindow: vi.fn(),
+  prioritizePieces: vi.fn(),
   read: vi.fn(),
 }))
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10_000_000_000 }) })
@@ -33,10 +34,11 @@ vi.mock('libtorrent-wasm', async () => {
       } : null,
       setStreamWindow: state.setStreamWindow,
       clearStreamWindow: state.clearStreamWindow,
+      prioritizePieces: state.prioritizePieces,
       read: state.read,
       cancelPieceRequests: () => {},
     }),
-    PRIORITY: { skip: 0 },
+    PRIORITY: { skip: 0, normal: 4 },
     TORRENT_FLAG: { uploadMode: 1 },
   }
 })
@@ -93,9 +95,8 @@ it('plans the selected file head and tail on metadata arrival, preserving bulk a
   ], expect.anything()))
 
   rig.send({ type: 'unwatch', viewer: 'player' })
-  await vi.waitFor(() => expect(state.setStreamWindow).toHaveBeenLastCalledWith(1, [
-    { fileIndex: 2, offset: 0 },
-  ], expect.objectContaining({ deadlines: false })))
+  // its file starts in the ninth of the 29 pieces
+  await vi.waitFor(() => expect(state.prioritizePieces).toHaveBeenLastCalledWith(1, new Uint8Array(29).fill(4, 9)))
 
   rig.send({ type: 'watch', viewer: 'save', handle: 1, fileIndex: 2, fromOffset: 0, held: true })
   await vi.waitFor(() => expect(state.clearStreamWindow).toHaveBeenCalled())
