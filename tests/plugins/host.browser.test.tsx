@@ -45,9 +45,9 @@ const { storeVpn } = await import('../../src/torrent/vpn-setting')
 const A = 'a'.repeat(40)
 let n = 0
 /** A plugin of its own for each case, so what one case leaves connected is another uri. */
-const plugin = (asks: string[], over: Partial<{ version: string, hangs: boolean }> = {}) => {
+const plugin = (asks: string[], over: Partial<{ version: string, hangs: boolean, closes: boolean }> = {}) => {
   const uri = `npm:@someone/ripple-plugin-${++n}`
-  fkn.plugins.set(uri, { name: `Tracker sorter ${n}`, version: over.version ?? '1.0.0', payload: { asks }, hangs: over.hangs })
+  fkn.plugins.set(uri, { name: `Tracker sorter ${n}`, version: over.version ?? '1.0.0', payload: { asks }, hangs: over.hangs, closes: over.closes })
   return uri
 }
 const install = (uri: string) => { fkn.installed.push({ uri, name: fkn.plugins.get(uri)!.name, version: fkn.plugins.get(uri)!.version, installedAt: 1 }) }
@@ -306,8 +306,7 @@ describe('the connection', () => {
   })
 
   it('is made again only a few times in a row for a plugin whose frame closes as soon as it connects', async () => {
-    const uri = plugin([])
-    fkn.plugins.get(uri)!.payload = () => { setTimeout(() => fkn.closeFrames(uri), 50); return { asks: [] } }
+    const uri = plugin([], { closes: true })
     install(uri)
     await answer(uri, {})
     await connectPlugin(uri)

@@ -12,6 +12,8 @@ export type FakePlugin = {
   payload: Record<string, unknown> | ((ripple: Promise<Ripple>) => object)
   /** Never answers the connection when true, as a plugin whose frame hangs. */
   hangs?: boolean
+  /** Closes its frame as soon as it is connected when true. */
+  closes?: boolean
   /** Never answers `mount` when true, as a popup page frame that hangs. */
   mountHangs?: boolean
   /** Rejects `mount` when true, as a popup page that failed to start. */
@@ -114,8 +116,11 @@ export const connect = async (uri: string, options: { protocol?: string, payload
   const payload = typeof plugin.payload === 'function' ? plugin.payload(given) : plugin.payload
   const ripple = expose<Ripple>(payload as never, { transport: channel.port2, unregisterSignal: unregister.signal }) as Promise<Ripple>
   void ripple.then(handed, () => {})
-  fkn.opened.push({ uri, ripple, protocol: options.protocol, close: () => { unregister.abort(); close() } })
   const remote = await expose(options.payload as never, { transport: channel.port1, unregisterSignal: options.signal })
+  // only now: a frame closed during the handshake would leave the other side waiting for it
+  const open = { uri, ripple, protocol: options.protocol, close: () => { unregister.abort(); close() } }
+  fkn.opened.push(open)
+  if (plugin.closes) setTimeout(open.close)
   return { remote, closed, port: channel.port1 }
 }
 
