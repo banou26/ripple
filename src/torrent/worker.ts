@@ -189,6 +189,8 @@ const handleMessage = async (session: Session, m: Message) => {
       session.removeTorrent(m.handle, !!m.deleteFiles)
       untrack(m.handle)
       if (ih) await removeFromList(ih)
+      // its row stays until the next state, and "Watch" pressed on it would add the torrent again
+      postState()
     } else if (m.type === 'set-plan') {
       const wanted = Array.isArray(m.wanted) ? m.wanted.map((n: unknown) => Number(n) | 0) : undefined
       await setPlan(m.handle, { wanted, firstLast: m.firstLast === true })

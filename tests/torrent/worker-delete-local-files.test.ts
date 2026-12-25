@@ -114,12 +114,17 @@ describe('deleting local files while keeping the library entry', () => {
     expect(entry(hash)?.wantedFiles).toBeUndefined()
   })
 
-  it('tells the page at once that the row has no engine behind it any more', async () => {
-    const { h } = await add()
-    rig.send({ type: 'delete-local-files', handle: h })
-    await vi.waitFor(() => expect(sessions.at(-1)!.removed).toContain(h))
-    // well within the half second between two states of the loop, in which a press would still name the old handle
-    await vi.waitFor(() => expect((rig.of('state').at(-1)!.torrents as { handle: number }[]).map((t) => t.handle)).not.toContain(h), { timeout: 100, interval: 5 })
+  it.each([
+    ['whose files were deleted', 'delete-local-files', false],
+    ['that was removed', 'remove', undefined],
+  ])('tells the page at once that the engine no longer has a torrent %s, whose row would still name it to a press', async (_, type, started) => {
+    const { h, hash } = await add()
+    const named = () => (rig.of('state').at(-1)?.torrents as { handle: number }[] | undefined)?.map((t) => t.handle)
+    await vi.waitFor(() => expect(named()).toContain(h))
+    rig.send({ type, handle: h })
+    // looked at often: the loop's next state, up to half a second away, would say it too
+    await vi.waitFor(() => expect((rig.of('list').at(-1)!.list as Persisted[]).find((e) => e.infoHash === hash)?.started).toBe(started), { interval: 1 })
+    expect(named()).not.toContain(h)
   })
 
   it('removes a torrent that is asked to go while its files are being deleted', async () => {
