@@ -5,12 +5,12 @@ import type { AddressInfo } from 'node:net'
 import type { Frame, Locator, Page } from '@playwright/test'
 import type { Plugin } from 'vite-plus'
 
-import { expect, grantClipboard, test } from './offline'
+import { expect, grantClipboard, test as offline } from './offline'
 
 const WEBKIT_NO_FOLDER_PICKER = 'WebKit has no showDirectoryPicker and throws DataCloneError storing FileSystemDirectoryHandle in IndexedDB (measured WebKit 26.5)'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, relative } from 'node:path'
 import { build } from 'vite-plus'
@@ -61,35 +61,35 @@ export const useCloudBackup = (): SyncState => {
 })
 
 let dir: string
-let server: Server
 let origin: string
 /** Each request the server received, as its address and the page it came from. */
 const requests: string[] = []
 
-test.beforeAll(async () => {
-  test.setTimeout(300_000)
-  dir = mkdtempSync(join(tmpdir(), 'ripple-home-'))
-  await build({
-    configFile: join(ROOT, 'vite.config.ts'),
-    root: ROOT,
-    logLevel: 'error',
-    build: { outDir: dir, emptyOutDir: true },
-    plugins: [offerEveryLanguage(), signedIn()],
-  })
-  server = createServer((request, response) => {
-    requests.push(`${request.url} from ${request.headers.referer}`)
-    const file = join(dir, decodeURIComponent(new URL(request.url ?? '/', 'http://app').pathname))
-    const served = !relative(dir, file).startsWith('..') && existsSync(file) && statSync(file).isFile() ? file : join(dir, 'index.html')
-    response.writeHead(200, { 'content-type': TYPES[extname(served)] ?? 'application/octet-stream' })
-    createReadStream(served).pipe(response)
-  })
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-})
-
-test.afterAll(async () => {
-  await new Promise(resolve => server ? server.close(resolve) : resolve(undefined))
-  if (dir) rmSync(dir, { recursive: true, force: true })
+// The site is built by a fixture, once per worker. Behind a beforeAll Playwright hands a file's tests out in one block per
+// worker, and the walks, the longest and the first here, all went to the same one.
+const test = offline.extend<object, { site: void }>({
+  site: [async ({}, use) => {
+    dir = mkdtempSync(join(tmpdir(), 'ripple-home-'))
+    await build({
+      configFile: join(ROOT, 'vite.config.ts'),
+      root: ROOT,
+      logLevel: 'error',
+      build: { outDir: dir, emptyOutDir: true },
+      plugins: [offerEveryLanguage(), signedIn()],
+    })
+    const server = createServer((request, response) => {
+      requests.push(`${request.url} from ${request.headers.referer}`)
+      const file = join(dir, decodeURIComponent(new URL(request.url ?? '/', 'http://app').pathname))
+      const served = !relative(dir, file).startsWith('..') && existsSync(file) && statSync(file).isFile() ? file : join(dir, 'index.html')
+      response.writeHead(200, { 'content-type': TYPES[extname(served)] ?? 'application/octet-stream' })
+      createReadStream(served).pipe(response)
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    await use()
+    await new Promise(resolve => server.close(resolve))
+    rmSync(dir, { recursive: true, force: true })
+  }, { scope: 'worker', auto: true, timeout: 300_000 }],
 })
 
 // stands in for the engine's worker, for a folder picker and a save picker a headless browser has none of, and for the
@@ -373,6 +373,19 @@ const readers = () => Object.assign(window, {
     const givesWay = (element: Element) => (width <= 560 && element.matches('.list-toolbar .chip.sort .value, footer .folder > span')
       || width <= 400 && document.documentElement.lang === 'en-XA' && element.matches('.list-toolbar .chip.show .value'))
       && getComputedStyle(element).textOverflow === 'ellipsis' && ['hidden', 'clip'].includes(getComputedStyle(element).overflowX)
+    // whether a box around `element` cuts it, as the badge around a state's word would
+    const cutAround = (element: Element) => {
+      const { left, right } = element.getBoundingClientRect()
+      for (let around = element.parentElement; around; around = around.parentElement) {
+        const { overflowX } = getComputedStyle(around)
+        if (overflowX === 'visible') continue
+        const box = around.getBoundingClientRect()
+        // what scrolls is reachable, and words kept for a screen reader alone are drawn 1 px wide
+        if (overflowX === 'auto' || overflowX === 'scroll' || box.width <= 1) return false
+        if (left < box.left - 1 || right > box.right + 1) return true
+      }
+      return false
+    }
     return [
       ...document.documentElement.scrollWidth > width ? [`the page scrolls sideways by ${document.documentElement.scrollWidth - width} px`] : [],
       ...[...document.querySelector(root)!.querySelectorAll<HTMLElement>('*:not(style, script)')].flatMap((element) => {
@@ -388,6 +401,7 @@ const readers = () => Object.assign(window, {
           : own && box.width > 1 && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline' && !givesWay(element)
             && !element.matches('.torrent-table .title, .react-tooltip, .ripple-overlay-content .file-name') && !['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
             ? [`clipped: ${named(element)}`]
+          : own && box.width > 1 && getComputedStyle(element).visibility === 'visible' && cutAround(element) ? [`cut by a box around it: ${named(element)}`]
           : element instanceof SVGSVGElement && !element.matches('.graph') && box.height > 0 && box.width < box.height - 0.5
             ? [`an icon squeezed to ${Math.round(box.width)} of ${Math.round(box.height)} px: ${named(element.parentElement!)}`]
           : element.matches('input:placeholder-shown') && getComputedStyle(element).textOverflow !== 'ellipsis' ? ['a placeholder with no room is cut mid letter']
@@ -411,12 +425,12 @@ const show = async (page: Shown, language: string) => {
 
 /**
  * A walk through surfaces at `width`, in the pseudo-language, the longest, as a toast, a note or a confirmation keeps the
- * words it was made with. `read` shows the surface on the page, or in a frame of it, in every language and in that one
- * again, and keeps its words by language, those of `sentence` whole too, as a link is a part of one. What has no room is
- * kept with a screenshot.
+ * words it was made with. `read` shows the surface on the page, or in a frame of it, in that one first, before a toast is
+ * gone, in every other and in that one again, and keeps its words by language, those of `sentence` whole too, as a link is a
+ * part of one. What has no room is kept with a screenshot.
  */
 const walk = (page: Page, width: number, root = 'body') => {
-  const languages = [...LANGUAGES, PSEUDO]
+  const languages = [PSEUDO, ...LANGUAGES, PSEUDO]
   const words: Record<string, string[]> = Object.fromEntries(languages.map(language => [language, []]))
   const cut: string[] = []
   const read = async (surface: string, { shown = page as Shown, within = root, sentence = '' } = {}) => {
@@ -1349,6 +1363,17 @@ test.describe('in every language', () => {
       })
     }
   }
+
+  test('the control: a word with no room is found in every language, cut by its own box or by one around it', async ({ page }) => {
+    const { cut, read } = walk(page, 1280)
+    await page.goto(origin)
+    await page.locator('footer').waitFor()
+    await page.addStyleTag({ content: 'footer > a, footer .source { width: 1em; overflow: hidden; white-space: nowrap }' })
+    await read('the footer')
+    const found = (how: string) => [...new Set(cut.filter(line => line.includes(how)).map(line => line.split(',')[0]))]
+    expect(found(' clipped: a.')).toEqual([PSEUDO, ...LANGUAGES])
+    expect(found(' cut by a box around it: a.build')).toEqual([PSEUDO, ...LANGUAGES])
+  })
 
   test('an update on its way fits a phone', async ({ page }) => {
     const { words, cut, read } = walk(page, 390)
