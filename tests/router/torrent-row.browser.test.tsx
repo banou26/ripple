@@ -630,6 +630,16 @@ describe('a library row', () => {
       expect(props.onSelect).not.toHaveBeenCalled()
     })
 
+    it('opens from a row whose engine is still starting, as it is there for a second and more on every load', async () => {
+      const t = torrent({ state: 'starting', id: 'starting:abc' })
+      const { screen, props } = await inPage(t)
+      ;(screen.container.querySelector('.starting .title') as HTMLElement).click()
+      expect(props.onSelect.mock.calls.map(([row]) => (row as Torrent).id)).toEqual([t.id])
+      const { screen: open } = await inPage(t, {}, { selected: true })
+      const card = open.container.querySelector('.starting')!
+      expect([card.classList.contains('selected'), card.getAttribute('aria-current')]).toEqual([true, 'true'])
+    })
+
     it('marks the selected row for anyone reading the page', async () => {
       thumbnail.current = null
       const { TorrentRow } = await import('../../src/router/torrent-cards')

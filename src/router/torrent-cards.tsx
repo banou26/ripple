@@ -114,11 +114,16 @@ const Percent = ({ progress }: { progress: number }) => (
   <span className="pct" data-room={writePercent(1, 1)}>{writePercent(progress, progress < 1 ? 1 : 0)}</span>
 )
 
-/** No handlers and no controls: this row's id gives no engine handle, so any command from it would name no torrent. */
-const StartingRow = ({ t, poster }: { t: Torrent, poster: string | null }) => {
+/** No controls: this row's id gives no engine handle, so any command from it would name no torrent. */
+const StartingRow = ({ t, poster, selected, onSelect, onPick }: Pick<RowProps, 't' | 'selected' | 'onSelect' | 'onPick'> & { poster: string | null }) => {
   const intl = useIntl()
   return (
-    <div className="torrent surface starting" data-state={t.state}>
+    <div
+      className={'torrent surface starting' + (selected ? ' selected' : '')}
+      data-state={t.state}
+      aria-current={selected || undefined}
+      {...rowClicks((shift) => onPick(t, shift), () => onSelect(t))}
+    >
       <Poster url={poster} t={t}/>
       <div className="content">
         <div className="main">
@@ -279,7 +284,7 @@ export const TorrentRow = memo(({
   const poster = useThumbnail(t.infoHash)
   const chosen = chosenBytes(t)
   const figures = useMemo(() => rowFigures(intl, t.size, chosen?.size), [intl, t.size, chosen?.size])
-  if (t.state === 'starting') return <StartingRow t={t} poster={poster}/>
+  if (t.state === 'starting') return <StartingRow t={t} poster={poster} selected={selected} onSelect={onSelect} onPick={onPick}/>
   if (t.state === 'missing') {
     return (
       <MissingRow
