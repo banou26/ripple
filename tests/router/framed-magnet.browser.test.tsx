@@ -28,8 +28,8 @@ afterEach(() => {
   localStorage.clear()
 })
 
-/** The library opened at that address: what the engine is told to add once the list has arrived, and what the page asks. */
-const open = async (framed: boolean) => {
+/** Opens the library at that address, and looks for what the engine is told to add once the list has arrived and what the page asks. */
+const opens = async (framed: boolean, to: { added: string[], question: string | undefined }) => {
   frame.around = framed
   engine.fresh()
   history.replaceState(null, '', `/?magnet=${encodeURIComponent(MAGNET)}`)
@@ -37,23 +37,24 @@ const open = async (framed: boolean) => {
   engine.double.start([])
   // the address is read once the list is there, and cleaned in the same step
   await expect.poll(() => location.search).toBe('')
-  const added = engine.double.posted.filter((message) => message.type === 'add-magnet').map((message) => message.magnet)
-  const question = document.querySelector('[aria-labelledby="add-torrent-title"] header')?.textContent
+  await expect.poll(() => ({
+    added: engine.double.posted.filter((message) => message.type === 'add-magnet').map((message) => message.magnet),
+    question: document.querySelector('[aria-labelledby="add-torrent-title"] header')?.textContent,
+  })).toEqual(to)
   await screen.unmount()
-  return { added, question }
 }
 
 it('asks about a magnet the browser hands over, in a tab', async () => {
-  expect(await open(false)).toEqual({ added: [], question: 'FilmOpened from a link' })
+  await opens(false, { added: [], question: 'FilmOpened from a link' })
 })
 
 it('adds it with the question switched off', async () => {
   localStorage.setItem('ripple:add-dialog', '0')
-  expect(await open(false)).toEqual({ added: [MAGNET], question: undefined })
+  await opens(false, { added: [MAGNET], question: undefined })
 })
 
 it('neither asks nor adds in a frame', async () => {
-  expect(await open(true)).toEqual({ added: [], question: undefined })
+  await opens(true, { added: [], question: undefined })
   localStorage.setItem('ripple:add-dialog', '0')
-  expect(await open(true)).toEqual({ added: [], question: undefined })
+  await opens(true, { added: [], question: undefined })
 })

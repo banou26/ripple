@@ -365,8 +365,7 @@ describe('the switches in the install sheet', () => {
     void browsePlugins()
     await vi.waitFor(() => expect(document.querySelector('[aria-labelledby="plugin-sheet-title"]')).not.toBeNull())
     const sheet = document.querySelector('[aria-labelledby="plugin-sheet-title"]')!
-    const labels = [...sheet.querySelectorAll('label')].map((l) => l.textContent?.trim())
-    expect(labels).toEqual([
+    await expect.poll(() => [...sheet.querySelectorAll('label')].map((l) => l.textContent?.trim())).toEqual([
       'See your torrents',
       'Add torrents without asking',
       'Pause, resume and organize torrents',

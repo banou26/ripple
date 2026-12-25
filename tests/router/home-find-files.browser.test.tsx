@@ -107,7 +107,7 @@ it('one file: they pick it, and the engine shares it from there', async () => {
   const mine = await file('My film.mkv', FILM.size)
   expect(await point('Find the file', async () => [mine])).toEqual({ kind: 'file', startIn: 'picked' })
   await expect.poll(() => told).toEqual(['.torrent', { folders: ['picked'], waiting: false }, { find: HASH, places: ['0: My film.mkv'] }])
-  expect(await kept()).toEqual({ folders: [], places: ['0: My film.mkv'] })
+  await expect.poll(kept).toEqual({ folders: [], places: ['0: My film.mkv'] })
   expect(toast()).toBeUndefined()
 })
 
@@ -116,14 +116,14 @@ it('one file of another size: it is turned down at once', async () => {
   await point('Find the file', async () => [other])
   await expect.poll(toast).toBe('No matching files')
   expect(told).toEqual([])
-  expect(await kept()).toEqual({ folders: [], places: [] })
+  await expect.poll(kept).toEqual({ folders: [], places: [] })
 })
 
 it('several files: they pick the folder they are in, only to be read', async () => {
   entry = { ...entry, files: [FILM, EXTRAS] }
   expect(await point('Find the files', () => directory('elsewhere'))).toEqual({ kind: 'folder', mode: 'read', startIn: 'picked' })
   await expect.poll(() => told).toEqual(['.torrent', { folders: ['picked', 'elsewhere'], waiting: false }, { find: HASH, places: [] }])
-  expect(await kept()).toEqual({ folders: ['elsewhere'], places: [] })
+  await expect.poll(kept).toEqual({ folders: ['elsewhere'], places: [] })
   expect(toast()).toBeUndefined()
 })
 
@@ -136,7 +136,7 @@ it.each([
   const mine = await file('My film.mkv', FILM.size)
   await point('Find the file', async () => [mine])
   await expect.poll(toast).toBe('No matching files')
-  expect(await kept()).toEqual({ folders: ['before'], places: [] })
+  await expect.poll(kept).toEqual({ folders: ['before'], places: [] })
 })
 
 it.each(['elsewhere', 'before'])('the files are not in the folder "%s": only a folder kept before stays', async (name) => {
@@ -145,7 +145,7 @@ it.each(['elsewhere', 'before'])('the files are not in the folder "%s": only a f
   await set('ripple:folders', [await directory('before')])
   await point('Find the files', () => directory(name))
   await expect.poll(toast).toBe('No matching files')
-  expect(await kept()).toEqual({ folders: ['before'], places: [] })
+  await expect.poll(kept).toEqual({ folders: ['before'], places: [] })
 })
 
 it('a picker they close says and keeps nothing', async () => {
