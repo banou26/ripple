@@ -39,6 +39,8 @@ export const fkn = {
   installed: [] as InstalledPackage[],
   /** What fkn.app's confirm answers. */
   confirms: true,
+  /** Never answers `list` when true, as an fkn.app that is out of reach. */
+  listHangs: false,
   /** The uris the picker hands back. */
   picks: [] as string[],
   /** Every background connection made, newest last. */
@@ -50,6 +52,7 @@ export const fkn = {
     fkn.plugins.clear()
     fkn.installed = []
     fkn.confirms = true
+    fkn.listHangs = false
     fkn.picks = []
     for (const open of fkn.opened.splice(0)) open.close()
     for (const m of fkn.mounted.splice(0)) m.close()
@@ -69,7 +72,10 @@ const record = (uri: string): InstalledPackage => {
   return { uri, name: plugin.name, version: plugin.version, installedAt: Date.now() }
 }
 
-export const list = async () => { fkn.calls.push('list'); return [...fkn.installed] }
+export const list = async () => {
+  fkn.calls.push('list')
+  return fkn.listHangs ? new Promise<never>(() => {}) : [...fkn.installed]
+}
 
 export const install = async (uri: string, options?: { latest?: boolean }) => {
   fkn.calls.push(options?.latest ? `install-latest ${uri}` : `install ${uri}`)

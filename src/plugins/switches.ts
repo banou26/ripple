@@ -74,6 +74,12 @@ export const answeredUris = async (): Promise<string[]> =>
 
 export const anyPlugin = async (): Promise<boolean> => (await answeredUris()).length > 0
 
+/** Every plugin this device keeps answers or buttons of. */
+export const keptUris = async (): Promise<string[]> => {
+  const held = await get<Record<string, KeptButtons>>(BUTTONS_KEY).catch(() => undefined)
+  return [...new Set([...await answeredUris(), ...Object.keys(held ?? {})])]
+}
+
 export const answer = async (uri: string, answers: Answers): Promise<void> => {
   await update<Stored>(SWITCHES_KEY, (stored) => ({ ...stored, [uri]: { ...stored?.[uri], ...answers } }))
   await announce()

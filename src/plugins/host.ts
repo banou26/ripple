@@ -17,7 +17,7 @@ import { BUTTONS_MS, CHANGED_MS, cleanButtons, CLICK_MS } from './buttons'
 import { rippleFor } from './calls'
 import { createFeed } from './feed'
 import { SERVE_MS, servePlugin } from './serve'
-import { answer, answeredUris, answersOf, anyPlugin, forget, keepButtons, keptButtons, OFFERED_SWITCHES } from './switches'
+import { answer, answeredUris, answersOf, forget, keepButtons, keptButtons, keptUris, OFFERED_SWITCHES } from './switches'
 
 export const PLUGIN_PROTOCOL = 'ripple-plugin@1'
 // as fkn.app's own limit for a package to connect
@@ -429,10 +429,18 @@ export const connectPlugin = async (uri: string): Promise<void> => {
   if (asking?.uri === uri) { asking = { ...asking, asks: asking.onClick ? asking.asks : live.asks, failed: live.status === 'failed' }; notify() }
 }
 
-/** For the tab running the engine. FKN is asked only where this device ever answered for a plugin. */
+/**
+ * For the tab running the engine. FKN is asked only where this device keeps something of a plugin, and one that was
+ * removed on fkn.app while no page of ripple heard of it is forgotten here.
+ */
 export const connectInstalled = async (): Promise<void> => {
-  if (!(await anyPlugin()) || !(await pluginsHere())) return
-  for (const p of (await listPlugins()) ?? []) void connectPlugin(p.uri)
+  // read before the list, which then has every plugin another tab adds meanwhile
+  const kept = await keptUris()
+  if (!kept.length || !(await pluginsHere())) return
+  const held = await listPlugins()
+  if (!held) return
+  for (const uri of kept) if (!held.some((p) => p.uri === uri)) await forget(uri)
+  for (const p of held) void connectPlugin(p.uri)
 }
 
 /** For the tab running the engine: the plugins answered for in another one. */

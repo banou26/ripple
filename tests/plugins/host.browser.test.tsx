@@ -39,7 +39,7 @@ vi.mock('../../src/torrent/client', async (importOriginal) => {
 const { CONNECT_MS, PLUGIN_PROTOCOL, RECONNECT_MS, RECONNECTS, addByAddress, connectPlugin, pluginsHere, removePlugin, updatePlugin } = await import('../../src/plugins/host')
 const { PluginHost } = await import('../../src/plugins/plugin-host')
 const { PluginsSection } = await import('../../src/plugins/plugins-section')
-const { answer, answersOf, keptButtons, storeKey } = await import('../../src/plugins/switches')
+const { answer, answersOf, keepButtons, keptButtons, storeKey } = await import('../../src/plugins/switches')
 const { storeVpn } = await import('../../src/torrent/vpn-setting')
 
 const A = 'a'.repeat(40)
@@ -158,6 +158,7 @@ describe('browsing fkn.app\'s list', () => {
   it('opens fkn.app\'s picker on ripple plugins, and asks about each one picked this device never answered for', async () => {
     const fresh = plugin(['read'])
     const known = plugin(['read'])
+    install(known)
     await answer(known, { read: true })
     fkn.picks = [known, fresh]
     await settings()
@@ -303,6 +304,29 @@ describe('the connection', () => {
     fkn.installed = []
     fkn.closeFrames(uri)
     await vi.waitFor(async () => expect(await answersOf(uri)).toBeUndefined(), { timeout: 3_000 })
+  })
+
+  it('leaves nothing of a plugin that was removed on fkn.app while ripple was closed, once fkn.app says what is installed', async () => {
+    const [gone, neverAsked, held] = [plugin(['read']), plugin([]), plugin(['read'])]
+    install(held)
+    for (const uri of [gone, held]) {
+      await answer(uri, { read: true })
+      memory.store.set(storeKey(uri), { cursor: '12' })
+    }
+    for (const uri of [gone, neverAsked]) await keepButtons(uri, { name: 'Sorter', installedAt: 1, locales: { en: [{ id: 'go', place: 'header', label: 'Sort' }] } })
+    const left = async (uri: string) => [await answersOf(uri), (await keptButtons(uri))?.name, memory.store.has(storeKey(uri))]
+    fkn.listHangs = true
+    await settings()
+    engine.double.start([entry(A)])
+    await vi.waitFor(() => expect(fkn.calls).toContain('list'))
+    await new Promise((resolve) => setTimeout(resolve, 6_000))
+    expect(await left(gone), 'an fkn.app that does not answer removes nothing').toEqual([{ read: true }, 'Sorter', true])
+    fkn.listHangs = false
+    engine.double.start([entry(A)], [], false)
+    engine.double.start([entry(A)])
+    await vi.waitFor(async () => expect(await left(gone)).toEqual([undefined, undefined, false]))
+    await vi.waitFor(async () => expect(await left(neverAsked)).toEqual([undefined, undefined, false]))
+    expect([await answersOf(held), memory.store.has(storeKey(held))], 'one that is installed (control)').toEqual([{ read: true }, true])
   })
 
   it('is made again only a few times in a row for a plugin whose frame closes as soon as it connects', async () => {
