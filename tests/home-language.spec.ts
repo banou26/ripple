@@ -401,7 +401,7 @@ const readers = () => Object.assign(window, {
           : own && box.width > 1 && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline' && !givesWay(element)
             && !element.matches('.torrent-table .title, .react-tooltip, .ripple-overlay-content .file-name') && !['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
             ? [`clipped: ${named(element)}`]
-          : own && box.width > 1 && getComputedStyle(element).visibility === 'visible' && cutAround(element) ? [`cut by a box around it: ${named(element)}`]
+          : own && box.width > 1 && getComputedStyle(element).visibility === 'visible' && !element.closest('.react-tooltip') && cutAround(element) ? [`cut by a box around it: ${named(element)}`]
           : element instanceof SVGSVGElement && !element.matches('.graph') && box.height > 0 && box.width < box.height - 0.5
             ? [`an icon squeezed to ${Math.round(box.width)} of ${Math.round(box.height)} px: ${named(element.parentElement!)}`]
           : element.matches('input:placeholder-shown') && getComputedStyle(element).textOverflow !== 'ellipsis' ? ['a placeholder with no room is cut mid letter']
@@ -442,6 +442,12 @@ const walk = (page: Page, width: number, root = 'body') => {
         await showLanguage(language)
         // drawn, and what watches a size told
         await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+        // an open hint takes its button's new words a few tasks later still
+        const hintBehind = () => {
+          const hint = document.getElementById('ripple-hint')
+          return hint && ![...document.querySelectorAll('[data-tooltip-id="ripple-hint"]')].some(button => button.getAttribute('data-tooltip-content') === hint.textContent)
+        }
+        for (let looks = 0; looks < 50 && hintBehind(); looks++) await new Promise(resolve => setTimeout(resolve, 5))
         const whole = sentence ? [...document.querySelectorAll(sentence)].map(({ textContent }) => textContent ?? '') : []
         seen.push({ language, words: [...wordsOf(root), ...whole], cut: cutOff(root) })
       }

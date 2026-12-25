@@ -124,7 +124,8 @@ test('hints work on the download page too, which mounts none of its own', async 
 })
 
 /* A dialog hands the focus back to the button that opened it, and that is nobody asking what the button is. */
-test('no hint is left beside a button once its dialog has closed', async ({ page }) => {
+test('no hint is left beside a button once its dialog has closed', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Safari gives a button no focus when it is clicked, so none comes back to it')
   await page.goto('/')
   const button = page.getByRole('button', { name: 'Create a torrent' })
   const chip = page.locator(CHIP)
