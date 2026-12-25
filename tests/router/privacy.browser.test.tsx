@@ -37,11 +37,12 @@ describe('the privacy page, with the VPN off', () => {
   it('says who sees the IP address: the peers, the trackers, the STUN host and the device\'s name server', async () => {
     const screen = await privacy()
     const seen = [...screen.getByTestId('vpn-off-hosts').element().querySelectorAll('li')].map((item) => item.textContent)
-    expect(seen).toHaveLength(4)
+    expect(seen).toHaveLength(5)
     expect(seen[0]).toMatch(/^the other peers/)
     expect(seen[1]).toMatch(/^the trackers .*A tracker also sees which torrents/)
-    expect(seen[2]).toMatch(new RegExp(`^${STUN_HOST.replaceAll('.', '\\.')}, which tells your browser its public address`))
-    expect(seen[3]).toMatch(/^the name server your device uses/)
+    expect(seen[2]).toMatch(/^in FKN Desktop, .*every tracker a torrent names, its web seeds, and the computers of the DHT/)
+    expect(seen[3]).toMatch(new RegExp(`^${STUN_HOST.replaceAll('.', '\\.')}, which tells your browser its public address`))
+    expect(seen[4]).toMatch(/^the name server your device uses/)
     expect(screen.container.textContent).toContain('With the VPN off, Ripple connects to peers straight from your browser, and nothing passes through the FKN relay. Your IP address is then seen by:')
   })
 

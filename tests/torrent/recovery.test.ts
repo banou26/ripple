@@ -115,7 +115,7 @@ describe('recovery tracker', () => {
 
   // with the VPN off a torrent that finds no WebRTC peer is ordinary: only one that stopped is retried
   it('calls nothing stalled when told not to, and still retries a torrent that stopped', () => {
-    const r = createRecoveryTracker(false)
+    const r = createRecoveryTracker(() => false)
     r.observe(1, quiet(100), false, 0)
     r.observe(1, quiet(100), false, 600_000)
     expect(r.state(1)).toBeNull()

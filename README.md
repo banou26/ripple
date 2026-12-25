@@ -2,8 +2,8 @@
 
 Download and stream torrents in your browser. Ripple runs a real BitTorrent engine
 ([libtorrent](https://www.libtorrent.org), compiled to WebAssembly) in the page, reaches peers
-through the [FKN](https://fkn.app) relay, or straight from the browser over WebRTC with the VPN
-off, and plays a video while it downloads. There is nothing to install and no Ripple server.
+through the [FKN](https://fkn.app) relay, or with the VPN off straight from the browser over WebRTC
+(in FKN Desktop over your own connection too), and plays a video while it downloads. There is nothing to install and no Ripple server.
 
 - Live at [torrent.fkn.app](https://torrent.fkn.app), and inside FKN at
   [fkn.app/app/npm:@banou/ripple](https://fkn.app/app/npm:@banou/ripple)
@@ -29,7 +29,8 @@ off, and plays a video while it downloads. There is nothing to install and no Ri
 - **Speed limits** for everything or per torrent, and the peers, trackers, files and all-time share
   ratio of each torrent.
 - **A VPN switch.** On, peers and trackers see the FKN relay's address. Off, Ripple reaches WebRTC
-  peers straight from the browser, unmetered, and they see yours.
+  peers straight from the browser, and in FKN Desktop every peer over your own connection, unmetered,
+  and they see yours.
 - **No Ripple account and no analytics.**
 
 ## How it is built
@@ -44,7 +45,8 @@ off, and plays a video while it downloads. There is nothing to install and no Ri
   bridges the worker). Inbound peers reach a port the relay reserves, and the relay looks names up.
   WebRTC peers come through `libtorrent-wasm/webtorrent` (`src/torrent/webrtc-peers.ts`): with the
   VPN on over the engine's own WebRTC stack and a UDP socket of the relay, with it off over the
-  browser's `RTCPeerConnection`, in an engine that has no relay at all. `src/torrent/vpn-config.ts`
+  browser's `RTCPeerConnection`. With it off the engine asks FKN for the person's own connection, which
+  FKN Desktop gives and a browser refuses (`src/torrent/relay-sockets.ts`). `src/torrent/vpn-config.ts`
   names the trackers and the STUN host, and holds the one constant that stops all of it.
 - **Storage**: OPFS, or a folder you grant (`src/torrent/hybrid-storage.ts`). The list, resume data
   and thumbnails are in IndexedDB.

@@ -1,14 +1,16 @@
 // What an engine worker holds at the relay, and that all of it is closed before the worker is ended: the relay
 // keeps a socket until it is closed, takes peers on it and counts what arrives.
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { relaySockets } from '../../src/torrent/relay-sockets'
+import { ownSockets, relaySockets } from '../../src/torrent/relay-sockets'
 
 type Listener = (...args: unknown[]) => void
 
 /** FKN's net and dgram as the relay behaves: a bind is answered a moment later, a close is confirmed a moment later. */
 const relay = ({ refuse = false, answers = true, binds = true } = {}) => {
   const held = new Set<string>()
+  const sent: string[] = []
+  const mood = { refuse }
   const later = (answer: () => void) => { if (answers) setTimeout(answer, 1) }
   const emitter = () => {
     const listeners = new Map<string, Listener[]>()
@@ -23,8 +25,9 @@ const relay = ({ refuse = false, answers = true, binds = true } = {}) => {
       name,
       /** A bind the test answers itself, for one still on its way when the worker is asked to close. */
       granted: () => { held.add(name); socket.emit('listening') },
-      bind: () => { if (binds) later(() => refuse ? socket.emit('error', new Error('refused')) : socket.granted()) },
+      bind: () => { if (binds) later(() => mood.refuse ? socket.emit('error', new Error('refused')) : socket.granted()) },
       listen: () => socket.bind(),
+      send: () => { sent.push(name) },
       close: () => later(() => { held.delete(name); socket.emit('close') }),
     }
     return socket
@@ -37,9 +40,12 @@ const relay = ({ refuse = false, answers = true, binds = true } = {}) => {
   }
   return {
     held,
+    sent,
+    mood,
     connection,
     net: { connect: () => connection(), createServer: () => bindable('listener') },
     dgram: { createSocket: () => bindable('udp') },
+    lookup: async () => ({ address: '198.51.100.7', family: 4 }),
   }
 }
 
@@ -121,4 +127,80 @@ it('hands out nothing of the relay once it was closed, and what it hands out fai
   expect((await refused).code).toBe('ECONNREFUSED')
   await new Promise((resolve) => setTimeout(resolve, 10))
   expect([...fkn.held]).toEqual([])
+})
+
+// with the VPN off: FKN Desktop gives the person's own connection, and every browser refuses it
+describe('over the person\'s own connection', () => {
+  const PEER = { host: '198.51.100.20', port: 6881 }
+  const refusal = (sockets: ReturnType<typeof ownSockets>) => new Promise<{ code?: string }>((resolve) => { sockets.net.connect(PEER).on('error', resolve) })
+
+  it('is open while its UDP socket is, dials over it, and lets go of all of it', async () => {
+    const fkn = relay()
+    const sockets = ownSockets(fkn)
+    const lost = vi.fn()
+    const udp = sockets.dgram.createSocket('udp4')
+    udp.on('error', lost)
+    expect(sockets.open()).toBe(false)
+    udp.bind(0)
+    udp.send(new Uint8Array(4))
+    await expect.poll(() => sockets.open()).toBe(true)
+    expect(fkn.sent, 'sent before the socket was up').toEqual([])
+    udp.send(new Uint8Array(4))
+    expect(fkn.sent).toEqual(['udp 1'])
+    sockets.net.connect(PEER)
+    expect(await sockets.lookup('tracker.example')).toMatchObject({ address: '198.51.100.7' })
+    expect([...fkn.held].sort()).toEqual(['connection 2', 'udp 1'])
+    await sockets.close()
+    expect([...fkn.held]).toEqual([])
+    expect(sockets.open()).toBe(false)
+    expect(lost).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing more where it is refused, and has the engine ask again a minute later', async () => {
+    vi.useFakeTimers()
+    const fkn = relay({ refuse: true })
+    const connect = vi.spyOn(fkn.net, 'connect')
+    const sockets = ownSockets(fkn)
+    const refused = vi.fn()
+    const udp = sockets.dgram.createSocket('udp4')
+    udp.on('error', refused)
+    udp.bind(0)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(sockets.open()).toBe(false)
+    const dialled = refusal(sockets)
+    await vi.advanceTimersByTimeAsync(10)
+    expect((await dialled).code).toBe('ECONNREFUSED')
+    expect(await sockets.lookup('tracker.example')).toBeUndefined()
+    udp.send(new Uint8Array(4))
+    expect(fkn.sent).toEqual([])
+    expect(connect).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(59_900)
+    expect(refused, 'the engine would ask again and again').not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(refused).toHaveBeenCalledTimes(1)
+
+    // the person took their own connection back in FKN Desktop meanwhile
+    fkn.mood.refuse = false
+    sockets.dgram.createSocket('udp4').bind(0)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(sockets.open()).toBe(true)
+    sockets.net.connect(PEER)
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the engine at once of a socket it had and lost', async () => {
+    const fkn = relay()
+    const made = vi.spyOn(fkn.dgram, 'createSocket')
+    const sockets = ownSockets(fkn)
+    const lost = vi.fn()
+    const udp = sockets.dgram.createSocket('udp4')
+    udp.on('error', lost)
+    udp.bind(0)
+    await expect.poll(() => sockets.open()).toBe(true)
+    const theirs = made.mock.results[0]!.value as { emit: (event: string, ...args: unknown[]) => void }
+    theirs.emit('error', new Error('the network went'))
+    expect(lost).toHaveBeenCalledTimes(1)
+    theirs.emit('close')
+    expect(sockets.open()).toBe(false)
+  })
 })

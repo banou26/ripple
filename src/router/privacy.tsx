@@ -4,7 +4,7 @@ import { STUN_HOST, TRACKER_HOSTS } from '../torrent/vpn-config'
 const Privacy = () => (
   <LegalDoc>
     <h1>Privacy</h1>
-    <div className="updated">Last updated 23 December 2026</div>
+    <div className="updated">Last updated 25 December 2026</div>
 
     <p>
       Ripple needs no account and runs no analytics. Used without an account, it keeps
@@ -79,6 +79,11 @@ const Privacy = () => (
         WebSocket tracker a torrent names itself. A tracker also sees which torrents they are.
         A torrent marked private is announced to its own trackers only, once Ripple has read
         that mark;
+      </li>
+      <li>
+        in FKN Desktop, where Ripple then has your computer&rsquo;s own connection: every tracker a
+        torrent names, its web seeds, and the computers of the DHT, the network that finds peers
+        without a tracker. They see which torrents they are asked for;
       </li>
       <li>{STUN_HOST}, which tells your browser its public address and sees nothing about your torrents;</li>
       <li>the name server your device uses, which is asked for the addresses of those hosts as it is for any site.</li>

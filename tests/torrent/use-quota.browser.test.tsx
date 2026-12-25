@@ -50,11 +50,12 @@ it('has no quota to show with the VPN off, and asks for none, not even before th
   expect(page.asked).toBe(0)
 })
 
-it('drops the figure it had when the VPN is switched off, and reads it again when it is back on', async () => {
+// `device`: the VPN off in FKN Desktop, over the person's own connection
+it.each(['direct', 'device'] as const)('drops the figure it had when the VPN is switched off (%s), and reads it again when it is back on', async (off) => {
   const { result } = await renderHook(() => useQuota(true))
   await expect.poll(() => result.current).not.toBeNull()
   localStorage.setItem('ripple:vpn', 'off')
-  engine('direct')
+  engine(off)
   await expect.poll(() => result.current).toBeNull()
   const asked = page.asked
   localStorage.removeItem('ripple:vpn')

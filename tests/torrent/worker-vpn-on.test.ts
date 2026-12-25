@@ -188,7 +188,8 @@ it('starts the engine behind the relay as before, with nothing asked of the page
   // the relay looks every name up: with none passed the engine asks 1.1.1.1 from the browser itself
   await (options.dnsLookup as (name: string, options: object) => Promise<unknown>)('tracker.example', { family: 4 })
   expect((await import('@fkn/lib/dns')).lookup).toHaveBeenCalledWith('tracker.example', { family: 4, relay: {} })
-  expect(Object.keys(options).sort()).toEqual(['dgram', 'dnsLookup', 'net', 'storage', 'utpReceiveBufferBytes'])
+  expect(Object.keys(options).sort()).toEqual(['dgram', 'dnsLookup', 'net', 'reserveListenPort', 'storage', 'utpReceiveBufferBytes'])
+  expect(options.reserveListenPort).toBe(true)
   expect(rig.of('peer-links')).toEqual([])
   expect(engine.pageLinks).toHaveBeenCalledTimes(0)
   await vi.waitFor(() => expect(lastState().transport).toBe('relay'))

@@ -617,7 +617,7 @@ describe('network', () => {
       transport: 'direct',
       reachable: { port: 41337, portOpen: true, inbound: 4, listenFailed: [], listeners: [] },
       inboundNow: { tcp: 2, utp: 0, webrtc: 0, total: 2 },
-      dhtNodes: 80,
+      dhtNodes: 0,
     })
     expect(await made.ripple.network()).toEqual({
       transport: 'direct',
@@ -626,6 +626,10 @@ describe('network', () => {
       dhtNodes: 0,
       storageFull: true,
     })
+
+    // the VPN off in FKN Desktop: no word of its own for a plugin, which asks whether it may show an address
+    made.engine.say({ type: 'state', torrents: [], transport: 'device', reachable: { port: 41337, portOpen: false, inbound: 0, listenFailed: [], listeners: [] }, inboundNow: { tcp: 0, utp: 0, webrtc: 0, total: 0 }, dhtNodes: 80 })
+    expect(await made.ripple.network()).toEqual({ transport: 'direct', reachable: false, inbound: 0, dhtNodes: 80, storageFull: true })
   })
 
   it('waits for the first state broadcast after ready and after engine reset in sessionLimits and network', async () => {

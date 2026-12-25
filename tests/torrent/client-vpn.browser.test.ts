@@ -32,7 +32,7 @@ class FakeWorker {
   say (data: unknown) { for (const listener of [...this.listeners]) listener({ data }) }
 }
 
-const page = vi.hoisted(() => ({ relayed: [] as unknown[], served: [] as { port: unknown, options: unknown }[], closed: 0 }))
+const page = vi.hoisted(() => ({ relayed: [] as unknown[], unreachable: false, served: [] as { port: unknown, options: unknown }[], closed: 0 }))
 
 // whatever the constant is set to in the source, this file is about the switch working
 vi.mock('../../src/torrent/vpn-config', async (importOriginal) => ({
@@ -41,7 +41,7 @@ vi.mock('../../src/torrent/vpn-config', async (importOriginal) => ({
 }))
 vi.mock('@fkn/lib', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@fkn/lib')>()),
-  relayWorker: async (worker: unknown) => { page.relayed.push(worker) },
+  relayWorker: async (worker: unknown) => { page.relayed.push(worker); if (page.unreachable) throw new Error('no way to FKN') },
 }))
 vi.mock('libtorrent-wasm/webtorrent/page', () => ({
   servePeerLinks: (port: unknown, options: unknown) => { page.served.push({ port, options }); return () => { page.closed++ } },
@@ -54,6 +54,7 @@ beforeEach(() => {
   FakeWorker.made = []
   FakeWorker.closes = true
   page.relayed = []
+  page.unreachable = false
   page.served = []
   page.closed = 0
   vi.stubGlobal('Worker', FakeWorker)
@@ -75,19 +76,31 @@ it('starts the engine behind the relay, bridged to it, while the VPN is on', () 
   expect(page.relayed).toEqual([FakeWorker.made[0]])
 })
 
-it('starts the engine with no relay, unbridged, and makes its WebRTC connections, while the VPN is off', () => {
+it('starts the engine that has none of FKN\'s servers, bridged for the person\'s own connection, and makes its WebRTC connections, while the VPN is off', () => {
   localStorage.setItem('ripple:vpn', 'off')
   const client = getTorrentClient()
   const heard: unknown[] = []
   ;(client as unknown as { onRaw: (cb: (message: unknown) => void) => void }).onRaw((message) => heard.push(message))
   expect(FakeWorker.made).toHaveLength(1)
   expect(FakeWorker.made[0]!.options).toEqual({ type: 'module', name: 'direct' })
-  expect(page.relayed, 'a worker that is not bridged cannot reach the relay').toEqual([])
+  expect(page.relayed, 'a worker that is not bridged cannot ask FKN Desktop for that connection').toEqual([FakeWorker.made[0]])
 
   const { port2 } = new MessageChannel()
   FakeWorker.made[0]!.say({ type: 'peer-links', port: port2 })
   expect(page.served).toEqual([{ port: port2, options: { RTCPeerConnection, iceServers: ICE_SERVERS } }])
   expect(heard, 'the port is the page\'s own business, not an engine message').toEqual([])
+})
+
+it('says that FKN cannot be reached while the VPN is on, and with it off, where the engine runs on without, does not', async () => {
+  page.unreachable = true
+  const told: string[] = []
+  getTorrentClient().onWorkerError(({ message }) => told.push(message))
+  await vi.waitFor(() => expect(told).toEqual(['relayWorker: no way to FKN']))
+
+  await setVpn(false)
+  expect(page.relayed).toEqual(FakeWorker.made)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(told).toHaveLength(1)
 })
 
 it('replaces the worker when the VPN is switched, and ends the connections the page made for the old one', async () => {
@@ -99,7 +112,7 @@ it('replaces the worker when the VPN is switched, and ends the connections the p
   expect(localStorage.getItem('ripple:vpn')).toBeNull()
   expect(FakeWorker.made.map((worker) => [worker.options.name, worker.terminated])).toEqual([['direct', true], [undefined, false]])
   expect(page.closed).toBe(1)
-  expect(page.relayed).toEqual([FakeWorker.made[1]])
+  expect(page.relayed).toEqual(FakeWorker.made)
 
   await setVpn(false)
   expect(localStorage.getItem('ripple:vpn')).toBe('off')
@@ -145,12 +158,12 @@ it('has an engine behind the relay close what it holds there before it is ended,
   starting.say({ type: 'answer', id: starting.posted[0]!.id })
   await off
   expect(starting.terminated).toBe(true)
-  expect(FakeWorker.made[1]!.posted, 'an engine with no relay holds nothing there').toEqual([])
 
-  // back behind the relay, and that worker never answers: replaced all the same
+  // back behind the relay, with no wait for the other: what FKN Desktop holds for it goes with its bridge
   await setVpn(true)
-  const silent = FakeWorker.made[2]!
   expect(FakeWorker.made[1]!.posted).toEqual([])
+  // and that worker never answers: replaced all the same
+  const silent = FakeWorker.made[2]!
   vi.useFakeTimers()
   const offAgain = setVpn(false)
   await vi.advanceTimersByTimeAsync(1_499)

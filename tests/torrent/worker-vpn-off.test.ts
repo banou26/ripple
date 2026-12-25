@@ -1,5 +1,6 @@
-// With the VPN off the engine has no relay behind it: every peer is a WebRTC peer the page connects, found
-// through trackers opened with the browser's own WebSocket.
+// With the VPN off none of FKN's servers is behind the engine: in a browser every peer is a WebRTC peer the page connects,
+// found through trackers opened with the browser's own WebSocket, and in FKN Desktop the engine has the person's own
+// connection beside them.
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
@@ -10,6 +11,8 @@ const engine = vi.hoisted(() => ({
   swarms: [] as { session: unknown, options: Record<string, unknown> }[],
   ports: [] as unknown[],
   refresh: vi.fn(),
+  /** What FKN said on the engine's last UDP socket. */
+  udp: new Map<string, () => void>(),
   relay: { createSocket: vi.fn(), connect: vi.fn(), lookup: vi.fn(), createWebRTC: vi.fn(), rtcLinks: vi.fn() },
   offline: { net: { is: 'no net' }, dgram: { is: 'no dgram' }, dnsLookup: () => {} },
   peers: 0,
@@ -74,23 +77,36 @@ vi.mock('idb-keyval', () => {
   }
 })
 
+type Given = {
+  dgram: { createSocket: (type: string) => { bind: (port: number) => void } }
+  dnsLookup: (name: string, options: object) => Promise<unknown>
+  reserveListenPort: boolean
+  storage: unknown
+}
+engine.relay.createSocket.mockImplementation(() => ({ on: (event: string, listener: () => void) => { engine.udp.set(event, listener) }, bind: () => {} }))
+
 const lastState = () => rig.of('state').at(-1) as unknown as {
   transport?: string
   torrents: { handle: number, noPeersSince?: number, recovery: unknown }[]
   detail: { trackers: Record<string, unknown>[] } | null
 }
 
-it('starts the engine on a host that reaches nothing, and hands the page the port its connections are asked on with the first torrent', async () => {
+it('starts the engine on the person\'s own connection, and hands the page the port its connections are asked on with the first torrent', async () => {
   await import('../../src/torrent/worker')
   await vi.waitFor(() => expect(rig.of('ready')).toHaveLength(1))
 
   expect(engine.created).toHaveLength(1)
-  const { net, dgram, dnsLookup, enableDht, reserveListenPort, storage } = engine.created[0]!
-  expect({ net, dgram, dnsLookup }).toEqual(engine.offline)
-  // the host's own, which answers no address for every name: neither the relay nor 1.1.1.1 is asked
-  expect(dnsLookup).toBe(engine.offline.dnsLookup)
-  expect({ enableDht, reserveListenPort }).toEqual({ enableDht: false, reserveListenPort: false })
+  const { dgram, dnsLookup, reserveListenPort, storage } = engine.created[0] as Given
+  // a port at the relay would be asked for before the start
+  expect(reserveListenPort).toBe(false)
   expect(storage).toBeDefined()
+  dgram.createSocket('udp4')
+  expect(engine.relay.createSocket.mock.calls).toEqual([[{ type: 'udp4', relay: { id: 'device' } }]])
+  // with no lookup of its own the engine would ask 1.1.1.1
+  await dnsLookup('tracker.example', { family: 4 })
+  expect(engine.relay.lookup.mock.calls).toEqual([['tracker.example', { family: 4, relay: { id: 'device' } }]])
+  engine.relay.createSocket.mockClear()
+  engine.relay.lookup.mockClear()
 
   await vi.advanceTimersByTimeAsync(2_000)
   expect(rig.of('peer-links'), 'peers were looked for with no torrent').toEqual([])
@@ -205,4 +221,20 @@ it('lists the WebSocket trackers of the inspected torrent after libtorrent\'s ow
 it('answers a page that waits for the resume data to be written', async () => {
   rig.send({ type: 'flush-resume', id: 41 })
   await vi.waitFor(() => expect(rig.of('answer')).toEqual([{ type: 'answer', id: 41 }]))
+})
+
+it('says it runs on the person\'s own connection once FKN Desktop gave it a socket, and then calls a download with nobody stalled', async () => {
+  engine.peers = 0
+  rig.send({ type: 'inspect', handle: lastState().torrents[0]!.handle })
+  ;(engine.created[0] as Given).dgram.createSocket('udp4').bind(0)
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(lastState().transport).toBe('direct')
+
+  engine.udp.get('listening')!()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(lastState().transport).toBe('device')
+  // libtorrent's own trackers are asked now, so their rows say what they said
+  expect(lastState().detail!.trackers).toEqual(engine.own)
+  await vi.advanceTimersByTimeAsync(140_000)
+  expect(lastState().torrents[0]!.recovery).toMatchObject({ reason: 'stalled' })
 })

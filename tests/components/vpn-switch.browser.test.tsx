@@ -107,8 +107,8 @@ describe('the VPN switch says what the engine runs on', () => {
    * Off is somebody's choice, so it is one word of its own with nothing to act on: an engine with no relay has
    * no port and no listener either, which is exactly what Unreachable reads.
    */
-  it('says Off, with no warning and nothing to do, when the engine runs with the VPN off', async () => {
-    const { container } = await mountOff()
+  it.each(['direct', 'device'] as const)('says Off, with no warning and nothing to do, when the engine runs with the VPN off (%s)', async (transport) => {
+    const { container } = await mountOff(NO_PORT, transport)
     expect(strong(container)?.textContent).toBe('Off')
     expect(stat(container).className).not.toContain('error')
     expect(stat(container).getAttribute('data-tooltip-content')).toBeNull()
