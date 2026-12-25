@@ -144,6 +144,6 @@ describe('the privacy page, on plugins', () => {
     const text = container.textContent.replace(/\s+/g, ' ')
     expect(text).toContain('neither Ripple nor FKN stores anything about you on a server. A plugin you add may, as its publisher decides.')
     expect(text).toContain('removes everything Ripple stored in your browser. The plugins you added are kept by FKN on this device, so remove them in Settings first.')
-    expect(container.querySelector('.updated')).toHaveTextContent('Last updated 23 December 2026')
+    expect(container.querySelector('.updated')).toHaveTextContent('Last updated 25 December 2026')
   })
 })

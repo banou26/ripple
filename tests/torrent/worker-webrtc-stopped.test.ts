@@ -49,10 +49,11 @@ it('starts the engine behind the relay and looks for no WebRTC peer, even in a w
   // two pumps, so anything started after the session had its chance
   await vi.waitFor(() => expect(rig.of('state').length).toBeGreaterThan(2), { timeout: 3_000 })
 
-  const options = engine.created[0] as { net: { connect: (to: unknown) => unknown }, dgram: { createSocket: (type: unknown) => unknown }, dnsLookup: (name: string, options: object) => Promise<unknown> }
+  const options = engine.created[0] as { reserveListenPort: boolean, net: { connect: (to: unknown) => unknown }, dgram: { createSocket: (type: unknown) => unknown }, dnsLookup: (name: string, options: object) => Promise<unknown> }
   await options.dnsLookup('tracker.example', { family: 4 })
   expect((await import('@fkn/lib/dns')).lookup).toHaveBeenCalledWith('tracker.example', { family: 4, relay: {} })
-  expect(Object.keys(options).sort()).toEqual(['dgram', 'dnsLookup', 'net', 'storage', 'utpReceiveBufferBytes'])
+  expect(Object.keys(options).sort()).toEqual(['dgram', 'dnsLookup', 'net', 'reserveListenPort', 'storage', 'utpReceiveBufferBytes'])
+  expect(options.reserveListenPort).toBe(true)
   expect(rig.of('state').at(-1)!.transport).toBe('relay')
   expect(rig.of('peer-links')).toEqual([])
   for (const [name, call] of Object.entries(engine.asked)) expect(call, name).toHaveBeenCalledTimes(0)

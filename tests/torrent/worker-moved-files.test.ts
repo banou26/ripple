@@ -26,11 +26,14 @@ const PIECE = 16_384
 const store = vi.hoisted(() => new Map<string, unknown>())
 /** `busy` holds up every write of the list, and with it the commands after it. */
 const engine = vi.hoisted(() => ({ worker: null as Session | null, busy: Promise.resolve() }))
-// with the VPN off the engine has a host with no network, and its peers are the ones a test hands it
+// with the VPN off the engine has no network in a browser, and its peers are the ones a test hands it
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }), name: 'direct' })
 
 vi.mock('@fkn/lib/net', () => ({}))
-vi.mock('@fkn/lib/dgram', () => ({}))
+vi.mock('@fkn/lib/dgram', async () => {
+  const { EventEmitter } = await import('node:events')
+  return { createSocket: () => Object.assign(new EventEmitter(), { bind (this: InstanceType<typeof EventEmitter>) { this.emit('error', new Error('refused')) }, close: () => {} }) }
+})
 vi.mock('libtorrent-wasm', async (importOriginal) => {
   const real = await importOriginal<typeof import('libtorrent-wasm')>()
   return { ...real, createSession: async (options: Parameters<typeof real.createSession>[0]) => (engine.worker = await real.createSession(options)) }

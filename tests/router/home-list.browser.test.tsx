@@ -124,14 +124,13 @@ it.each([360, 411, 768, 1024, 1280])('keeps the list and the VPN switch in place
 
 // nobody can dial in with the VPN off, and only the engine in FKN Desktop then has the DHT
 it.each([
-  ['relay', ['.storage', '.inbound', '.dht', '.quota']],
+  ['relay', ['.storage', '.inbound', '.dht']],
   ['direct', ['.storage']],
   ['device', ['.storage', '.dht']],
 ])('draws the readouts that say something of an engine running on %s', async (transport, readouts) => {
   await open()
-  quota = USED_UP
   engine.say({ type: 'state', torrents: [], transport, dhtNodes: 312, reachable: { port: null, inbound: 0, listenFailed: [], portOpen: false, listeners: [] } })
-  await expect.poll(() => ['.storage', '.inbound', '.dht', '.quota'].filter((stat) => document.querySelector(`.readouts ${stat}`))).toEqual(readouts)
+  await expect.poll(() => ['.storage', '.inbound', '.dht'].filter((stat) => document.querySelector(`.readouts ${stat}`))).toEqual(readouts)
 })
 
 // the words of the link are 12px high

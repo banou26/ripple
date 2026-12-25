@@ -11,8 +11,8 @@ const engine = vi.hoisted(() => ({
   swarms: [] as { session: unknown, options: Record<string, unknown> }[],
   ports: [] as unknown[],
   refresh: vi.fn(),
-  /** What FKN said on the engine's last UDP socket. */
-  udp: new Map<string, () => void>(),
+  /** Who hears what FKN says on the engine's last UDP socket. */
+  udp: new Map<string, (() => void)[]>(),
   relay: { createSocket: vi.fn(), connect: vi.fn(), lookup: vi.fn(), createWebRTC: vi.fn(), rtcLinks: vi.fn() },
   offline: { net: { is: 'no net' }, dgram: { is: 'no dgram' }, dnsLookup: () => {} },
   peers: 0,
@@ -83,7 +83,10 @@ type Given = {
   reserveListenPort: boolean
   storage: unknown
 }
-engine.relay.createSocket.mockImplementation(() => ({ on: (event: string, listener: () => void) => { engine.udp.set(event, listener) }, bind: () => {} }))
+engine.relay.createSocket.mockImplementation(() => {
+  engine.udp.clear()
+  return { on: (event: string, listener: () => void) => { engine.udp.set(event, [...engine.udp.get(event) ?? [], listener]) }, bind: () => {} }
+})
 
 const lastState = () => rig.of('state').at(-1) as unknown as {
   transport?: string
@@ -230,7 +233,7 @@ it('says it runs on the person\'s own connection once FKN Desktop gave it a sock
   await vi.advanceTimersByTimeAsync(1_000)
   expect(lastState().transport).toBe('direct')
 
-  engine.udp.get('listening')!()
+  for (const listener of engine.udp.get('listening')!) listener()
   await vi.advanceTimersByTimeAsync(1_000)
   expect(lastState().transport).toBe('device')
   // libtorrent's own trackers are asked now, so their rows say what they said
