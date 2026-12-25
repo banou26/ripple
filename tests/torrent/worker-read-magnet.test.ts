@@ -145,6 +145,8 @@ it('leaves a torrent to the library when it is asked about while the library is 
 
 it('answers with the magnet\'s .torrent, and nothing anybody can see changes', async () => {
   const hash = '1'.repeat(40)
+  // the library's own torrent got its files a moment ago: the list that says so is stored first and posted after
+  await vi.waitFor(() => expect((rig.of('list').at(-1)?.list as Persisted[] | undefined)?.[0]?.files).toBeDefined(), { timeout: 5_000 })
   await turns()
   const before = structuredClone([...store])
   const posted = rig.posted.length
