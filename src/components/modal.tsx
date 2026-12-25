@@ -146,6 +146,9 @@ export const Modal = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // a step of the window that takes away the control with the focus leaves it on the page, where Escape closes nothing
+  useEffect(() => { if (document.activeElement === document.body) overlay.current?.focus({ preventScroll: true }) })
+
   const shell = (
     <div
       ref={overlay}

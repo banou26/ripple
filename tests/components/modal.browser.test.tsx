@@ -167,6 +167,28 @@ describe('the modal shell', () => {
     await userEvent.keyboard('{Escape}')
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  // the window that makes a torrent has other buttons at each of its steps
+  it('keeps Escape and Tab its own when the control with the focus goes', async () => {
+    const onClose = vi.fn()
+    const Steps = () => {
+      const [step, setStep] = useState(1)
+      return (
+        <Modal labelledBy="s" onClose={onClose}>
+          <h2 id="s">A question</h2>
+          <button key={step} type="button" onClick={() => setStep(step + 1)}>step {step}</button>
+        </Modal>
+      )
+    }
+    render(<Steps/>)
+    await expect.poll(() => document.activeElement?.textContent).toBe('step 1')
+    await userEvent.keyboard('{Enter}')
+    await expect.poll(() => document.activeElement === overlay()).toBe(true)
+    await userEvent.keyboard('{Tab}')
+    expect(document.activeElement?.textContent).toBe('step 2')
+    await userEvent.keyboard('{Enter}{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('what is left reachable behind it', () => {
