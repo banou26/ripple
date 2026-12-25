@@ -85,13 +85,14 @@ jobs:
   # these are deterministic, so they can gate a push.
   e2e-local:
     runs-on: ubuntu-24.04
-    # Every language's layouts are half of it, and a new spec joins the other half. Three tests at a time, as most of a test
-    # waits: one after the other they took two machines half an hour each (2026-12-25).
+    # Three tests at a time, as most of a test waits: one after the other they took two machines half an hour each (2026-12-25).
     strategy:
       fail-fast: false
       matrix:
-        part: [--grep home-language, --grep-invert home-language]
-        shard: [1, 2]
+        shard: [1, 2, 3]
+    env: &thirds
+      # How many tests each machine takes, in Playwright's order, so that all three take as long. The log has the time of each.
+      PWTEST_SHARD_WEIGHTS: 145:49:157
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,8 +109,8 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # tests/volume-normalizer.spec.ts builds its episode with ffmpeg, as media-player's CI does its fixtures
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      # by test and not by file, as one file holds half of them
-      - run: npm run test:e2e:local -- ${{ matrix.part }} --fully-parallel --workers=3 --shard=${{ matrix.shard }}/2
+      # by test and not by file, as one file holds half of them, and with the time of each in the log
+      - run: npm run test:e2e:local -- --fully-parallel --workers=3 --reporter=list --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -151,14 +152,15 @@ jobs:
             test-results/
           retention-days: 14
 
-  # The local specs in Firefox, on demand: `gh workflow run test.yml --ref <branch>`. Eight machines, as one takes two hours.
+  # The local specs in Firefox, on demand: `gh workflow run test.yml --ref <branch>`.
   e2e-firefox:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3]
+    env: *thirds
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,7 +178,7 @@ jobs:
       # Firefox starts no audio graph on a machine without a sound device, which volume-normalizer.spec.ts reads
       - run: pulseaudio --start --exit-idle-time=-1
       # by test and not by file, as one file holds half of them
-      - run: npm run test:e2e:local:firefox -- --fully-parallel --shard=${{ matrix.shard }}/8
+      - run: npm run test:e2e:local:firefox -- --fully-parallel --workers=3 --reporter=list --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -208,7 +210,7 @@ jobs:
       # Without the tests that play a film or open a link in a new tab: WebKit does neither on GitHub's virtual Mac, in every
       # run since 2026-11-28, and a job that always fails goes unread. They pass on a real Mac: run them there.
       - run: >-
-          TMPDIR=/tmp npm run test:e2e:local:webkit -- --grep-invert
+          TMPDIR=/tmp npm run test:e2e:local:webkit -- --fully-parallel --workers=2 --reporter=list --grep-invert
           "external SRT and ASS subtitles|the Ripple link opens the library|shared ambient mode|Cadence switch starts off|anime=0 starts|an ASS line is drawn"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
