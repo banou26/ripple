@@ -20,8 +20,11 @@ const film = (handle: number, downloadRate: number): TorrentSnapshot => ({
 } as unknown as TorrentSnapshot)
 
 const heard: Record<string, Set<(value: unknown) => void>> = {}
+let engine: TorrentSnapshot[] | null = null
 const methods: Record<string, unknown> = {
   owns: () => false,
+  // with what the engine said last, at once
+  onState: (cb: (value: unknown) => void) => { (heard.onState ??= new Set()).add(cb); if (engine) cb(engine); return () => { heard.onState!.delete(cb) } },
   read: async (_handle: number, _file: number, _offset: number, length: number) => { await new Promise((resolve) => setTimeout(resolve, 20)); return new Uint8Array(length) },
 }
 const client = new Proxy({}, {
@@ -45,7 +48,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 200))
 
 it('draws the page once for each engine update, and a save draws its own row alone', async () => {
   let draws = 0
-  const update = (rate: number) => { for (const cb of heard.onState ?? []) cb([film(1, rate), film(2, rate)]) }
+  const update = (rate: number) => { engine = [film(1, rate), film(2, rate)]; for (const cb of heard.onState ?? []) cb(engine) }
   await render(<IntlRoot><MemoryRouter><Profiler id="home" onRender={() => { draws++ }}><Home/></Profiler></MemoryRouter></IntlRoot>)
   update(0)
   await expect.poll(() => document.querySelectorAll('.torrent').length).toBe(2)

@@ -1105,10 +1105,10 @@ const downloadSurfaces = async (page: Page, width: number) => {
   await expect(card.locator('.progress')).toBeVisible()
   await read('downloading')
   await post(page, { type: 'engine-reset' })
-  await expect(card.locator('.failure')).toBeVisible()
+  // the save looks for its torrent in the next engine for a minute, and this one lists none
+  await afterItsWait(page, card.locator('.failure'))
   await read('engine replaced')
-  // the job it stopped ends once its save gives up waiting for the service worker
-  await expect(card.locator('.progress')).toBeHidden({ timeout: 15_000 })
+  await expect(card.locator('.progress')).toBeHidden()
   await ready()
 
   await row('Commentary').getByRole('button').click()
