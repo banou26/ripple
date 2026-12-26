@@ -63,7 +63,6 @@ const { LanguageSelect } = await import('../../src/components/language-select')
 const { storeVpn } = await import('../../src/torrent/vpn-setting')
 const { IntlRoot, startLanguage } = await import('../../src/i18n')
 const { keepPlayerVolume, PLAYER_VOLUME_KEY } = await import('../../src/router/player-volume')
-const { accountTag } = await import('../../src/torrent/groups')
 const { RATE_LIMITS_KEY } = await import('../../src/torrent/rate-limits')
 const { SEEDING_POLICY_KEY } = await import('../../src/torrent/seeding-policy')
 const {

@@ -60,6 +60,7 @@ const ACROSS_ENGINES = [
   'tests/router/bulk-selection.browser.test.tsx',
   'tests/torrent/stream-download.browser.test.ts',
   'tests/torrent/thumbnail-images.browser.test.ts',
+  'tests/torrent/synced-store.browser.test.ts',
 ]
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf8'))

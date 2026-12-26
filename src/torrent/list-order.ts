@@ -1,8 +1,4 @@
-import { useSyncExternalStore } from 'react'
-import { get, update } from 'idb-keyval'
-
-import { SYNC_ACCOUNT_KEY } from './constants'
-import { accountTag } from './groups'
+import { syncedStore, type AccountRecord } from './synced-store'
 
 export type OrderKey = `g:${string}` | `t:${string}`
 export type GroupMemberOrder = { updatedAt: number, members: string[] }
@@ -11,7 +7,8 @@ export type ListOrder = {
   top: OrderKey[]
   groups: Record<string, GroupMemberOrder>
 }
-export type StoredListOrder = { account: string | null, order: ListOrder }
+type Order = { order: ListOrder }
+export type StoredListOrder = AccountRecord<Order>
 
 /** Keeps each `updatedAt`: taking entries out arranges nothing, and a new stamp would beat another device's order. */
 const filterListOrder = (
@@ -41,7 +38,6 @@ export const pruneListOrder = (
 export const EMPTY_LIST_ORDER: ListOrder = { updatedAt: 0, top: [], groups: {} }
 export const LIST_ORDER_KEY = 'ripple:list-order'
 export const LIST_ORDER_PATH = 'ripple/order.json'
-const CHANNEL = 'ripple:list-order'
 
 const isTime = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
@@ -60,15 +56,6 @@ const validOrderKey = (value: unknown): value is OrderKey =>
 
 const validMember = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0
-
-const syncedTag = () => {
-  let name: string | null = null
-  try { name = localStorage.getItem(SYNC_ACCOUNT_KEY) } catch {}
-  return accountTag(name)
-}
-
-const heldFor = (stored: StoredListOrder | undefined, tag: string | null): ListOrder | undefined =>
-  stored?.account && tag && stored.account !== tag ? EMPTY_LIST_ORDER : stored?.order
 
 const checkedTop = (raw: unknown): { updatedAt: number, top: OrderKey[] } => {
   const o = raw as Partial<ListOrder> | null
@@ -162,41 +149,11 @@ export const reorderKeys = <K extends string>(
   return dedup(result)
 }
 
-let shownOrder: ListOrder = EMPTY_LIST_ORDER
-const listeners = new Set<() => void>()
-let channel: BroadcastChannel | undefined
+const store = syncedStore<Order, ListOrder>(LIST_ORDER_KEY, EMPTY_LIST_ORDER, (held) => mergeListOrder(held?.order))
 
-const reread = async () => {
-  const tag = await syncedTag()
-  const stored = await get<StoredListOrder>(LIST_ORDER_KEY).catch(() => undefined)
-  shownOrder = mergeListOrder(heldFor(stored, tag))
-  listeners.forEach((listener) => listener())
-}
-
-const channelOf = () => {
-  if (!channel) {
-    channel = new BroadcastChannel(CHANNEL)
-    channel.onmessage = () => { void reread() }
-  }
-  return channel
-}
-
-const announce = async () => {
-  channelOf().postMessage(null)
-  await reread()
-}
-
-export const subscribeListOrder = (listener: () => void): (() => void) => {
-  channelOf()
-  listeners.add(listener)
-  if (listeners.size === 1) void reread()
-  return () => { listeners.delete(listener) }
-}
-
-export const currentListOrder = (): ListOrder => shownOrder
-
-export const useListOrder = (): ListOrder =>
-  useSyncExternalStore(subscribeListOrder, currentListOrder)
+export const subscribeListOrder = store.subscribe
+export const currentListOrder = store.current
+export const useListOrder = store.useValue
 
 const emptyOrder = (o: ListOrder) => o.updatedAt === 0 && o.top.length === 0 && Object.keys(o.groups).length === 0
 
@@ -208,16 +165,11 @@ export const takeListOrder = async (
   prune?: { hashes: ReadonlySet<string>, groupIds: ReadonlySet<string> },
 ): Promise<ListOrder> => {
   let order = EMPTY_LIST_ORDER
-  let changed = false
-  await update<StoredListOrder | undefined>(LIST_ORDER_KEY, (stored) => {
-    const before = fresh ? EMPTY_LIST_ORDER : heldFor(stored, tag)
-    const merged = mergeListOrder(before, incoming)
+  await store.write((held, exists) => {
+    const merged = mergeListOrder(held?.order, incoming)
     order = prune ? pruneListOrder(merged, prune.hashes, prune.groupIds).order : merged
-    const next: StoredListOrder = { account: tag ?? stored?.account ?? null, order }
-    changed = (!!stored || !emptyOrder(order)) && JSON.stringify(next) !== JSON.stringify(stored)
-    return changed ? next : stored
-  })
-  if (changed) await announce()
+    return exists || !emptyOrder(order) ? { order } : undefined
+  }, { tag, fresh })
   return order
 }
 
@@ -227,29 +179,21 @@ export const removeFromListOrder = async (
   const deadHashes = new Set(hashes?.filter(Boolean) ?? [])
   const deadGroups = new Set(groupIds?.filter(Boolean) ?? [])
   if (deadHashes.size === 0 && deadGroups.size === 0) return
-  const tag = await syncedTag()
-  let changed = false
-  await update<StoredListOrder | undefined>(LIST_ORDER_KEY, (stored) => {
-    const base = mergeListOrder(heldFor(stored, tag))
-    if (emptyOrder(base)) return stored
+  await store.write((held) => {
+    const base = mergeListOrder(held?.order)
     const filtered = filterListOrder(base, (hash) => !deadHashes.has(hash), (id) => !deadGroups.has(id))
-    if (!filtered.changed) return stored
-    changed = true
-    return { account: tag ?? stored?.account ?? null, order: filtered.order }
+    return filtered.changed ? { order: filtered.order } : undefined
   })
-  if (changed) await announce()
 }
 
 /** Saves the lists given in one write. The others stay as they are. */
 export const saveListOrder = async (
   { top, groups = {} }: { top?: readonly OrderKey[], groups?: Readonly<Record<string, { members: readonly string[] }>> },
 ): Promise<void> => {
-  const tag = await syncedTag()
-  await update<StoredListOrder | undefined>(LIST_ORDER_KEY, (stored) => {
-    const base = mergeListOrder(heldFor(stored, tag))
+  await store.write((held) => {
+    const base = mergeListOrder(held?.order)
     const after = (last = 0) => Math.max(Date.now(), last + 1)
     return {
-      account: tag ?? stored?.account ?? null,
       order: mergeListOrder(base, {
         updatedAt: after(base.updatedAt),
         top,
@@ -257,5 +201,4 @@ export const saveListOrder = async (
       }),
     }
   })
-  await announce()
 }

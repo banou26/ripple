@@ -4,7 +4,7 @@ import { get } from 'idb-keyval'
 import type { TorrentClient, TorrentSnapshot } from './client'
 import type { Persisted } from './library'
 
-import { GROUP_APPEARANCE_KEY, type StoredAppearance, currentGroupAppearances, groupImageKey, mergeAppearance, subscribeGroupAppearance } from './group-appearance'
+import { GROUP_APPEARANCE_KEY, type StoredAppearance, activeGroupImageKeys, currentGroupAppearances, mergeAppearance, subscribeGroupAppearance } from './group-appearance'
 import { LIST_KEY } from './library'
 import { magnetInfoHash } from './magnet'
 import {
@@ -42,8 +42,7 @@ export const useThumbnailGeneration = (
         : ((await get<Persisted[]>(LIST_KEY).catch(() => undefined)) ?? []).map((e) => e.infoHash).filter(Boolean)
       const groupKeys = only
         ? []
-        : mergeAppearance((await get<StoredAppearance>(GROUP_APPEARANCE_KEY).catch(() => undefined))?.items)
-          .flatMap((item) => (item.icon.kind === 'image' ? [groupImageKey(item.id, item.icon.hash)] : []))
+        : activeGroupImageKeys(mergeAppearance((await get<StoredAppearance>(GROUP_APPEARANCE_KEY).catch(() => undefined))?.items))
       const keys = [...hashes, ...groupKeys]
       if (!cancelled && keys.length) await loadCachedThumbnails(keys).catch(() => {})
     })()
@@ -53,7 +52,7 @@ export const useThumbnailGeneration = (
   useEffect(() => {
     if (only) return
     const loadGroupImages = () => {
-      const keys = currentGroupAppearances().flatMap((item) => (item.icon.kind === 'image' ? [groupImageKey(item.id, item.icon.hash)] : []))
+      const keys = activeGroupImageKeys(currentGroupAppearances())
       if (keys.length) void loadCachedThumbnails(keys).catch(() => {})
     }
     loadGroupImages()

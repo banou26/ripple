@@ -1,8 +1,6 @@
 import { useRef, useSyncExternalStore } from 'react'
-import { get, update } from 'idb-keyval'
 
-import { SYNC_ACCOUNT_KEY } from './constants'
-import { accountTag } from './groups'
+import { syncedStore, type AccountRecord } from './synced-store'
 import { forgetThumbnail, saveCustomThumbnail, shrinkThumbnail, subscribeThumbnails, thumbnailFor } from './thumbnail-store'
 
 export const PRESET_ICONS = [
@@ -22,11 +20,11 @@ export type GroupAppearance = {
   updatedAt: number
 }
 
-export type StoredAppearance = { account: string | null, items: GroupAppearance[] }
+type Appearance = { items: GroupAppearance[] }
+export type StoredAppearance = AccountRecord<Appearance>
 
 export const GROUP_APPEARANCE_KEY = 'ripple:group-appearance'
 export const GROUP_APPEARANCE_PATH = 'ripple/group-appearance.json'
-const CHANNEL = 'ripple:group-appearance'
 
 export const groupImageKey = (id: string, hash: string) => `group:${id}:${hash}`
 
@@ -34,15 +32,6 @@ const PRESET_SET = new Set<string>(PRESET_ICONS)
 const HASH_RE = /^[0-9a-f]{16}$/
 const isTime = (value: unknown): value is number => Number.isSafeInteger(value)
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
-const syncedTag = () => {
-  let name: string | null = null
-  try { name = localStorage.getItem(SYNC_ACCOUNT_KEY) } catch {}
-  return accountTag(name)
-}
-
-const heldFor = (stored: StoredAppearance | undefined, tag: string | null) =>
-  stored?.account && tag && stored.account !== tag ? [] : stored?.items
 
 const validIcon = (raw: unknown): GroupIcon | null => {
   const icon = raw as Partial<GroupIcon> | null
@@ -85,97 +74,50 @@ export const mergeAppearance = (...sources: unknown[]): GroupAppearance[] => {
 
 export const DEFAULT_ICON: GroupIcon = { kind: 'default' }
 
-let shownItems: GroupAppearance[] = []
-let shownMap: ReadonlyMap<string, GroupIcon> = new Map()
-const listeners = new Set<() => void>()
-let channel: BroadcastChannel | undefined
+export const activeGroupImageKeys = (items: readonly GroupAppearance[]): string[] =>
+  items.flatMap((item) => item.icon.kind === 'image' ? [groupImageKey(item.id, item.icon.hash)] : [])
 
-const updateShown = (items: GroupAppearance[]) => {
-  shownItems = items
-  shownMap = new Map(items.filter((i) => i.icon.kind !== 'default').map((i) => [i.id, i.icon]))
+const display = (held?: Appearance) => {
+  const items = mergeAppearance(held?.items)
+  const icons = new Map(items.filter((item) => item.icon.kind !== 'default').map((item) => [item.id, item.icon]))
+  return { items, icons }
 }
 
-const reread = async () => {
-  const tag = await syncedTag()
-  const stored = await get<StoredAppearance>(GROUP_APPEARANCE_KEY).catch(() => undefined)
-  updateShown(mergeAppearance(heldFor(stored, tag)))
-  listeners.forEach((listener) => listener())
-}
-
-const channelOf = () => {
-  if (!channel) {
-    channel = new BroadcastChannel(CHANNEL)
-    channel.onmessage = () => { void reread() }
+const store = syncedStore(GROUP_APPEARANCE_KEY, display(), display, async (stored, next) => {
+  const kept = new Set(activeGroupImageKeys(next.items))
+  for (const key of activeGroupImageKeys(mergeAppearance(stored?.items))) {
+    if (!kept.has(key)) await forgetThumbnail(key).catch(() => {})
   }
-  return channel
-}
+})
 
-const announce = async () => {
-  channelOf().postMessage(null)
-  await reread()
-}
+export const subscribeGroupAppearance = store.subscribe
+export const currentGroupAppearance = (): ReadonlyMap<string, GroupIcon> => store.current().icons
+export const currentGroupAppearances = (): readonly GroupAppearance[] => store.current().items
+export const useGroupAppearance = (): ReadonlyMap<string, GroupIcon> => store.useValue().icons
 
-export const subscribeGroupAppearance = (listener: () => void): (() => void) => {
-  channelOf()
-  listeners.add(listener)
-  if (listeners.size === 1) void reread()
-  return () => { listeners.delete(listener) }
-}
-
-export const currentGroupAppearance = (): ReadonlyMap<string, GroupIcon> => shownMap
-
-export const currentGroupAppearances = (): readonly GroupAppearance[] => shownItems
-
-export const useGroupAppearance = (): ReadonlyMap<string, GroupIcon> =>
-  useSyncExternalStore(subscribeGroupAppearance, currentGroupAppearance)
-
-/** Merges the account's copy in under `tag`, and forgets the pictures no group shows any more. */
 export const takeGroupAppearance = async (tag: string | null, incoming: unknown, fresh = false): Promise<GroupAppearance[]> => {
   let items: GroupAppearance[] = []
-  let changed = false
-  const droppedKeys: string[] = []
-  await update<StoredAppearance | undefined>(GROUP_APPEARANCE_KEY, (stored) => {
-    const before = fresh ? [] : mergeAppearance(heldFor(stored, tag))
-    items = mergeAppearance(before, incoming)
-    const afterMap = new Map(items.map((item) => [item.id, item.icon]))
-    // of the copy here, whichever account's it is: another's has no list left to name its pictures
-    for (const prev of mergeAppearance(stored?.items)) {
-      if (prev.icon.kind !== 'image') continue
-      const next = afterMap.get(prev.id)
-      if (!next || next.kind !== 'image' || next.hash !== prev.icon.hash) {
-        droppedKeys.push(groupImageKey(prev.id, prev.icon.hash))
-      }
-    }
-    const next: StoredAppearance = { account: tag ?? stored?.account ?? null, items }
-    changed = (!!stored || items.length > 0) && JSON.stringify(next) !== JSON.stringify(stored)
-    return changed ? next : stored
-  })
-  for (const dropped of droppedKeys) await forgetThumbnail(dropped).catch(() => {})
-  if (changed) await announce()
+  await store.write((held, exists) => {
+    items = mergeAppearance(held?.items, incoming)
+    return exists || items.length ? { items } : undefined
+  }, { tag, fresh })
   return items
 }
 
 /**
- * Resolves to the key of the picture it replaced, for the account's copy. A group with no record shows the default icon,
- * so asking for that one records nothing: a record would beat an icon another device chose and this one has not received.
+ * Resolves to the previous picture key for account cleanup. An untouched default must leave room for an icon
+ * another device chose before this one received it.
  */
 export const setGroupIcon = async (id: string, icon: GroupIcon): Promise<string | null> => {
-  const tag = await syncedTag()
   let previousKey: string | null = null
-  let changed = false
-  await update<StoredAppearance | undefined>(GROUP_APPEARANCE_KEY, (stored) => {
-    const items = mergeAppearance(heldFor(stored, tag))
+  await store.write((held) => {
+    const items = mergeAppearance(held?.items)
     const prev = items.find((item) => item.id === id)
-    if (prev?.icon.kind === 'image' && (icon.kind !== 'image' || icon.hash !== prev.icon.hash)) {
-      previousKey = groupImageKey(id, prev.icon.hash)
-    }
-    if (JSON.stringify(prev?.icon ?? DEFAULT_ICON) === JSON.stringify(icon)) return stored
+    if (JSON.stringify(prev?.icon ?? DEFAULT_ICON) === JSON.stringify(icon)) return undefined
+    if (prev?.icon.kind === 'image') previousKey = groupImageKey(id, prev.icon.hash)
     const at = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1)
-    changed = true
-    return { account: tag ?? stored?.account ?? null, items: mergeAppearance(items, [{ id, icon, updatedAt: at }]) }
+    return { items: mergeAppearance(items, [{ id, icon, updatedAt: at }]) }
   })
-  if (previousKey) await forgetThumbnail(previousKey).catch(() => {})
-  if (changed) await announce()
   return previousKey
 }
 

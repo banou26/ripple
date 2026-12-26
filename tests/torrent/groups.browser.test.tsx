@@ -2,9 +2,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from 'vitest-browser-react'
 import { del, get, set } from 'idb-keyval'
 
+import { accountTag } from '../../src/torrent/synced-store'
 import { SYNC_ACCOUNT_KEY } from '../../src/torrent/constants'
 import {
-  GROUPS_KEY, accountTag, createGroup, deleteGroup, mergeGroups, putInGroup, renameGroup, subscribeGroups, takeGroups,
+  GROUPS_KEY, createGroup, deleteGroup, mergeGroups, putInGroup, renameGroup, subscribeGroups, takeGroups,
   takeOutOfGroup, torrentsIn, useGroups,
 } from '../../src/torrent/groups'
 import type { StoredGroups, TorrentGroup } from '../../src/torrent/groups'

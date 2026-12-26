@@ -13,9 +13,10 @@ import { isAbsent, isLocked, isUnreadable } from './cloud-errors'
 import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_ID_KEY, SYNC_ACCOUNT_KEY } from './constants'
 import { elect } from './engine-election'
 import { hasWebLocks } from './engine-protocol'
-import { accountTag, subscribeGroups, takeGroups, type TorrentGroup } from './groups'
+import { accountTag } from './synced-store'
+import { subscribeGroups, takeGroups, type TorrentGroup } from './groups'
 import {
-  GROUP_APPEARANCE_PATH, type GroupAppearance, currentGroupAppearances, groupImageKey,
+  GROUP_APPEARANCE_PATH, type GroupAppearance, activeGroupImageKeys, currentGroupAppearances,
   subscribeGroupAppearance, takeGroupAppearance,
 } from './group-appearance'
 import { EMPTY_LIST_ORDER, LIST_ORDER_PATH, subscribeListOrder, takeListOrder } from './list-order'
@@ -220,9 +221,6 @@ const publishSynced = async <T>(
   live: () => boolean,
   take: (tag: string | null, incoming: unknown, fresh: boolean) => Promise<T>,
 ): Promise<T | null> => (await syncSynced(path, emptyFallback, fallbackValue, account, fresh, live, take))?.result ?? null
-
-const activeGroupImageKeys = (items: readonly GroupAppearance[]): string[] =>
-  items.flatMap((item) => (item.icon.kind === 'image' ? [groupImageKey(item.id, item.icon.hash)] : []))
 
 /** The merged groups, or null when the account's could not be read or `live` said no. */
 export const publishGroups = async (

@@ -1,7 +1,4 @@
-import { useSyncExternalStore } from 'react'
-import { get, update } from 'idb-keyval'
-
-import { SYNC_ACCOUNT_KEY } from './constants'
+import { syncedStore, type AccountRecord } from './synced-store'
 
 /** `at` is in ms since epoch. The later change wins. */
 export type Member = { infoHash: string, at: number, out?: true }
@@ -21,29 +18,10 @@ export type TorrentGroup = {
   deletedAt?: number
 }
 
-/** `account` is the `accountTag` of the account the groups belong to, null before any sign-in. */
-export type StoredGroups = { account: string | null, groups: TorrentGroup[] }
+type Groups = { groups: TorrentGroup[] }
+export type StoredGroups = AccountRecord<Groups>
 
 export const GROUPS_KEY = 'ripple:groups'
-const CHANNEL = 'ripple:groups'
-
-/** A digest, so the copy says which account it is without keeping the name again. */
-export const accountTag = async (name: string | null): Promise<string | null> => {
-  if (!name) return null
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name)))
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-const syncedTag = () => {
-  let name: string | null = null
-  try { name = localStorage.getItem(SYNC_ACCOUNT_KEY) } catch {}
-  return accountTag(name)
-}
-
-// A copy tagged with another account holds none of this one's groups. While either account is unknown (no sign-in yet,
-// or no local storage), the copy is this browser's.
-const heldFor = (stored: StoredGroups | undefined, tag: string | null) =>
-  stored?.account && tag && stored.account !== tag ? [] : stored?.groups
 
 // past 2^53 a time + 1 is the same time, so an edit could never win over it
 const isTime = (value: unknown): value is number => Number.isSafeInteger(value)
@@ -105,80 +83,32 @@ export const mergeGroups = (...sources: unknown[]): TorrentGroup[] => {
 export const torrentsIn = (group: TorrentGroup): Set<string> =>
   new Set(group.members.filter((m) => !m.out).map((m) => m.infoHash))
 
-let shown: TorrentGroup[] | undefined
-const listeners = new Set<() => void>()
-let channel: BroadcastChannel | undefined
-
 // a shared name keeps mergeGroups' id order, since a sort is stable
 const byName = (a: TorrentGroup, b: TorrentGroup) =>
   a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
 
-// no read sequence needed: IndexedDB orders a write between two reads after the first and before the second
-const reread = async (beforeNotify?: () => void) => {
-  const tag = await syncedTag()
-  const stored = await get<StoredGroups>(GROUPS_KEY).catch(() => undefined)
-  shown = mergeGroups(heldFor(stored, tag)).filter((g) => g.deletedAt === undefined).sort(byName)
-  beforeNotify?.()
-  listeners.forEach((listener) => listener())
-}
+const store = syncedStore<Groups, TorrentGroup[] | undefined>(GROUPS_KEY, undefined, (held) =>
+  mergeGroups(held?.groups).filter((group) => group.deletedAt === undefined).sort(byName))
 
-const channelOf = () => {
-  if (!channel) {
-    channel = new BroadcastChannel(CHANNEL)
-    channel.onmessage = () => { void reread() }
-  }
-  return channel
-}
+export const subscribeGroups = store.subscribe
+/** Live groups sorted by name. Undefined until this browser's copy has been read. */
+export const currentGroups = store.current
+export const useGroups = store.useValue
 
-const announce = async (beforeNotify?: () => void) => {
-  channelOf().postMessage(null)
-  await reread(beforeNotify)
-}
-
-/** Hears an edit in this tab too, which `announce` tells directly: a BroadcastChannel never delivers to its poster. */
-export const subscribeGroups = (listener: () => void): (() => void) => {
-  channelOf()
-  listeners.add(listener)
-  if (listeners.size === 1) void reread()
-  return () => { listeners.delete(listener) }
-}
-
-/** Not the deleted ones, sorted by name. Undefined until this browser's copy has been read. */
-export const currentGroups = (): TorrentGroup[] | undefined => shown
-
-export const useGroups = (): TorrentGroup[] | undefined => useSyncExternalStore(subscribeGroups, currentGroups)
-
-// one readwrite transaction, so two tabs editing at once cannot lose each other's change
-const write = async (change: (groups: TorrentGroup[]) => TorrentGroup | undefined, beforeAnnounce?: () => void): Promise<void> => {
-  const tag = await syncedTag()
-  let changed = false
-  await update<StoredGroups | undefined>(GROUPS_KEY, (stored) => {
-    const groups = mergeGroups(heldFor(stored, tag))
+const write = (change: (groups: TorrentGroup[]) => TorrentGroup | undefined, beforeNotify?: () => void) =>
+  store.write((held) => {
+    const groups = mergeGroups(held?.groups)
     const next = change(groups)
-    if (!next) return stored
-    changed = true
-    return { account: tag ?? stored?.account ?? null, groups: mergeGroups(groups, [next]) }
-  })
-  if (changed) {
-    await announce(beforeAnnounce)
-  }
-}
+    return next && { groups: mergeGroups(groups, [next]) }
+  }, { beforeNotify })
 
-/**
- * Makes this browser's copy the one of the account `tag` names, with `incoming` (the account's own copy, any JSON)
- * merged in. A copy of another account counts as empty, and so does any copy when `fresh` (the sync just switched
- * accounts). Nothing is written for a person with no groups, so no tag of their account is kept.
- */
+/** A first sync with no groups stores no account tag. A switch replaces the entire previous copy. */
 export const takeGroups = async (tag: string | null, incoming: unknown, fresh = false): Promise<TorrentGroup[]> => {
   let groups: TorrentGroup[] = []
-  let changed = false
-  await update<StoredGroups | undefined>(GROUPS_KEY, (stored) => {
-    groups = mergeGroups(fresh ? [] : heldFor(stored, tag), incoming)
-    const next: StoredGroups = { account: tag ?? stored?.account ?? null, groups }
-    changed = (!!stored || groups.length > 0) && JSON.stringify(next) !== JSON.stringify(stored)
-    return changed ? next : stored
-  })
-  if (changed) await announce()
+  await store.write((held, exists) => {
+    groups = mergeGroups(held?.groups, incoming)
+    return exists || groups.length ? { groups } : undefined
+  }, { tag, fresh })
   return groups
 }
 

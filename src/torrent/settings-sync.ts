@@ -15,7 +15,7 @@ import * as clientModule from './client'
 import { accountInfo, bounded, readAccountText, storageAvailable } from './account-storage'
 import { isAbsent, isLocked, isUnreadable } from './cloud-errors'
 import { PLAYER_VOLUME_KEY } from './constants'
-import { accountTag } from './groups'
+import { accountTag } from './synced-store'
 import {
   DEFAULT_SORT, FILTERS, LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_GROUPS, LIST_SORT_KEY,
   LIST_VIEW_KEY, NO_EXPANDED, SORT_LABEL, readCollapsed, readExpandedGroups, readFilter, readSort,

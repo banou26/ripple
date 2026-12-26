@@ -86,7 +86,8 @@ vi.mock('../../src/torrent/torrent-file-sync', () => ({
 }))
 
 const { BACKUP_PATH, GROUPS_PATH, REMOVALS_PATH, useCloudBackup } = await import('../../src/torrent/use-cloud-backup')
-const { GROUPS_KEY, accountTag, createGroup, mergeGroups } = await import('../../src/torrent/groups')
+const { accountTag } = await import('../../src/torrent/synced-store')
+const { GROUPS_KEY, createGroup, mergeGroups } = await import('../../src/torrent/groups')
 const { SYNC_ACCOUNT_KEY } = await import('../../src/torrent/constants')
 
 const A = 'a'.repeat(40)
