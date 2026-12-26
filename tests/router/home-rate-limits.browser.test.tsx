@@ -43,13 +43,13 @@ const { default: Home } = await import('../../src/router/home')
 it('keeps the footer ceiling on Unlimited down until the worker broadcasts the persisted value', async () => {
   await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
 
-  const downButton = () => document.querySelector('footer .controls button') as HTMLButtonElement | null
+  const downButton = () => document.querySelector<HTMLButtonElement>('footer .controls button')
   await expect.poll(() => downButton()?.textContent).toBe('Unlimited down')
 
   await userEvent.click(downButton()!)
-  const checkbox = () => document.querySelector('[role="dialog"] input[type="checkbox"]') as HTMLInputElement | null
-  const field = () => document.querySelector('[role="dialog"] input[type="number"]') as HTMLInputElement | null
-  const applyButton = () => document.querySelector('[role="dialog"] button[type="submit"]') as HTMLButtonElement | null
+  const checkbox = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')
+  const field = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="number"]')
+  const applyButton = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')
   await expect.poll(checkbox).not.toBeNull()
 
   await userEvent.click(checkbox()!)

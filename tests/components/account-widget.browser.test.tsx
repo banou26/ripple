@@ -59,7 +59,7 @@ const mount = () => render(
 
 const trigger = () => document.querySelector('[aria-haspopup="menu"]') as HTMLButtonElement
 const connect = () => document.querySelector('[data-testid="connect"]')
-const menu = () => document.querySelector('[role="menu"]') as HTMLElement | null
+const menu = () => document.querySelector<HTMLElement>('[role="menu"]')
 
 /** React 19 commits off the render call, so nothing is on screen on the turn `render` returns. */
 const mounted = async () => {
