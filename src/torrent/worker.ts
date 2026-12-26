@@ -67,9 +67,10 @@ const opfsAvailable = async (): Promise<boolean> => {
     access.close()
     await root.removeEntry(probe).catch(() => {})
     return true
-  } catch {
+  } catch (error) {
     if (root && probe) await root.removeEntry(probe).catch(() => {})
-    return false
+    // Chromium refuses the new file where the storage is full, which still opens the files it has
+    return (error as { name?: string } | undefined)?.name === 'QuotaExceededError'
   }
 }
 
