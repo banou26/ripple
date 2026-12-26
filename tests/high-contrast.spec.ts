@@ -19,7 +19,7 @@ test('a high contrast theme shows which view is chosen, and which torrent is tic
   expect(await background(tick)).toBe(chosen)
   await table.click()
   await expect.poll(() => background(table)).toBe(chosen)
-  expect(await background(cards)).toBe(plain)
+  await expect.poll(() => background(cards)).toBe(plain)
 })
 
 test('nothing breathes or slides for a person who asked for less motion', async ({ page }) => {

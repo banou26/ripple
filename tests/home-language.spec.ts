@@ -1435,19 +1435,20 @@ test.describe('the Language setting', () => {
     return tags
   }
 
-  test('in an English browser the page stays English, fetches no catalogue, and offers Automatic first', async ({ page }) => {
+  // of the browsers here, only Chromium names its network, which the line for mobile data needs
+  test('in an English browser the page stays English, fetches no catalogue, and offers Automatic first', async ({ page, browserName }) => {
     const tags = fetched(page)
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
     await toSettings(page)
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    await expect.poll(() => labels(page)).toEqual(['Language', 'On add', 'Mobile data'])
+    await expect.poll(() => labels(page)).toEqual(['Language', 'On add', browserName === 'chromium' ? 'Mobile data' : 'Storage'])
     await expect(select(page)).toHaveValue('')
     await expect(select(page).locator('option').first()).toHaveText('Automatic (English)')
     expect(tags).toEqual([])
   })
 
-  test('picking French shows the page in French at once, with no reload, the engine running on', async ({ page }) => {
+  test('picking French shows the page in French at once, with no reload, the engine running on', async ({ page, browserName }) => {
     const tags = fetched(page)
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
@@ -1458,7 +1459,7 @@ test.describe('the Language setting', () => {
     await toSettings(page)
     await select(page).selectOption('fr')
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
-    await expect.poll(() => labels(page)).toEqual(['Langue', 'À l’ajout', 'Données mobiles'])
+    await expect.poll(() => labels(page)).toEqual(['Langue', 'À l’ajout', browserName === 'chromium' ? 'Données mobiles' : 'Stockage'])
     expect(await page.evaluate(() => localStorage.getItem('ripple:language'))).toBe('fr')
     const words = await wordsOf(page)
     await toLibrary(page)
@@ -2677,12 +2678,12 @@ test.describe('the stats strip', () => {
 })
 
 test.describe('Settings', () => {
-  test('the gear opens it with Language, On add, Mobile data, Storage, Seeding and Auto-save, which the footer no longer has', async ({ page }) => {
+  test('the gear opens it with Language, On add, Mobile data, Storage, Seeding and Auto-save, which the footer no longer has', async ({ page, browserName }) => {
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
     await expect(page.locator('footer .folder > span')).toHaveText(['Speed'])
     await toSettings(page)
-    await expect(page.locator('main .folder > span')).toHaveText(['Language', 'On add', 'Mobile data', 'Storage', 'Seeding', 'Auto-save'])
+    await expect(page.locator('main .folder > span')).toHaveText(['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Storage', 'Seeding', 'Auto-save'])
     await expect(page.locator('main .folder', { hasText: 'Storage' }).getByRole('button')).toHaveText('Ask for more room')
   })
 
