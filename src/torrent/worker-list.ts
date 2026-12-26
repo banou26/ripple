@@ -56,6 +56,8 @@ export const upsertList = async (entry: Persisted, over?: Partial<Persisted>) =>
     if (i >= 0) list[i] = merged; else list.push(merged)
     return list
   })
+  // a .torrent has its name and files from the add on, and a pass before this found no entry to put them in
+  for (const [h, ih] of infoHashByHandle) if (ih === entry.infoHash) needsRootEntry.add(h)
   post({ type: 'list', list })
 }
 
