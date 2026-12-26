@@ -28,6 +28,8 @@ test('opens with its list where the storage is full, and what is removed stays r
   const wrote = await page.evaluate(async () => (await caches.open('full')).put('/x', new Response('x')).then(() => 'kept', (error: DOMException) => error.name))
   expect(wrote, 'the control: the storage is full').toBe('QuotaExceededError')
   await expect(row(page, 'Goes')).toBeVisible()
+  // a row has its menu once the engine has the torrent
+  await expect(row(page, 'Goes')).not.toHaveClass(/starting/)
   await row(page, 'Goes').locator('.title').click({ button: 'right' })
   await page.getByRole('menuitem', { name: /^Remove/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Remove/ }).click()
