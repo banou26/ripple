@@ -258,16 +258,17 @@ const bootStamped = (
   if (src.includes("= 'dev'")) throw new Error('the stamp did not replace the placeholders')
   const on: Record<string, Handler> = {}
   const skipped: boolean[] = []
+  const claimed: boolean[] = []
   const self = {
     location: { href: `${ORIGIN}/sw.js`, origin: ORIGIN },
     addEventListener: (type: string, cb: Handler) => { on[type] = cb },
     skipWaiting: () => skipped.push(true),
-    clients: { claim: () => Promise.resolve() },
+    clients: { claim: async () => { claimed.push(true) } },
     registration: { active },
     caches,
   }
   new Function('self', 'caches', 'fetch', 'URL', src)(self, caches, fetch, URL)
-  return { on, skipped }
+  return { on, skipped, claimed }
 }
 
 const fakeCaches = () => {
@@ -292,6 +293,17 @@ const fakeCaches = () => {
     _stores: stores,
   }
   return api
+}
+
+/** As the browser answers once the site's storage is full. */
+const fullCaches = () => {
+  const caches = fakeCaches()
+  const open = async (name: string) => ({ ...await caches.open(name), put: async () => { throw new DOMException('Quota exceeded.', 'QuotaExceededError') } })
+  return { ...caches, open }
+}
+const brokenCaches = () => {
+  const broken = async () => { throw new DOMException('Unexpected internal error.', 'UnknownError') }
+  return { ...fakeCaches(), open: broken, match: broken }
 }
 
 describe('the caching half of the worker', () => {
@@ -369,6 +381,14 @@ describe('the caching half of the worker', () => {
     expect(caches._stores.get('ripple-assets-b2')?.has('/assets/libtorrent-CQ_rL18u.wasm')).toBe(true)
   })
 
+  // THE REGRESSION: after a release, whoever's storage was full saw an empty page on every visit (2026-12-26)
+  it.each([['with a full storage, keeps nothing', fullCaches], ['with a cache that cannot be read', brokenCaches]])('%s and serves the script all the same', async (_, cachesOf) => {
+    const { on } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, cachesOf(), { fetch: async () => new Response('bytes', { headers: { 'content-type': 'application/javascript' } }) })
+    const r = requestFor(ORIGIN + '/index-Bx33zPvJ.js')
+    on.fetch?.({ ...r.event, request: { url: ORIGIN + '/index-Bx33zPvJ.js', method: 'GET' } })
+    expect(await (await (r.taken() as unknown as Promise<Response>)).text()).toBe('bytes')
+  })
+
   it('still serves a streamed download, which shares this worker', async () => {
     const caches = fakeCaches()
     const { on } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
@@ -407,6 +427,19 @@ describe('the caching half of the worker', () => {
       const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
       await expect(install(on)).rejects.toThrow()
       expect(await stored(caches)).toEqual(['/assets/libtorrent-BBBB2222.js'])
+    })
+
+    it('fails an update with a chunk that broke off on its way', async () => {
+      const broken = () => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array(3)) }, pull: (c) => { c.error(new TypeError('network')) } }), { headers: { 'content-type': 'application/javascript' } })
+      const fetch = async (path: string) => path.includes('worker-') ? broken() : script()
+      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, fakeCaches(), { fetch, active: {} })
+      await expect(install(on)).rejects.toThrow()
+    })
+
+    // else the worker before it stays for good, and only a new one can bring a repair
+    it.each([['full', fullCaches], ['broken', brokenCaches]])('installs an update whose chunks all arrived where the storage is %s', async (_, cachesOf) => {
+      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, cachesOf(), { fetch: async () => script(), active: {} })
+      await expect(install(on)).resolves.toBeUndefined()
     })
 
     it('asks again for a chunk that failed once, and installs with every chunk', async () => {
@@ -475,6 +508,15 @@ describe('the caching half of the worker', () => {
       await caches.open('ripple-assets-b3')
       await activate(caches, 'b4')
       expect(generations(caches)).toEqual(['ripple-assets-b2', 'ripple-assets-b4'])
+    })
+
+    // a page is claimed or its downloads have no worker to go through until its next load
+    it.each([['full', fullCaches], ['broken', brokenCaches]])('claims the page where the storage is %s and takes no record', async (_, cachesOf) => {
+      const { on, claimed } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, cachesOf())
+      let done: Promise<unknown> = Promise.resolve()
+      on.activate!({ waitUntil: (p: Promise<unknown>) => { done = p } })
+      await done
+      expect(claimed).toEqual([true])
     })
 
     it('deletes nothing on the first activation that keeps a record', async () => {

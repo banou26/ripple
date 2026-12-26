@@ -55,6 +55,20 @@ test('a return visit runs the entry from the service worker cache, with no reque
   expect(answered.get('/')).toBe('server')
 })
 
+test('the page comes up where the storage is too full to keep the scripts of a new release', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'no other browser lets a test set the quota')
+  await page.goto('/')
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
+  // as right after a release, none of its scripts is kept
+  await page.evaluate(async () => { for (const key of await caches.keys()) await caches.delete(key) })
+  const session = await context.newCDPSession(page)
+  await session.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: 1 })
+  await page.reload()
+  await expect(page.locator('main')).toBeVisible()
+  const kept = await page.evaluate(async () => (await caches.open('full')).put('/x', new Response('x')).then(() => 'kept', (error: DOMException) => error.name))
+  expect(kept, 'the control: the storage is full').toBe('QuotaExceededError')
+})
+
 test('the engine starts on its wasm, fetched as a file', async ({ page }) => {
   const fetched: { status: number, type?: string }[] = []
   page.context().on('response', (response) => {

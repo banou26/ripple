@@ -24,17 +24,26 @@ const HASHED = /^\/(?:(?:assets\/)?[A-Za-z0-9_.$-]+-[A-Za-z0-9_-]{8}\.js|assets\
 // an HTML answer is that fallback for a chunk that is gone, which must never be stored
 const isChunk = (response) => response.ok && /javascript|wasm/.test(response.headers.get('content-type') || '')
 
+// A chunk is served whether or not it can be kept: with a full storage every put is refused, and a worker that answered
+// with that error left the page empty after each release (2026-12-26).
+const keep = async (path, response) => {
+  try { await (await caches.open(CACHE)).put(path, response) } catch {}
+}
+const kept = async (path) => {
+  try { return await caches.match(path) } catch {}
+}
+
 const PRECACHE_ATTEMPTS = 3
 
 const precache = async () => {
-  const cache = await caches.open(CACHE)
   let missing = MANIFEST.map(([path]) => path)
   for (let attempt = 0; attempt < PRECACHE_ATTEMPTS && missing.length > 0; attempt++) {
     const failed = await Promise.all(missing.map(async (path) => {
       try {
         const response = await fetch(path)
         if (!isChunk(response)) return path
-        await cache.put(path, response)
+        // read whole first, so that a connection lost on the way counts, and a full storage does not
+        await keep(path, new Response(await response.blob(), response))
         return null
       } catch {
         return path
@@ -70,14 +79,16 @@ self.addEventListener('activate', (event) => {
      * Every generation but this one and the one active before it: a page the update gate leaves on the previous build
      * still loads its lazy chunks, the torrent engine's included, through this worker. With no record yet, nothing goes.
      */
-    const record = await caches.open(ACTIVE)
-    const previous = await (await record.match('/'))?.text()
-    if (previous !== undefined) {
-      for (const key of await caches.keys()) {
-        if (key.startsWith('ripple-assets-') && key !== CACHE && key !== previous) await caches.delete(key)
+    try {
+      const record = await caches.open(ACTIVE)
+      const previous = await (await record.match('/'))?.text()
+      if (previous !== undefined) {
+        for (const key of await caches.keys()) {
+          if (key.startsWith('ripple-assets-') && key !== CACHE && key !== previous) await caches.delete(key)
+        }
       }
-    }
-    await record.put('/', new Response(CACHE))
+      await record.put('/', new Response(CACHE))
+    } catch {}
     await self.clients.claim()
   })())
 })
@@ -147,10 +158,10 @@ self.addEventListener('fetch', (event) => {
     if (new URL(url).origin === self.location.origin && HASHED.test(path)) {
       event.respondWith((async () => {
         // any generation: a page still on the previous build asks for that build's chunks
-        const hit = await caches.match(path)
+        const hit = await kept(path)
         if (hit) return hit
         const fresh = await fetch(event.request)
-        if (isChunk(fresh)) await (await caches.open(CACHE)).put(path, fresh.clone())
+        if (isChunk(fresh)) await keep(path, fresh.clone())
         return fresh
       })())
       return
