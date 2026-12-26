@@ -144,6 +144,15 @@ describe('the privacy page, on plugins', () => {
     const text = container.textContent.replace(/\s+/g, ' ')
     expect(text).toContain('neither Ripple nor FKN stores anything about you on a server. A plugin you add may, as its publisher decides.')
     expect(text).toContain('removes everything Ripple stored in your browser. The plugins you added are kept by FKN on this device, so remove them in Settings first.')
-    expect(container.querySelector('.updated')).toHaveTextContent('Last updated 25 December 2026')
   })
+})
+
+it('says what still runs after closing the tab, where the choice is kept and how to stop it', async () => {
+  const { container } = await privacy()
+  const text = sectionOf(container, 'Background downloads').join(' ')
+  expect(text).toContain('If you allow background downloads')
+  expect(text).toContain('downloading and sharing while your browser runs')
+  expect(text).toContain('remembers your permission in this browser for the time you choose')
+  expect(text).toContain('Stop it in Ripple’s settings or in the extension')
+  expect(container.querySelector('.updated')).toHaveTextContent('Last updated 27 December 2026')
 })
