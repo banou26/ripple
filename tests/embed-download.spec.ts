@@ -284,7 +284,8 @@ print(json.dumps({
       button.click(),
     ])
     expect(download.url(), 'the press took an arm other than the worker\'s').toContain('/__ripple-stream/')
-    await download.cancel().catch(() => {})
+    // the browser lists a save before its first byte is here, so only its end says that the bytes came
+    expect(await download.failure()).toBeNull()
 
     // the positive control: the same measurement, after the only thing that changed was the click
     await expect
@@ -337,7 +338,7 @@ print(json.dumps({
     ])
     // the file that was ticked is the file that arrived, by name
     expect(first.suggestedFilename()).toBe(subtitles[0])
-    await first.cancel().catch(() => {})
+    expect(await first.failure()).toBeNull()
     await expect(page.getByText(/^Saved /)).toBeVisible({ timeout: 60_000 })
 
     // what the torrent fetched while it was awake and downloading, read before anything else runs
@@ -383,7 +384,7 @@ print(json.dumps({
       second.click(),
     ])
     expect(next.suggestedFilename()).toBe(subtitles[1])
-    await next.cancel().catch(() => {})
+    expect(await next.failure()).toBeNull()
 
     // and still nothing but subtitles: two files taken, and the 129 MB video still not asked for
     await expect(page.getByText(/^Saved /)).toBeVisible({ timeout: 60_000 })

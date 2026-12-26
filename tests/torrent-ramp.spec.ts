@@ -267,7 +267,8 @@ const attachReport = async (testInfo: TestInfo, name: string, report: unknown) =
 
 const submitMagnet = async (page: Page) => {
   await page.getByPlaceholder('Add a magnet link').fill(MAGNET)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  // not by a click, which FKN's bar can take while it folds away
+  await page.getByPlaceholder('Add a magnet link').press('Enter')
   await page.waitForFunction(
     (magnet) => ((window as any).__rippleRamp?.events ?? [])
       .some((event: TraceEvent) => event.direction === 'out' && event.type === 'add-magnet' && event.magnet === magnet),

@@ -448,7 +448,8 @@ test.describe('storage eviction', () => {
     await page.addInitScript(() => localStorage.setItem('ripple:add-dialog', '0'))
     await page.goto('/')
     await page.getByPlaceholder('Add a magnet link').fill(BUNNY)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    // not by a click, which FKN's bar can take while it folds away
+    await page.getByPlaceholder('Add a magnet link').press('Enter')
     await downloadSome(page, 30_000_000)
 
     const entries = await library(page)

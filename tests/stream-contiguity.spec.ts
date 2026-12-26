@@ -253,8 +253,10 @@ const measureOnce = async (context: BrowserContext, index: number): Promise<Atte
     await page.goto('/')
     await page.waitForFunction(() => (window as any).__rippleStream?.ready === true, undefined, { timeout: 60_000 })
 
-    await page.getByPlaceholder('Add a magnet link').fill(MAGNET)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    const field = page.getByPlaceholder('Add a magnet link')
+    await field.fill(MAGNET)
+    // not by a click: FKN's bar folds away over the button in the page's first seconds, and took 3 of 68 (2026-12-26)
+    await field.press('Enter')
 
     const watchLink = page.getByRole('link', { name: 'Watch' }).first()
     await watchLink.waitFor({ state: 'visible', timeout: 90_000 })
