@@ -18,7 +18,7 @@ import {
   subscribeGroupAppearance, takeGroupAppearance,
 } from './group-appearance'
 import { EMPTY_LIST_ORDER, LIST_ORDER_PATH, subscribeListOrder, takeListOrder } from './list-order'
-import { LIST_KEY, REMOVED_KEY, mergeRemovals, survivesRemovals } from './library'
+import { LIST_KEY, REMOVED_KEY, filledMetadata, mergeRemovals, survivesRemovals } from './library'
 import { magnetInfoHash } from './magnet'
 import { forgetSyncedThumbnails, resetThumbnailSync, syncThumbnails } from './thumbnail-sync'
 import { followAccount, forgetSyncedTorrentFiles, syncTorrentFiles, syncedWithAccount } from './torrent-file-sync'
@@ -156,7 +156,7 @@ export const backupOf = (local: Persisted[], cloud: Persisted[] | null, removals
   return [...new Map([...theirs, ...mine.map((e) => [e.infoHash, e] as const)])].map(([infoHash, e]) => {
     const other = theirs.get(infoHash) ?? e
     return {
-      ...portableOf(e), savePath: other.savePath, ...mergeTotals(e, other), addedAt: Math.max(e.addedAt ?? 0, other.addedAt ?? 0),
+      ...portableOf(e), ...filledMetadata(e, other), savePath: other.savePath, ...mergeTotals(e, other), addedAt: Math.max(e.addedAt ?? 0, other.addedAt ?? 0),
       ...(e.private === true || other.private === true ? { private: true } : {}),
     }
   }).filter(survivesRemovals(removals))

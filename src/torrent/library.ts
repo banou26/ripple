@@ -128,6 +128,21 @@ export const syncedMetadata = (e: Partial<Persisted>): Pick<Persisted, 'name' | 
     : undefined,
 })
 
+const numbered = (files?: Persisted['files']) => files?.some((f) => f.index !== undefined) === true
+
+/**
+ * An entry's name, size and files, with what this copy lacks from another device's. A file list from before 2026-12-23
+ * lacks its files' numbers in the engine's list, and gives way to one that has them.
+ */
+export const filledMetadata = (mine: Partial<Persisted>, theirs: Partial<Persisted>): Pick<Persisted, 'name' | 'size' | 'files'> => {
+  const { name, size, files } = syncedMetadata(theirs)
+  return {
+    name: mine.name ?? name,
+    size: mine.size ?? size,
+    files: mine.files && (numbered(mine.files) || !numbered(files)) ? mine.files : files,
+  }
+}
+
 /** The page reads it too, at mount, to show thumbnails seconds before the engine exists. */
 export const LIST_KEY = 'ripple:torrents'
 

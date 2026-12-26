@@ -6,8 +6,8 @@ import type { Places } from './moved-files'
 import { magnetInfoHash, sameInfoHash } from './magnet'
 import { TOTAL_KEYS, mergeTotals } from './uptime'
 import {
-  LIST_KEY, REMOVED_KEY, SHARED_ROOT, applyRemovals, cacheSavePathFor, isCacheSavePath, keptChoice, mergeRemovals, placesKey,
-  resumeKey, savePathFor, staysEphemeral, syncedMetadata, torrentKey, writtenKey,
+  LIST_KEY, REMOVED_KEY, SHARED_ROOT, applyRemovals, cacheSavePathFor, filledMetadata, isCacheSavePath, keptChoice, mergeRemovals,
+  placesKey, resumeKey, savePathFor, staysEphemeral, syncedMetadata, torrentKey, writtenKey,
 } from './library'
 import { isGrantedSavePath, isNativeSavePath, nativeSavePathFor, sourceSavePathFor } from './hybrid-storage'
 import { findFilms } from './moved-files'
@@ -596,12 +596,9 @@ export const importList = async (session: Session, m: Message) => {
       const meta = syncedMetadata(e)
       const mine = byHash.get(e.infoHash)
       if (mine) {
-        // This device's entry wins, as it describes this browser. Metadata only fills a gap, but for a file list
-        // stored before 2026-12-23, which lacks its files' numbers in the engine's list.
-        if (mine.name === undefined && meta.name !== undefined) { mine.name = meta.name; changed = true }
-        if (mine.size === undefined && meta.size !== undefined) { mine.size = meta.size; changed = true }
-        const numbered = (files?: Persisted['files']) => files?.some((f) => f.index !== undefined)
-        if (meta.files && (!mine.files || (numbered(meta.files) && !numbered(mine.files)))) { mine.files = meta.files; changed = true }
+        // This device's entry wins, as it describes this browser. Metadata only fills a gap.
+        const filled = filledMetadata(mine, e)
+        if (filled.name !== mine.name || filled.size !== mine.size || filled.files !== mine.files) { Object.assign(mine, filled); changed = true }
         if (e.private === true && mine.private !== true) {
           mine.private = true
           newlyPrivate.push(mine.infoHash)

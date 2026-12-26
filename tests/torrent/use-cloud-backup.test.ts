@@ -191,6 +191,15 @@ describe('the list a write publishes', () => {
     expect(pub!.private).toBeUndefined()
   })
 
+  it('keeps the name, size and files the account knows where this device has none yet', () => {
+    const known = { name: 'Film', size: 10, files: [{ name: 'film.mkv', size: 10, index: 0 }] }
+    expect(backupOf([entry(HASH)], [entry(HASH, known)], [])).toMatchObject([known])
+    // a file list from before 2026-12-23 has no numbers, and gives way to one that has them
+    const old = { ...known, files: [{ name: 'film.mkv', size: 10 }] }
+    expect(backupOf([entry(HASH, old)], [entry(HASH, known)], [])).toMatchObject([known])
+    expect(backupOf([entry(HASH, known)], [entry(HASH, old)], []), 'the control: this device knows more').toMatchObject([known])
+  })
+
   it('still agrees the byte counters by maximum', () => {
     const [published] = backupOf([entry(HASH, { uploaded: 5 })], [entry(HASH, { uploaded: 9 })], [])
     expect(published!.uploaded).toBe(9)
