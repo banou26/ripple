@@ -2,7 +2,8 @@ import { describe, expect, it, test } from 'vitest'
 
 import { DEMO_MAGNET } from '../../src/torrent/constants'
 import { magnetInfoHash } from '../../src/torrent/magnet'
-import { backupOf, classifyAvailability, isAbsent } from '../../src/torrent/use-cloud-backup'
+import { isAbsent } from '../../src/torrent/cloud-errors'
+import { backupOf, classifyAvailability } from '../../src/torrent/use-cloud-backup'
 import type { Persisted } from '../../src/torrent/library'
 
 /**
@@ -82,7 +83,7 @@ test('every unconnected verdict names a reason a UI can show', () => {
  */
 describe('recognising an absent backup', () => {
   it('accepts the api refusing to presign a path with no row', () => {
-    expect(isAbsent(new Error('Not found'), 'Not found')).toBe(true)
+    expect(isAbsent(new Error('Not found'))).toBe(true)
   })
 
   /**
@@ -91,7 +92,7 @@ describe('recognising an absent backup', () => {
    * and the library was never backed up.
    */
   it('accepts a committed row whose object is not in the bucket', () => {
-    expect(isAbsent(new Error('storage: read failed (404)'), 'storage: read failed (404)')).toBe(true)
+    expect(isAbsent(new Error('storage: read failed (404)'))).toBe(true)
   })
 
   /**
@@ -100,12 +101,12 @@ describe('recognising an absent backup', () => {
    */
   it('accepts the typed code whatever the message says', () => {
     const typed = Object.assign(new Error('completely unrelated wording'), { code: 'FKN_STORAGE_NOT_FOUND' })
-    expect(isAbsent(typed, typed.message)).toBe(true)
+    expect(isAbsent(typed)).toBe(true)
   })
 
   it('is not fooled by some other code', () => {
     const locked = Object.assign(new Error('storage locked'), { code: 'FKN_E2E_LOCKED' })
-    expect(isAbsent(locked, locked.message)).toBe(false)
+    expect(isAbsent(locked)).toBe(false)
   })
 
   /** Everything else is inconclusive, and must never seed over a backup that may still be good. */
@@ -117,13 +118,13 @@ describe('recognising an absent backup', () => {
     ['a network failure', 'Failed to fetch'],
     ['nothing at all', ''],
   ])('holds the backup back on %s', (_name, message) => {
-    expect(isAbsent(new Error(message), message)).toBe(false)
+    expect(isAbsent(new Error(message))).toBe(false)
   })
 
   /** 404 has to be the STATUS, not a coincidence in a path or a byte count. */
   it('does not fire on a 404 that is part of some other number', () => {
-    expect(isAbsent(new Error('x'), 'storage: read failed (4040)')).toBe(false)
-    expect(isAbsent(new Error('x'), 'read 404040 bytes')).toBe(false)
+    expect(isAbsent(new Error('storage: read failed (4040)'))).toBe(false)
+    expect(isAbsent(new Error('read 404040 bytes'))).toBe(false)
   })
 })
 

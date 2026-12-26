@@ -8,7 +8,8 @@ import { account } from '@fkn/lib'
 import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { getTorrentClient } from './client'
-import { isUnreadable } from './cloud-errors'
+import { accountInfo, bounded, readAccountText, storageAvailable } from './account-storage'
+import { isAbsent, isLocked, isUnreadable } from './cloud-errors'
 import { DEMO_MAGNET, DEMO_SEEDED_KEY, SYNC_ACCOUNT_ID_KEY, SYNC_ACCOUNT_KEY } from './constants'
 import { elect } from './engine-election'
 import { hasWebLocks } from './engine-protocol'
@@ -37,7 +38,6 @@ const WRITE_DEBOUNCE = 3_000
 const LOOK_AGAIN = 60_000
 // The last delay repeats. Never give up: writes stay disarmed until a restore succeeds, and nothing else arms them.
 const RESTORE_BACKOFF = [5_000, 10_000, 20_000, 40_000, 60_000]
-const BROKER_TIMEOUT = 10_000
 
 export type SyncStatus = 'off' | 'syncing' | 'synced' | 'error'
 
@@ -66,8 +66,6 @@ export interface SyncState {
   reason: SyncReason | null
 }
 
-export { isAbsent }
-
 /**
  * `cloud.fs.available()` is no capability check: it resolves a token through the broker, so a signed-in account whose
  * broker is slow answers the same `false` as nobody signed in. Only the first retries, since `account.onChange` covers
@@ -87,26 +85,6 @@ export const classifyAvailability = (
 let settle: () => void
 export const cloudRestoreSettled = new Promise<void>((resolve) => { settle = resolve })
 
-// The broker sends only an Error's message across, never a `code`: @fkn/lib sets the code in this realm.
-const isLocked = (err: unknown): boolean => (err as { code?: string })?.code === 'FKN_E2E_LOCKED'
-/**
- * No backup, said for certain: anything less must not lead to overwriting one. The message is matched too, since an
- * older data plane sends no code, and absence comes as `Not found` or as `storage: read failed (404)`.
- */
-const isAbsent = (err: unknown, message: string): boolean =>
-  (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND'
-  || /not found/i.test(message)
-  || /\(404\)/.test(message)
-
-const bounded = <T>(work: Promise<T>, fallback: T, ms = BROKER_TIMEOUT): Promise<T> =>
-  Promise.race([
-    work,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('broker timed out')), ms)),
-  ]).catch((err) => {
-    if ((err as Error)?.message === 'broker timed out') return fallback
-    throw err
-  })
-
 // read from the store: a page whose engine is still starting has not been handed its list yet
 const listIsThisAccounts = async (): Promise<boolean> =>
   syncedWithAccount((await get<Persisted[]>(LIST_KEY) ?? []).map((e) => e.infoHash))
@@ -116,8 +94,6 @@ const emptied = (client: TorrentClient): Promise<true> => new Promise((resolve) 
   const off = client.onList((list, synced) => { if (synced && !list.length) { off(); resolve(true) } })
 })
 
-const signedIn = () => bounded(account.info(), null, 4_000).catch(() => null)
-
 /**
  * `[]` when there are none, null when they could not be read, which is no reason to overwrite them. A file that does not
  * parse counts as empty, since rewriting it is the only repair.
@@ -125,9 +101,9 @@ const signedIn = () => bounded(account.info(), null, 4_000).catch(() => null)
 const readRemovals = async (): Promise<Removal[] | null> => {
   let text: string | null
   try {
-    text = await bounded<string | null>(cloudFs.promises.readFile(REMOVALS_PATH, 'utf8').then(String), null)
+    text = await readAccountText(REMOVALS_PATH)
   } catch (err) {
-    return isAbsent(err, (err as { message?: string })?.message ?? String(err)) ? [] : null
+    return isAbsent(err) ? [] : null
   }
   if (text === null) return null
   try { return mergeRemovals(JSON.parse(text)) } catch { return [] }
@@ -165,15 +141,14 @@ export const backupOf = (local: Persisted[], cloud: Persisted[] | null, removals
 /** `readOk` is true for a backup known to be absent. */
 const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readOk: boolean, text?: string }> => {
   try {
-    const text = await bounded<string | null>(cloudFs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
+    const text = await readAccountText(BACKUP_PATH)
     if (text === null) return { existing: null, readOk: false }
     const parsed = JSON.parse(text) as unknown
     return Array.isArray(parsed)
       ? { existing: parsed as Persisted[], readOk: true, text }
       : { existing: null, readOk: false }
   } catch (err) {
-    const message = (err as { message?: string })?.message ?? String(err)
-    return { existing: null, readOk: isAbsent(err, message) }
+    return { existing: null, readOk: isAbsent(err) }
   }
 }
 
@@ -208,9 +183,9 @@ export const publishLibrary = async (local: Persisted[]) => (await syncLibrary(l
 
 const readAccountJson = async (path: string, emptyFallback: string): Promise<string | null> => {
   try {
-    return await bounded<string | null>(cloudFs.promises.readFile(path, 'utf8').then(String), null)
+    return await readAccountText(path)
   } catch (err) {
-    return isAbsent(err, (err as { message?: string })?.message ?? String(err)) ? emptyFallback : null
+    return isAbsent(err) ? emptyFallback : null
   }
 }
 
@@ -397,11 +372,10 @@ export const useCloudBackup = (): SyncState => {
       writesFor = null
       window.clearTimeout(timer)
       window.clearTimeout(restoreTimer)
-      let available: boolean | null = null
-      try { available = await bounded<boolean | null>(cloudFs.available().then(Boolean), null) } catch {}
+      const available = await storageAvailable()
       if (stale()) return
 
-      const who = await signedIn()
+      const who = await accountInfo()
       const name = who?.name ?? null
       if (stale()) return
 
@@ -423,14 +397,14 @@ export const useCloudBackup = (): SyncState => {
       let timedOut = false
       let failure = ''
       try {
-        const read = await bounded<string | null>(cloudFs.promises.readFile(BACKUP_PATH, 'utf8').then(String), null)
+        const read = await readAccountText(BACKUP_PATH)
         // a timeout resolves to the fallback instead of throwing
         if (read === null) timedOut = true
         else text = read
       } catch (err) {
         failure = (err as { message?: string })?.message ?? String(err)
         // anything else is transient, and must never write over a backup that may still be good
-        missing = isAbsent(err, failure) || isUnreadable(err)
+        missing = isAbsent(err) || isUnreadable(err)
         locked = isLocked(err)
       }
       if (stale()) return
@@ -537,12 +511,12 @@ export const useCloudBackup = (): SyncState => {
     }
 
     let offAccount: (() => void) | undefined
-    account.onChange(() => { if (!cancelled) restore() })
+    account.onChange(() => { if (!cancelled) void restore() })
       .then((off) => { if (cancelled) off(); else offAccount = off })
       .catch(() => {})
-    restore().finally(() => settle())
+    void restore().finally(() => settle())
 
-    const onOnline = () => { if (!cancelled && !restored) restore() }
+    const onOnline = () => { if (!cancelled && !restored) void restore() }
     // with nothing running here no list change arms a pass
     const onLook = () => {
       if (restored && document.visibilityState === 'visible' && Date.now() - passedAt > LOOK_AGAIN) schedule()

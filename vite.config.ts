@@ -352,7 +352,7 @@ export default defineConfig((env) => ({
       // the plugins' connections
       '@fkn/lib/packages',
       // the account's files and the relay's quota
-      '@fkn/lib/cloud/fs', '@fkn/lib/cloud',
+      '@fkn/lib/cloud/fs', '@fkn/lib/cloud/fs/errors', '@fkn/lib/cloud',
       // and its WebRTC half, the only importer of these two
       'libtorrent-wasm/webtorrent', 'libtorrent-wasm/webrtc',
       // opt-in Cadence video layer

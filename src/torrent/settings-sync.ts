@@ -12,7 +12,8 @@ import { NORMALIZE_VOLUME_KEY, normalizeVolumeSaved } from '../router/normalize-
 import { AUDIO_LANGUAGE_KEY, SUBTITLE_LANGUAGE_KEY } from '../router/track-languages'
 import { ADD_DIALOG_KEY, dialogEnabled } from './add-options'
 import * as clientModule from './client'
-import { isUnreadable } from './cloud-errors'
+import { accountInfo, bounded, readAccountText, storageAvailable } from './account-storage'
+import { isAbsent, isLocked, isUnreadable } from './cloud-errors'
 import { PLAYER_VOLUME_KEY } from './constants'
 import { accountTag } from './groups'
 import {
@@ -39,8 +40,6 @@ export const DEFAULT_DOCK_HEIGHT = 300
 export const CONFIRM_REMOVE_KEY = 'ripple:confirm-remove'
 export const VPN_REMEMBERED_KEY = 'ripple:vpn-off-remembered'
 
-const BROKER_TIMEOUT = 10_000
-const ACCOUNT_TIMEOUT = 4_000
 const FOCUS_COOLDOWN_MS = 1_500
 const SIGNED_OUT_COOLDOWN_MS = 30_000
 const POLL_INTERVAL_MS = 30_000
@@ -706,28 +705,6 @@ export type SettingsSyncDeps = {
   now: () => number
 }
 
-const isLocked = (err: unknown): boolean => (err as { code?: string } | null)?.code === 'FKN_E2E_LOCKED'
-
-const isAbsent = (err: unknown, message: string): boolean =>
-  cloudFs.isNotFound(err)
-  || (err as { code?: string } | null)?.code === 'FKN_STORAGE_NOT_FOUND'
-  || /not found/i.test(message)
-  || /\(404\)/.test(message)
-
-const bounded = <T>(work: Promise<T>, fallback: T, ms = BROKER_TIMEOUT): Promise<T> => {
-  work.catch(() => {})
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<T>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('broker timed out')), ms)
-  })
-  return Promise.race([work, timeout])
-    .finally(() => { if (timer !== undefined) clearTimeout(timer) })
-    .catch((err) => {
-      if ((err as Error | null)?.message === 'broker timed out') return fallback
-      throw err
-    })
-}
-
 const highestRemoteAt = (entries: SyncedEntries): number => {
   let maxAt = 0
   for (const key of SYNCED_SETTING_KEYS) {
@@ -1050,11 +1027,10 @@ const applyLocalSettings = async (patch: Partial<SettingsValues>): Promise<void>
 const defaultReadCloud = async (): Promise<CloudReadResult> => {
   let text: string | null
   try {
-    text = await bounded<string | null>(cloudFs.promises.readFile(SETTINGS_SYNC_PATH, 'utf8').then(String), null)
+    text = await readAccountText(SETTINGS_SYNC_PATH)
   } catch (err) {
     if (isLocked(err)) return { kind: 'locked' }
-    const msg = (err as { message?: string } | null)?.message ?? String(err)
-    return { kind: isAbsent(err, msg) || isUnreadable(err) ? 'absent' : 'error' }
+    return { kind: isAbsent(err) || isUnreadable(err) ? 'absent' : 'error' }
   }
   if (text === null) return { kind: 'error' }
   try {
@@ -1069,8 +1045,8 @@ const defaultController = createSettingsSyncController({
   vpnOffAvailable,
   readLocal: readLocalSettings,
   applyLocal: applyLocalSettings,
-  accountInfo: () => bounded(account.info(), null, ACCOUNT_TIMEOUT).catch(() => null),
-  fsAvailable: () => bounded<boolean | null>(cloudFs.available().then(Boolean), null, BROKER_TIMEOUT).catch(() => null),
+  accountInfo,
+  fsAvailable: storageAvailable,
   readCloud: defaultReadCloud,
   writeCloud: async (payload) => {
     try {
