@@ -1,0 +1,38 @@
+name: Left open
+
+on:
+  push:
+    branches: [try/left-open]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: left-open
+  cancel-in-progress: true
+
+jobs:
+  left:
+    strategy:
+      fail-fast: false
+      matrix:
+        snap: [page, worker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: package-lock.json }
+      - run: for _ in 1 2 3; do npm ci && break; done
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
+      - run: for _ in 1 2 3; do timeout 240 npx playwright install --with-deps chromium && break; done
+      - run: npm run build
+      - name: Leave it open
+        env: { REAL: '1', VPN: 'on', SNAP: '${{ matrix.snap }}', PARTS: '1', HELD: 'MessagePort,AbortSignal,WritableStream', WHOLE_S: '600', LIMIT_S: '20400' }
+        run: |
+          mkdir -p out
+          OUT=$PWD/out node cycles/cycles.mjs . left 54 54 2>&1 | tee out/left-${{ matrix.snap }}.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'left ${{ matrix.snap }}', path: out, if-no-files-found: ignore }
