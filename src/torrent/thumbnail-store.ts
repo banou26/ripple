@@ -11,7 +11,7 @@ import type { Keyframe, ThumbnailSource } from './thumbnail'
 import { downloadedByteRanges } from './downloaded-ranges'
 import { thumbnailKey as key } from './library'
 import { magnetInfoHash } from './magnet'
-import { downloadedFraction, isImage, pickThumbnailSource, rangeIsDownloaded, readableKeyframes } from './thumbnail'
+import { downloadedFraction, isImage, pickThumbnailSource, rangeIsDownloaded, readableKeyframes, thumbnailType } from './thumbnail'
 
 const MIN_HEAD_BYTES = 512 * 1024
 /** How much more of the file it takes for another attempt, or a bad one would reopen libav at every state, 500 ms. */
@@ -158,16 +158,8 @@ const imageBlob = async (
   const read = readerFor(client, handle, source, ranges)
   const bytes = await read(0, source.size)
   if (!bytes.byteLength) return null
-  // typed, since a blob URL serves its blob's type; an <img> sniffs it, stricter places do not
-  return new Blob([bytes], { type: mimeFor(source.name) })
+  return new Blob([bytes], { type: thumbnailType(new Uint8Array(bytes)) })
 }
-
-const MIME: Record<string, string> = {
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
-  webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
-}
-
-const mimeFor = (name: string) => MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
 
 const THUMB_WIDTH = 320
 

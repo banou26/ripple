@@ -5,6 +5,19 @@ const IMAGE_RE = /\.(jpe?g|png|gif|webp|avif|bmp|ico)$/i
 
 export const isImage = (name: string): boolean => IMAGE_RE.test(name)
 
+// Synced pictures have always had a .webp suffix, including the original covers and other formats returned by a canvas.
+export const thumbnailType = (bytes: Uint8Array): string => {
+  const header = String.fromCharCode(...bytes.subarray(0, 12))
+  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (header.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (header.startsWith('RIFF') && header.startsWith('WEBP', 8)) return 'image/webp'
+  if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif'
+  if (header.startsWith('BM')) return 'image/bmp'
+  if (header.startsWith('\x00\x00\x01\x00')) return 'image/x-icon'
+  if (header.startsWith('ftypavif', 4) || header.startsWith('ftypavis', 4)) return 'image/avif'
+  return 'application/octet-stream'
+}
+
 /** Wider than what plays: libav's thumbnailer also decodes mpeg2, mpeg4 part 2, theora and vc1, unlike the remuxer. */
 const VIDEO_RE = /\.(mp4|mkv|webm|avi|mov|m4v|ts|m2ts|mts|flv|wmv|mpg|mpeg|m2v|ogv|3gp|rmvb|vob|divx|asf)$/i
 
@@ -94,11 +107,10 @@ export const readableKeyframes = (
     .filter((frame) => frame.pos >= 0 && frame.pos < fileSize)
     .filter((frame) => rangeIsDownloaded(ranges, frame.pos, Math.min(frame.pos + windowBytes, fileSize)))
     .sort((a, b) => a.timestamp - b.timestamp)
-  if (!readable.length) return []
-
-  const window = readable.filter((frame) => frame.timestamp <= readable[0]!.timestamp + OPENING_SECONDS)
-  const pool = window.length ? window : readable
-  const best = pool[pool.length - 1]!
+  const first = readable[0]
+  if (!first) return []
+  const end = first.timestamp + OPENING_SECONDS
+  const best = readable.filter((frame) => frame.timestamp <= end).at(-1) ?? first
 
   // others follow, since a listed keyframe can still fail to decode
   return [best.timestamp, ...readable.filter((frame) => frame !== best).map((frame) => frame.timestamp)]

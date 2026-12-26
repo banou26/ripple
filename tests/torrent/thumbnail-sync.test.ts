@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const store = new Map<string, unknown>()
 const cloudFiles = new Map<string, Uint8Array>()
+const contentTypes = new Map<string, string>()
 const reads: string[] = []
 const writes: string[] = []
 const unlinks: string[] = []
@@ -45,7 +46,8 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
       if (!hit) throw notFound()
       return hit
     },
-    writeFile: async (path: string, data: Uint8Array) => {
+    writeFile: async (path: string, data: Uint8Array, options?: { contentType: string }) => {
+      if (options) contentTypes.set(path, options.contentType)
       writes.push(String(path))
       if (writeFails) throw new Error('broker said no')
       if (path === NAME_KEY_PATH) keySealedBefore = false
@@ -93,7 +95,7 @@ const blob = (bytes = 3) => new Blob([new Uint8Array(bytes).fill(9)], { type: 'i
 const HASH = 'a'.repeat(40)
 
 beforeEach(() => {
-  store.clear(); cloudFiles.clear(); local.clear()
+  store.clear(); cloudFiles.clear(); local.clear(); contentTypes.clear()
   reads.length = 0; writes.length = 0; unlinks.length = 0; listings.length = 0; loaded.length = 0
   readFails = () => false; writeFails = false; listFails = () => false; theirKey = null; keySealedBefore = false
   cloudFiles.set(NAME_KEY_PATH, KEY)
@@ -109,6 +111,29 @@ describe('carrying thumbnails between devices', () => {
     await syncThumbnails(['aa'])
     expect(pictureWrites()).toEqual([await pathOf('aa')])
     expect(cloudFiles.has(await pathOf('aa'))).toBe(true)
+  })
+
+  it.each([
+    ['image/png', '\x89PNG\r\n\x1a\n'],
+    ['image/jpeg', '\xff\xd8\xff\xe0'],
+    ['image/webp', 'RIFF1234WEBP'],
+    ['image/gif', 'GIF89a'],
+    ['image/bmp', 'BM'],
+    ['image/x-icon', '\x00\x00\x01\x00'],
+    ['image/avif', '\x00\x00\x00\x20ftypavif'],
+    ['application/octet-stream', 'RIFFWEBP'],
+  ])('keeps the content type %s under the same name across devices', async (type, signature) => {
+    const bytes = Uint8Array.from(signature, (letter) => letter.charCodeAt(0))
+    local.add('here')
+    store.set('ripple:thumb:here', new Blob([bytes], { type }))
+    cloudFiles.set(await pathOf('there'), bytes)
+    cloudFiles.set(legacyPath(HASH), bytes)
+    await syncThumbnails(['here', 'there', HASH])
+    expect(contentTypes.get(await pathOf('here'))).toBe(type)
+    expect(contentTypes.get(await pathOf(HASH))).toBe(type)
+    const restored = store.get('ripple:thumb:there') as Blob
+    expect(restored.type).toBe(type)
+    expect(new Uint8Array(await restored.arrayBuffer())).toEqual(bytes)
   })
 
   it('uploads each picture once, not once per pass', async () => {

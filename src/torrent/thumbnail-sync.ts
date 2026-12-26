@@ -4,6 +4,7 @@ import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { isUnreadable } from './cloud-errors'
 import { thumbnailKey } from './library'
+import { thumbnailType } from './thumbnail'
 import { loadCachedThumbnails, thumbnailFor, withThumbnailBatch } from './thumbnail-store'
 
 // One object per torrent and not a field on the library list: that is one json document rewritten on every change, and
@@ -85,7 +86,7 @@ const push = async (infoHash: string, name: string): Promise<boolean> => {
   const blob = await localBlob(infoHash)
   if (!blob || !blob.size) return false
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  await cloudFs.promises.writeFile(thumbPath(name), bytes, { contentType: 'image/webp' })
+  await cloudFs.promises.writeFile(thumbPath(name), bytes, { contentType: thumbnailType(bytes) })
   await rememberPushed(name)
   return true
 }
@@ -93,7 +94,7 @@ const push = async (infoHash: string, name: string): Promise<boolean> => {
 const pull = async (infoHash: string, name: string, kept: ReadonlySet<string>): Promise<boolean> => {
   const bytes = bytesOf(await cloudFs.promises.readFile(thumbPath(name)))
   if (!bytes.byteLength || !kept.has(infoHash) || thumbnailFor(infoHash)) return false
-  await set(thumbnailKey(infoHash), new Blob([bytes], { type: 'image/webp' }))
+  await set(thumbnailKey(infoHash), new Blob([bytes], { type: thumbnailType(bytes) }))
   await rememberPushed(name)
   return true
 }
@@ -108,7 +109,7 @@ const clearLegacy = async (library: ReadonlySet<string>) => {
       if (library.has(infoHash)) {
         const bytes = bytesOf(await cloudFs.promises.readFile(path))
         const name = await nameOf(await keyFor(), infoHash)
-        await cloudFs.promises.writeFile(thumbPath(name), bytes, { contentType: 'image/webp' })
+        await cloudFs.promises.writeFile(thumbPath(name), bytes, { contentType: thumbnailType(bytes) })
         await rememberPushed(name)
       }
       await cloudFs.promises.unlink(path)
