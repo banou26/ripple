@@ -269,6 +269,31 @@ describe('an account switch', () => {
     expect(kept(B)).toBeUndefined()
   })
 
+  it('never resumes an upload for an account that has since been replaced', async () => {
+    store.set('ripple:torrent:' + A, bytes(7))
+    onGet = () => { followAccount(() => true) }
+    await syncTorrentFiles([A])
+    expect(fileWrites()).toEqual([])
+    onGet = () => {}
+    await syncTorrentFiles([A])
+    expect(fileWrites()).toEqual([await pathOf(A)])
+  })
+
+  it('leaves a removal behind on a switch while reading the file name', async () => {
+    cloudFiles.set(await pathOf(A), bytes(7))
+    onGet = () => { followAccount(() => true) }
+    await forgetSyncedTorrentFiles([A])
+    expect(unlinks).toEqual([])
+  })
+
+  it('ignores a file read that finishes after an account switch', async () => {
+    cloudFiles.set(await pathOf(B), bytes(2))
+    onRead = () => { if (fileReads().length) followAccount(() => true) }
+    await keepSyncedTorrentFile(B)
+    expect(fileReads()).toHaveLength(1)
+    expect(kept(B)).toBeUndefined()
+  })
+
   it('names files with the key of the account now signed in, so the last account\'s names are never read', async () => {
     await keepSyncedTorrentFile(B)
     resetThumbnailSync()

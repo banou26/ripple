@@ -158,17 +158,20 @@ const readBackupStatus = async (): Promise<{ existing: Persisted[] | null, readO
  * has no compare-and-swap, but totals merge by maximum, so what a race loses comes back with that device's next write.
  * An unreadable list still publishes this device's own, with `readOk: false` so that nothing is pruned on it.
  */
-const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], removals: Removal[], readOk: boolean }> => {
+const syncLibrary = async (local: Persisted[], live = () => true) => {
   // one read at a time, since each read of a locked scope raises the unlock card
   const { existing, readOk, text } = await readBackupStatus()
   const published = await readRemovals()
   const removals = mergeRemovals(await get<Removal[]>(REMOVED_KEY).catch(() => undefined), published)
   const list = backupOf(local, existing, removals)
+  const result = { list, removals, readOk }
+  if (!live()) return result
   // the removals first: a list without an entry, and no removal saying why, is undone by any device still holding it
   const known = new Map(published?.map((r) => [r.infoHash, r.removedAt]))
   const fresh = published === null ? [] : removals.filter((r) => known.get(r.infoHash) !== r.removedAt)
   if (fresh.length) {
     await cloudFs.promises.writeFile(REMOVALS_PATH, JSON.stringify(removals), { contentType: 'application/json' })
+    if (!live()) return result
     // with the removal's first publish, since no later write sees it as new
     const kept = new Set(list.map((e) => e.infoHash))
     const gone = fresh.map((r) => r.infoHash).filter((h) => !kept.has(h))
@@ -177,7 +180,7 @@ const syncLibrary = async (local: Persisted[]): Promise<{ list: Persisted[], rem
   }
   const next = JSON.stringify(list)
   if (next !== text) await cloudFs.promises.writeFile(BACKUP_PATH, next, { contentType: 'application/json' })
-  return { list, removals, readOk }
+  return result
 }
 
 export const publishLibrary = async (local: Persisted[]) => (await syncLibrary(local)).list
@@ -201,15 +204,17 @@ const syncSynced = async <T>(
   live: () => boolean,
   take: (tag: string | null, incoming: unknown, fresh: boolean) => Promise<T>,
 ): Promise<{ result: T, readOk: boolean } | null> => {
+  if (!live()) return null
   const text = await readAccountJson(path, emptyFallback)
   const tag = await accountTag(account)
   if (!live()) return null
   const result = await take(tag, text === null ? fallbackValue : parsedJson(text, fallbackValue), fresh)
+  if (!live()) return null
   const merged = JSON.stringify(result)
   if (text !== null && merged !== text) {
     await cloudFs.promises.writeFile(path, merged, { contentType: 'application/json' })
   }
-  return { result, readOk: text !== null }
+  return live() ? { result, readOk: text !== null } : null
 }
 
 const publishSynced = async <T>(
@@ -262,7 +267,7 @@ export const publishBackupPass = async (
   forAccount: string | null,
   isLive = () => true,
 ) => {
-  const { list: published, removals, readOk } = await syncLibrary(local)
+  const { list: published, removals, readOk } = await syncLibrary(local, isLive)
   const syncedGroups = await publishGroups(forAccount, false, isLive)
   const appearances = await publishGroupAppearance(forAccount, false, isLive)
   const liveHashes = readOk ? new Set(published.map((e) => e.infoHash)) : null
@@ -297,48 +302,46 @@ export const useCloudBackup = (): SyncState => {
     let restoreTimer: number | undefined
     // only the newest restore may act: an older one would finish the job for the wrong account
     let generation = 0
-    // checked at each write too, since the debounce can outlast an account switch
-    let writesFor: string | null = null
+    type Writer = { name: string | null, live: () => boolean }
+    let writer: Writer | null = null
     let promptedUnlock = false
     let passedAt = 0
 
     const kept = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
     const currentAccount = () => kept(SYNC_ACCOUNT_KEY)
 
-    const writeNow = async () => {
+    const writeNow = async ({ name, live }: Writer) => {
       pending = false
       window.clearTimeout(timer)
-      // a switch during the list write nulls `writesFor`, and the groups must not then go to the new account
-      const forAccount = writesFor
-      const isLive = () => writesFor === forAccount
       passedAt = Date.now()
-      const pass = await publishBackupPass(latest, forAccount, isLive)
-      if (isLive()) client.importList(pass.published, pass.removals)
+      const pass = await publishBackupPass(latest, name, live)
+      if (live()) client.importList(pass.published, pass.removals)
       return pass
     }
     const write = async () => {
-      if (cancelled || !connected || !restored) return
-      if (writesFor !== currentAccount()) return
+      const target = writer
+      if (cancelled || !connected || !restored || !target?.live()) return
+      const stale = () => cancelled || !target.live()
       setStatus('syncing')
       try {
-        const { published, appearances } = await writeNow()
-        if (!cancelled) setStatus('synced')
-        // Pictures and .torrent files go beside the list, and their failure is no failed backup. By the list as
-        // published, so a torrent removed elsewhere, or the unclaimed sample, uploads none.
+        const { published, appearances } = await writeNow(target)
+        if (stale()) return
+        setStatus('synced')
+        // Pictures and .torrent files follow the published list, which leaves out remote removals and the sample.
         const groupKeys = activeGroupImageKeys(appearances ?? currentGroupAppearances())
         void syncThumbnails([...published.map((e) => e.infoHash), ...groupKeys]).catch(() => {})
         void syncTorrentFiles(published.map((e) => e.infoHash)).catch(() => {})
       }
       catch (err) {
-        if (cancelled) return
+        if (stale()) return
         // one retry only, or a lasting lock would raise the unlock card again and again
         if (isLocked(err)) {
           let unlocked = false
           try { unlocked = await cloudFs.unlock() } catch {}
-          if (cancelled) return
+          if (stale()) return
           if (unlocked) {
-            try { await writeNow(); if (!cancelled) setStatus('synced'); return } catch {}
-            if (cancelled) return
+            try { await writeNow(target); if (!stale()) setStatus('synced'); return } catch {}
+            if (stale()) return
           }
         }
         setStatus('error', 'write-failed')
@@ -348,7 +351,7 @@ export const useCloudBackup = (): SyncState => {
     }
     const schedule = () => { pending = true; window.clearTimeout(timer); timer = window.setTimeout(write, WRITE_DEBOUNCE) }
     const flush = () => {
-      if (pending && connected && restored && writesFor === currentAccount()) writeNow().catch(() => {})
+      if (pending && connected && restored && writer?.live()) void writeNow(writer).catch(() => {})
     }
 
     const offList = client.onList((list) => { latest = list; if (connected) schedule() })
@@ -367,7 +370,8 @@ export const useCloudBackup = (): SyncState => {
       const stale = () => cancelled || gen !== generation
       restored = false
       pending = false
-      writesFor = null
+      writer = null
+      resetThumbnailSync()
       window.clearTimeout(timer)
       window.clearTimeout(restoreTimer)
       const available = await storageAvailable()
@@ -426,8 +430,6 @@ export const useCloudBackup = (): SyncState => {
       const certain = !!who?.id && !!previousId
       let switched = certain ? who.id !== previousId : !!name && !!previous && previous !== name
       let verified = text !== null || missing
-      // before the check below, which would otherwise find the last account's key still held
-      resetThumbnailSync()
       // another name is another account or the same one renamed; a list synced with this account stays
       if (switched && verified && !certain) {
         const same = await bounded<boolean | null>(listIsThisAccounts(), null).catch(() => null)
@@ -453,7 +455,13 @@ export const useCloudBackup = (): SyncState => {
         if (who?.id) localStorage.setItem(SYNC_ACCOUNT_ID_KEY, who.id)
         else if (switched) localStorage.removeItem(SYNC_ACCOUNT_ID_KEY)
       } catch {}
-      writesFor = name
+      // An earlier save can finish after the new account opens, even under the same name. Another tab
+      // can also have recorded a switch before this page gets its own account change.
+      const id = who?.id
+      writer = {
+        name,
+        live: () => gen === generation && name === currentAccount() && (!id || id === kept(SYNC_ACCOUNT_ID_KEY)),
+      }
       // the torrent files follow this account until the next restore begins
       if (text !== null || missing) followAccount(() => !stale())
       // a failure waits for the next write, which publishes the groups again

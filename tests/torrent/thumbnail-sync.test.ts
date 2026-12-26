@@ -262,6 +262,60 @@ describe('carrying thumbnails between devices', () => {
 })
 
 /** A file's name is visible to FKN, so it must not be the torrent's info hash. */
+describe('switching accounts during picture sync', () => {
+  it('discards a picture still being read from disk, and lets the next account save its own', async () => {
+    local.add(HASH)
+    const image = blob()
+    const bytes = await image.arrayBuffer()
+    vi.spyOn(image, 'arrayBuffer').mockImplementationOnce(async () => {
+      resetThumbnailSync()
+      cloudFiles.set(NAME_KEY_PATH, OTHER_KEY)
+      return bytes
+    })
+    store.set('ripple:thumb:' + HASH, image)
+    await syncThumbnails([HASH])
+    expect(cloudFiles.get(NAME_KEY_PATH)).toBe(OTHER_KEY)
+    expect(pictureWrites()).toEqual([])
+    await syncThumbnails([HASH])
+    expect(pictureWrites()).toEqual([await pathOf(HASH, OTHER_KEY)])
+  })
+
+  it('leaves the new account alone when a previous listing arrives late', async () => {
+    cloudFiles.set(legacyPath(HASH), new Uint8Array([1]))
+    listFails = (dir) => {
+      if (dir === LEGACY_DIR) resetThumbnailSync()
+      return false
+    }
+    await syncThumbnails([])
+    expect(listings).toContain(LEGACY_DIR)
+    expect(unlinks).toEqual([])
+    listFails = () => false
+    await syncThumbnails([])
+    expect(unlinks).toEqual([legacyPath(HASH)])
+  })
+
+  it('does not create a key in the next account on a late answer that the old one had none', async () => {
+    cloudFiles.delete(NAME_KEY_PATH)
+    readFails = (path) => {
+      if (path === NAME_KEY_PATH) resetThumbnailSync()
+      return false
+    }
+    await syncThumbnails([HASH])
+    expect(reads).toContain(NAME_KEY_PATH)
+    expect(writes).toEqual([])
+  })
+
+  it('cancels an old removal even when a picture has the same name in both accounts', async () => {
+    const path = await pathOf(HASH)
+    cloudFiles.set(path, new Uint8Array([1]))
+    const removing = forgetSyncedThumbnails([HASH])
+    resetThumbnailSync()
+    await removing
+    expect(unlinks).toEqual([])
+    expect(cloudFiles.has(path)).toBe(true)
+  })
+})
+
 describe('naming a picture so the account cannot tell which torrent it is', () => {
   it('names the picture by a keyed hash, never by the info hash', async () => {
     local.add(HASH)

@@ -27,7 +27,10 @@ let sameAccount: (() => boolean) | null = null
  * outlives an account switch carries nothing into the other account.
  */
 export const followAccount = (check: (() => boolean) | null) => { sameAccount = check }
-const following = () => sameAccount?.() === true
+const followThisAccount = () => {
+  const started = sameAccount
+  return () => started === sameAccount && started?.() === true
+}
 
 const nameOf = (infoHash: string) => opaqueName('torrent:' + infoHash)
 
@@ -49,6 +52,7 @@ const savePushed = (pushed: Set<string>) => set(PUSHED_KEY, [...pushed]).catch((
  * rebuilt from a magnet without its trackers. A failed listing sends nothing.
  */
 export const syncTorrentFiles = async (infoHashes: string[]): Promise<void> => {
+  const following = followThisAccount()
   if (!infoHashes.length || !following()) return
   let names: Map<string, string>
   try {
@@ -61,6 +65,7 @@ export const syncTorrentFiles = async (infoHashes: string[]): Promise<void> => {
   const current = new Set(names.values())
   const stored = await pushedSet()
   const pushed = new Set([...stored].filter((name) => current.has(name)))
+  if (!following()) return
   if (pushed.size !== stored.size) await savePushed(pushed)
 
   const unsent: [string, Uint8Array][] = []
@@ -87,22 +92,23 @@ export const syncTorrentFiles = async (infoHashes: string[]): Promise<void> => {
       pushed.add(name)
     } catch {}
   }
-  await savePushed(pushed)
+  if (following()) await savePushed(pushed)
 }
 
 /** Never over a file kept here, and never rejects: with no account, no file or no answer in time it does nothing. */
 export const keepSyncedTorrentFile = async (infoHash: string): Promise<void> => {
+  const following = followThisAccount()
   if (!following()) return
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    if (await keptHere(infoHash)) return
+    if (await keptHere(infoHash) || !following()) return
     // one bound for the whole wait on the account: the naming key is a read from it too, the first after each restore
     const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), PULL_TIMEOUT_MS) })
     const inTime = <T>(work: Promise<T>) => Promise.race([work, late])
     const name = await inTime(nameOf(infoHash))
     if (!following()) return
     const bytes = bytesOf(await inTime(cloudFs.promises.readFile(torrentFilePath(name))))
-    if (!bytes.byteLength) return
+    if (!bytes.byteLength || !following()) return
     await update<Uint8Array>(torrentKey(infoHash), (prev) => (prev?.byteLength ? prev : bytes))
     const pushed = await pushedSet()
     pushed.add(name)
@@ -129,12 +135,15 @@ export const saveSyncedTorrentFile = async (torrent: Parameters<typeof saveTorre
 }
 
 export const forgetSyncedTorrentFiles = async (infoHashes: string[]): Promise<void> => {
-  if (!infoHashes.length) return
+  const following = followThisAccount()
+  if (!infoHashes.length || !following()) return
   const pushed = await pushedSet()
   for (const infoHash of infoHashes) {
+    if (!following()) return
     const name = await nameOf(infoHash)
+    if (!following()) return
     await cloudFs.promises.unlink(torrentFilePath(name)).catch(() => {})
     pushed.delete(name)
   }
-  await savePushed(pushed)
+  if (following()) await savePushed(pushed)
 }

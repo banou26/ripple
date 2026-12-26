@@ -14,6 +14,7 @@ let backupUnreadable = false
 let groupsUnreadable = false
 /** run once the account's list has been read, before anything is written */
 let meanwhile = () => {}
+let afterRemoval = () => {}
 
 vi.mock('idb-keyval', () => ({
   get: async (k: string) => store.get(k),
@@ -37,7 +38,11 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
       if (hit === undefined) throw Object.assign(new Error('Not found'), { code: 'FKN_STORAGE_NOT_FOUND' })
       return hit
     },
-    writeFile: async (path: string, data: string) => { written.push(path); cloudText.set(path, data) },
+    writeFile: async (path: string, data: string) => {
+      written.push(path)
+      cloudText.set(path, data)
+      if (path === 'ripple/removed.json') afterRemoval()
+    },
   },
 }))
 
@@ -70,6 +75,7 @@ beforeEach(() => {
   backupUnreadable = false
   groupsUnreadable = false
   meanwhile = () => {}
+  afterRemoval = () => {}
 })
 
 describe('publishing the library', () => {
@@ -80,6 +86,32 @@ describe('publishing the library', () => {
     expect(JSON.parse(cloudText.get(REMOVALS_PATH)!)).toEqual([{ infoHash: HASH, removedAt: 2_000 }])
     expect(forgotten.flat()).toEqual([HASH])
     expect(forgottenFiles.flat()).toEqual([HASH])
+  })
+
+  it('stops before sending a list or removals to a different account during a read', async () => {
+    let live = true
+    store.set('ripple:removed', [{ infoHash: HASH, removedAt: 2_000 }])
+    const next = JSON.stringify([entry(REMOTE)])
+    meanwhile = () => {
+      live = false
+      cloudText.set(BACKUP_PATH, next)
+    }
+    await publishBackupPass([entry(OTHER)], 'first', () => live)
+    expect(live).toBe(false)
+    expect(written).toEqual([])
+    expect(cloudText.get(BACKUP_PATH)).toBe(next)
+    expect(forgotten.flat()).toEqual([])
+    expect(forgottenFiles.flat()).toEqual([])
+  })
+
+  it('leaves the new account alone if the switch happens while sending removals', async () => {
+    let live = true
+    store.set('ripple:removed', [{ infoHash: HASH, removedAt: 2_000 }])
+    afterRemoval = () => { live = false }
+    await publishBackupPass([entry(OTHER)], 'first', () => live)
+    expect(written).toEqual([REMOVALS_PATH])
+    expect(forgotten.flat()).toEqual([])
+    expect(forgottenFiles.flat()).toEqual([])
   })
 
   it('keeps the .torrent of a torrent added again after its removal', async () => {

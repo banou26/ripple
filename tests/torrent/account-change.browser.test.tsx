@@ -15,7 +15,10 @@ fasterTime()
  */
 
 const HASH = 'a'.repeat(40)
-const entry: Persisted = { infoHash: HASH, magnet: 'magnet:?xt=urn:btih:' + HASH, savePath: '/dl/' + HASH, addedAt: 1_000 }
+const download = (infoHash: string): Persisted => ({
+  infoHash, magnet: 'magnet:?xt=urn:btih:' + infoHash, savePath: '/dl/' + infoHash, addedAt: 1_000,
+})
+const entry = download(HASH)
 
 // the signed-in account's storage: another account is another Map
 let cloud = new Map<string, string | Uint8Array>()
@@ -24,6 +27,8 @@ let accountId: string | null = null
 let keyReadFails = false
 let engineStarts = true
 let cleared = 0
+let holdList: Promise<void> | undefined
+const imports: string[][] = []
 let accountChanged: (() => void) | undefined
 const statuses: string[] = []
 const listeners = new Set<(list: Persisted[], synced?: boolean) => void>()
@@ -47,7 +52,14 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
       if (hit === undefined) throw notFound()
       return hit
     },
-    writeFile: async (path: string, data: string | Uint8Array) => { cloud.set(path, data) },
+    writeFile: async (path: string, data: string | Uint8Array) => {
+      cloud.set(path, data)
+      if (path === 'ripple/torrents.json' && holdList) {
+        const hold = holdList
+        holdList = undefined
+        await hold
+      }
+    },
     unlink: async (path: string) => { cloud.delete(path) },
     readdir: async (dir: string) => [...cloud.keys()].filter((path) => path.startsWith(dir + '/')).map((path) => path.slice(dir.length + 1)),
   },
@@ -56,7 +68,7 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
 const client = {
   onOwnership: (cb: (owned: boolean) => void) => { cb(true); return () => {} },
   onList: (cb: (list: Persisted[]) => void) => { listeners.add(cb); return () => { listeners.delete(cb) } },
-  importList: () => {},
+  importList: (list: Persisted[]) => { imports.push(list.map((e) => e.infoHash)) },
   clearList: () => {
     cleared++
     if (engineStarts) setTimeout(() => { for (const listener of listeners) listener([], true) })
@@ -81,6 +93,8 @@ beforeEach(async () => {
   keyReadFails = false
   engineStarts = true
   cleared = 0
+  holdList = undefined
+  imports.length = 0
   statuses.length = 0
   await set(LIST_KEY, [entry])
   await set(torrentKey(HASH), new Uint8Array([1, 2, 3]))
@@ -183,6 +197,27 @@ it('tells two accounts with the same name apart', async () => {
   cloud = first
   await signInAs('first', 'someone')
   expect(cleared, 'the second account\'s list was taken for the first one\'s').toBe(2)
+}, 60_000)
+
+it('discards a late save after a second account with the same name has fully opened', async () => {
+  accountId = 'first'
+  await render(<Harness/>)
+  await expect.poll(() => statuses.at(-1), { timeout: 15_000 }).toBe('synced')
+  const held = Promise.withResolvers<void>()
+  holdList = held.promise
+  for (const listener of listeners) listener([entry])
+  await expect.poll(() => holdList === undefined, { timeout: 15_000 }).toBe(true)
+
+  cloud = new Map([['ripple/torrents.json', '[]']])
+  await signInAs('second', 'someone')
+  expect(cleared).toBe(1)
+  const next = 'b'.repeat(40)
+  held.resolve()
+  for (const listener of listeners) listener([download(next)])
+  await expect.poll(() => imports.flat(), { timeout: 15_000 }).toContain(next)
+  expect(imports.flat()).not.toContain(HASH)
+  expect(torrentFiles()).toEqual([])
+  expect(JSON.parse(String(cloud.get('ripple/torrents.json')))).toMatchObject([{ infoHash: next }])
 }, 60_000)
 
 it('knows a renamed account by its ID, also when no torrent\'s file ever reached it', async () => {

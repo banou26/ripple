@@ -23,6 +23,7 @@ let listReadFails = false
 let holdGroupsRead: Promise<void> | undefined
 let holdListWrite: Promise<void> | undefined
 let listWriteHeld = false
+let unlock = async () => false
 let groupsReads = 0
 let cleared = 0
 const listeners = new Set<(list: Persisted[], synced?: boolean) => void>()
@@ -35,7 +36,7 @@ vi.mock('@fkn/lib', () => ({
 }))
 vi.mock('@fkn/lib/cloud/fs', () => ({
   available: async () => true,
-  unlock: async () => false,
+  unlock: () => unlock(),
   promises: {
     readFile: async (path: string) => {
       const hit = cloudText.get(path)
@@ -85,9 +86,9 @@ vi.mock('../../src/torrent/torrent-file-sync', () => ({
   syncedWithAccount: async () => false,
 }))
 
-const { BACKUP_PATH, GROUPS_PATH, REMOVALS_PATH, useCloudBackup } = await import('../../src/torrent/use-cloud-backup')
+const { BACKUP_PATH, GROUPS_PATH, REMOVALS_PATH, publishGroups, useCloudBackup } = await import('../../src/torrent/use-cloud-backup')
 const { accountTag } = await import('../../src/torrent/synced-store')
-const { GROUPS_KEY, createGroup, mergeGroups } = await import('../../src/torrent/groups')
+const { GROUPS_KEY, createGroup, currentGroups, mergeGroups, subscribeGroups } = await import('../../src/torrent/groups')
 const { SYNC_ACCOUNT_KEY } = await import('../../src/torrent/constants')
 
 const A = 'a'.repeat(40)
@@ -120,6 +121,7 @@ beforeEach(async () => {
   holdGroupsRead = undefined
   holdListWrite = undefined
   listWriteHeld = false
+  unlock = async () => false
   groupsReads = 0
   accountChanged = undefined
   cleared = 0
@@ -266,6 +268,29 @@ describe('groups synced to the account', () => {
     await expect.poll(() => cloudText.get(GROUPS_PATH), { timeout: 15_000 }).toBe(JSON.stringify(mine))
   }, 40_000)
 
+  it('skips the upload if the account changes as the merged groups reach the page', async () => {
+    const here = group('made-here-group0', 'Made here', [A])
+    const remote = group('from-laptop-grp0', 'From the laptop', [B])
+    const next = JSON.stringify([group('second-acct-grp0', 'Second account', [B])])
+    await set(GROUPS_KEY, { account: null, groups: [here] } satisfies StoredGroups)
+    cloudText.set(GROUPS_PATH, JSON.stringify([remote]))
+    const off = subscribeGroups(() => {
+      if (currentGroups()?.some((g) => g.id === remote.id)) {
+        accountName = 'second'
+        cloudText.set(GROUPS_PATH, next)
+      }
+    })
+    try {
+      const result = await publishGroups('someone', false, () => accountName === 'someone')
+      expect(accountName).toBe('second')
+      expect(writesOf(GROUPS_PATH)).toBe(0)
+      expect(cloudText.get(GROUPS_PATH)).toBe(next)
+      expect(result).toBeNull()
+    } finally {
+      off()
+    }
+  })
+
   it('keeps and reports nothing from a restore that went stale while it read the groups', async () => {
     localStorage.removeItem(SYNC_ACCOUNT_KEY)
     accountName = 'first'
@@ -289,6 +314,28 @@ describe('groups synced to the account', () => {
     expect(screen.getByTestId('status').element().textContent).toBe('error')
     expect(cloudText.get(GROUPS_PATH)).toBe(first)
     expect(writesOf(GROUPS_PATH)).toBe(0)
+  }, 40_000)
+
+  it('does not retry a locked save if another account signs in during the unlock', async () => {
+    const screen = await synced()
+    const held = Promise.withResolvers<void>()
+    holdListWrite = held.promise
+    listChanged([entry(A)])
+    await expect.poll(() => listWriteHeld, { timeout: 15_000 }).toBe(true)
+
+    unlock = async () => {
+      accountName = 'second'
+      cloudText.set(BACKUP_PATH, '[]')
+      accountChanged!()
+      return true
+    }
+    held.reject(Object.assign(new Error('Storage locked'), { code: 'FKN_E2E_LOCKED' }))
+    await expect.poll(() => localStorage.getItem(SYNC_ACCOUNT_KEY), { timeout: 15_000 }).toBe('second')
+    await expect.element(screen.getByTestId('status'), { timeout: 15_000 }).toHaveTextContent('synced')
+    listChanged([entry(B)])
+    await expect.poll(() => cloudText.get(BACKUP_PATH), { timeout: 15_000 }).toContain(B)
+    expect(writesOf(BACKUP_PATH)).toBe(1)
+    expect(cloudText.get(BACKUP_PATH)).not.toContain(A)
   }, 40_000)
 
   it('keeps a write\'s groups out of the account signed into while its list was on the way', async () => {
