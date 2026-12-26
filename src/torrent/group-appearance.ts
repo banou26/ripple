@@ -3,7 +3,7 @@ import { get, update } from 'idb-keyval'
 
 import { SYNC_ACCOUNT_KEY } from './constants'
 import { accountTag } from './groups'
-import { forgetThumbnail, saveCustomThumbnail, subscribeThumbnails, thumbnailFor } from './thumbnail-store'
+import { forgetThumbnail, saveCustomThumbnail, shrinkThumbnail, subscribeThumbnails, thumbnailFor } from './thumbnail-store'
 
 export const PRESET_ICONS = [
   'folder', 'film', 'tv', 'music', 'gamepad', 'book', 'image', 'archive', 'code', 'star', 'heart', 'globe',
@@ -48,7 +48,7 @@ const validIcon = (raw: unknown): GroupIcon | null => {
   const icon = raw as Partial<GroupIcon> | null
   if (icon?.kind === 'default') return { kind: 'default' }
   if (icon?.kind === 'preset' && typeof icon.icon === 'string' && PRESET_SET.has(icon.icon)) {
-    return { kind: 'preset', icon: icon.icon as PresetIconId }
+    return { kind: 'preset', icon: icon.icon }
   }
   if (icon?.kind === 'image' && typeof icon.hash === 'string' && HASH_RE.test(icon.hash)) {
     return { kind: 'image', hash: icon.hash }
@@ -186,7 +186,6 @@ const imageHash = async (blob: Blob): Promise<string> => {
 }
 
 export const saveGroupImage = async (id: string, file: Blob): Promise<{ hash: string, previousKey: string | null }> => {
-  const { shrinkThumbnail } = await import('./thumbnail-store')
   const shrunk = await shrinkThumbnail(file)
   const hash = await imageHash(shrunk)
   await saveCustomThumbnail(groupImageKey(id, hash), shrunk)

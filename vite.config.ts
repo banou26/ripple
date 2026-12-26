@@ -56,7 +56,11 @@ const withWebkit = Boolean(webkitServer || webkitBin || hasPlaywrightWebkit() ||
 // not on `npm test`, which runs the unit project only
 if (process.env.VITEST && !withWebkit && !process.argv.includes('unit')) console.warn('ripple: no RIPPLE_WEBKIT_WS, so the browser suite runs no WebKit (scripts/webkit-server.sh starts one)')
 
-const ACROSS_ENGINES = ['tests/router/bulk-selection.browser.test.tsx', 'tests/torrent/stream-download.browser.test.ts']
+const ACROSS_ENGINES = [
+  'tests/router/bulk-selection.browser.test.tsx',
+  'tests/torrent/stream-download.browser.test.ts',
+  'tests/torrent/thumbnail-images.browser.test.ts',
+]
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf8'))
 
@@ -340,7 +344,7 @@ export default defineConfig((env) => ({
       //
       // @banou/ponyfill is imported by save-file.ts, which one browser test loads through
       // importOriginal, so it enters that graph late. Adding it here is the whole fix.
-      '@banou/ponyfill',
+      '@banou/ponyfill', '@banou/ponyfill/canvas',
       // its own entry, which the engine worker writes through
       '@banou/ponyfill/file-system',
       // Same reload, through the engine worker a browser test starts (tests/optimize-deps.test.ts).

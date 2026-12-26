@@ -1,6 +1,7 @@
 // No read here may re-plan piece priorities: `client.read` with `prioritize` false fails at once with 'not downloaded'
 // when the bytes are not on disk, and is asked only for ranges the bitfield shows.
 
+import { convertToBlob } from '@banou/ponyfill/canvas'
 import { del, getMany, set } from 'idb-keyval'
 import { makeThumbnailer } from 'libav-wasm'
 
@@ -175,8 +176,7 @@ export const shrinkThumbnail = async (blob: Blob): Promise<Blob> => {
       const context = canvas.getContext('2d')
       if (!context) return blob
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const out = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
-      // without webp encoding the browser returns a png, which can be larger
+      const out = await convertToBlob(canvas, { type: 'image/webp', quality: 0.8 })
       return out.size < blob.size ? out : blob
     } finally {
       bitmap.close()
@@ -251,11 +251,10 @@ export const considerThumbnails = (
   void pump()
 }
 
-export const saveCustomThumbnail = async (cacheKey: string, blob: Blob): Promise<Blob> => {
-  const shrunk = await shrinkThumbnail(blob)
-  remember(cacheKey, shrunk, 1)
-  await set(key(cacheKey), shrunk).catch(() => {})
-  return shrunk
+/** The caller already shrank the image. Its key names these exact bytes. */
+export const saveCustomThumbnail = async (cacheKey: string, blob: Blob) => {
+  remember(cacheKey, blob, 1)
+  await set(key(cacheKey), blob).catch(() => {})
 }
 
 export const loadCachedThumbnails = async (infoHashes: string[]) => {

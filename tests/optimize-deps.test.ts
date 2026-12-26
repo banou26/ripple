@@ -30,6 +30,7 @@ const isFknLib = (specifier: string) => specifier === '@fkn/lib' || specifier.st
 /** The late entries that are not `@fkn/lib`, each with the one module that brings it in. */
 const lateEntries: Record<string, string> = {
   '@banou/ponyfill': '../src/torrent/save-file.ts',
+  '@banou/ponyfill/canvas': '../src/torrent/thumbnail-store.ts',
   // the engine worker writes through it
   '@banou/ponyfill/file-system': '../src/torrent/opfs-storage.ts',
   // the engine worker's WebRTC half ("dependencies optimized: libtorrent-wasm/webrtc, libtorrent-wasm/webtorrent",
