@@ -74,9 +74,14 @@ describe('the lock agrees with the manifest', () => {
     expect(missing).toEqual([])
   })
 
-  // a caret on 0.0.x is one exact version, so a range other than media-player's installs a second copy under it
-  it('asks for the @banou/ponyfill media-player does, so one copy serves both', () => {
-    expect(entry('node_modules/@banou/media-player').dependencies?.['@banou/ponyfill']).toBe(declared.dependencies?.['@banou/ponyfill'])
+  // A caret on 0.0.x selects one patch. Ripple overrides the player's pin so both use the same copy.
+  it('shares one ponyfill at least as new as the player needs', () => {
+    const version = entry('node_modules/@banou/ponyfill').version
+    const player = entry('node_modules/@banou/media-player').dependencies?.['@banou/ponyfill']
+    if (!player || !/^\^0\.0\.\d+$/.test(player)) throw new Error(`unexpected player pin: ${player}`)
+    expect(manifest.overrides['@banou/ponyfill']).toBe('$@banou/ponyfill')
+    expect(declared.dependencies?.['@banou/ponyfill']).toBe('^' + version)
+    expect(atLeast(parse(version), parse(player.slice(1)))).toBe(true)
     expect(installed(/(^|\/)node_modules\/@banou\/ponyfill$/).map(([path]) => path)).toEqual(['node_modules/@banou/ponyfill'])
   })
 
