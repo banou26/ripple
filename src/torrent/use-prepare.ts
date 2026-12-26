@@ -8,8 +8,9 @@ export type Prepared = { magnet: string, fileIndex?: number }
 
 /**
  * Adds the torrent of the file an embedder expects to play next and claims that file. Without `hold`, which would drop
- * the seeds once the metadata lands. The claim lasts until the next one, or until the page goes, so an `open` of the
- * same file finds its peers still connected.
+ * the seeds once the metadata lands. The claim lasts until the next one or until an `open`, which finds the peers still
+ * connected: one kept past it ran a torrent nobody watched any more, and the engine drops the seeds of one that has all it
+ * wants (2026-12-26).
  */
 export const usePrepare = () => {
   const [next, setNext] = useState<Prepared>()

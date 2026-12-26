@@ -348,7 +348,10 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
       ...ask.anime === undefined ? {} : { anime: ask.anime },
       ...linked,
     })
-    if (path) void navigate(path, { replace: true })
+    if (!path) return
+    // the player claims it now, or something else is played
+    prepare(undefined)
+    void navigate(path, { replace: true })
   })
   // a player of its own for each file, so nothing of the last one's state reaches the next
   const played = `${magnet}#${named ?? ''}`

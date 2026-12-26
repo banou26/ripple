@@ -20,7 +20,8 @@ vi.mock('@banou/media-player', () => ({
 }))
 
 // the framing window is the only one heard or told, and a test has none: this is its hand and its ear
-const embedder = vi.hoisted(() => ({ ask: (_: EmbedderAsk) => {}, told: [] as TrackLanguages[] }))
+const embedder = vi.hoisted(() => ({ ask: (_: EmbedderAsk) => {}, told: [] as TrackLanguages[], prepare: vi.fn() }))
+vi.mock('../../src/torrent/use-prepare', () => ({ usePrepare: () => embedder.prepare }))
 vi.mock('../../src/router/embedder', () => ({
   useEmbedder: (on: (ask: EmbedderAsk) => void) => { embedder.ask = on },
   tellPicked: (picked: TrackLanguages) => { embedder.told.push(picked) },
@@ -113,6 +114,18 @@ describe('the languages on /watch', () => {
     await expect.poll(() => playing[playing.length - 1]).toBe(2)
     expect([latest().preferredAudioLanguage, latest().preferredSubtitleLanguage, latest().alwaysShowSubtitles]).toEqual(['eng', null, true])
   })
+})
+
+it('lets go of the prepared episode once one is opened', async () => {
+  const next = { magnet: 'magnet:?xt=urn:btih:def', fileIndex: 2 }
+  embedder.prepare.mockClear()
+  await mount()
+  await expect.poll(() => seen.length).toBeGreaterThan(0)
+  embedder.ask({ ripple: 'prepare', ...next })
+  expect(embedder.prepare.mock.calls).toEqual([[next]])
+  embedder.ask({ ripple: 'open', ...next })
+  await expect.poll(() => playing[playing.length - 1]).toBe(2)
+  expect(embedder.prepare.mock.calls).toEqual([[next], [undefined]])
 })
 
 describe('the language of the player on /watch', () => {
