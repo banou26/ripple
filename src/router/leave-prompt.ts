@@ -10,7 +10,7 @@ import { snapshotState } from '../torrent/use-torrents'
 import { askBeforeLeaving } from '../utils/ask-before-leaving'
 import { isFramed } from '../utils/framed'
 
-const TO_DOWNLOAD = new Set<TorrentState>(['downloading', 'retrying', 'queued'])
+const TO_DOWNLOAD = new Set<TorrentState>(['downloading', 'retrying', 'queued', 'waiting'])
 
 /**
  * Has the browser ask before the tab closes while a torrent the person added still has to download, unless the engine runs

@@ -19,8 +19,8 @@ import {
 } from './worker-state'
 import type { Message } from './worker-state'
 import {
-  isUserPaused, isSeedStopped, hasSeedBypass, setStopReason, clearStopReason, setCtrlFlag, clearAllSeedBypass, wantPaused,
-  wantStarted, wantPause, wantStart, settlePauses, COMPLETE_STATES, skipsQueue, run, wake, holdingUpload,
+  handleControl, isUserPaused, isSeedStopped, hasSeedBypass, isOverMobile, setStopReason, clearStopReason, setCtrlFlag,
+  wantPaused, wantStarted, wantPause, wantStart, settlePauses, COMPLETE_STATES, skipsQueue, run, wake, holdingUpload,
 } from './worker-control'
 import {
   addedTrackersKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, removeFromList,
@@ -31,6 +31,7 @@ import { resumeSaved, keepTorrentFile, isPrivateEntry, resumeInFlight, persistRe
 import { reading, READ_LEASE_MS, dropReader, readMagnet } from './worker-magnet'
 import { pollPeers, withWebrtcTrackers, webrtc, closeSockets, findWebrtcPeers, observeSwarms } from './worker-peers'
 import { seedingPolicy, setSeedingPolicy, applySeedingPolicy } from './worker-seeding'
+import { waiting, setWaiting, tendMobileData } from './worker-mobile'
 import {
   admit, cache, EVICT_INTERVAL_MS, releaseStorage, SWEEP_INTERVAL_MS, SWEEP_FIRST_MS, reservedHashes, runOrphanSweep,
   runStorageBudget,
@@ -50,7 +51,7 @@ export type { PeerInfo } from './plugin-peers'
 export type { TorrentDetail, TorrentSnapshot } from './worker-report'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
 
 let readyPosted = false
 
@@ -143,6 +144,7 @@ const init = async () => {
     startTotals(session)
     keepLayouts(session)
     applySeedingPolicy()
+    tendMobileData(session)
     settlePauses(session)
     observeSwarms(session, now)
     pollPeers(session, now)
@@ -164,6 +166,13 @@ const init = async () => {
   }, SWEEP_FIRST_MS)
 
   self.addEventListener('online', () => recovery.retryNow(Date.now()))
+}
+
+/** Ends what the person allowed torrents one by one, as what it was allowed against is over. */
+const endAllowances = async (flag: 'seedBypass' | 'overMobile') => {
+  for (const state of handleControl.values()) delete state[flag]
+  const patches = new Map((await loadList()).filter((e) => e[flag]).map((e) => [e.infoHash, { [flag]: false }]))
+  if (patches.size) await patchEntries(patches, true).catch(() => {})
 }
 
 /** Settles with the adds by file so far, which are outside the lane that a flush waits its turn in. */
@@ -349,6 +358,7 @@ const handleMessage = async (session: Session, m: Message) => {
       if (ih) await patchList(ih, { paused: true, resumed: false, forced: false, seedStopped: false, seedBypass: false })
     } else if (m.type === 'resume' || m.type === 'force-start') {
       const wasSeedStopped = isSeedStopped(m.handle)
+      if (waiting) setCtrlFlag(m.handle, 'overMobile', true)
       clearStopReason(m.handle)
       // a temporary one's only: a Start given while it was the person's own says nothing once it is made temporary
       const sticks = ephemeralHandles.has(m.handle)
@@ -363,7 +373,7 @@ const handleMessage = async (session: Session, m: Message) => {
       run(m.handle)
       recovery.hold(m.handle, Date.now())
       const ih = infoHashByHandle.get(m.handle)
-      if (ih) await patchList(ih, { paused: false, resumed: sticks, forced: force, seedStopped: false, seedBypass: hasSeedBypass(m.handle) })
+      if (ih) await patchList(ih, { paused: false, resumed: sticks, forced: force, seedStopped: false, seedBypass: hasSeedBypass(m.handle), overMobile: isOverMobile(m.handle) })
     } else if (m.type === 'recheck') {
       // the engine forgets every piece before it hashes, so the saved blob describes a have-set that is gone
       const ih = infoHashByHandle.get(m.handle)
@@ -459,14 +469,15 @@ const handleMessage = async (session: Session, m: Message) => {
       postState()
     } else if (m.type === 'set-seeding-policy') {
       const next = normalizeSeedingPolicy(m.policy)
-      if (!sameSeedingPolicy(seedingPolicy, next)) {
-        clearAllSeedBypass()
-        const patches = new Map((await loadList()).filter((e) => e.seedBypass).map((e) => [e.infoHash, { seedBypass: false }]))
-        if (patches.size) await patchEntries(patches, true).catch(() => {})
-      }
+      if (!sameSeedingPolicy(seedingPolicy, next)) await endAllowances('seedBypass')
       setSeedingPolicy(next)
       await set(SEEDING_POLICY_KEY, next).catch(() => {})
       applySeedingPolicy()
+    } else if (m.type === 'wait-for-wifi') {
+      setWaiting(m.on === true)
+      tendMobileData(session)
+      settlePauses(session)
+      if (m.on !== true) await endAllowances('overMobile')
     } else if (m.type === 'inspect') {
       inspect(typeof m.handle === 'number' ? m.handle : null)
     } else if (m.type === 'torrent-detail') {
@@ -512,8 +523,9 @@ const handleMessage = async (session: Session, m: Message) => {
 
 // Unqueued: add-torrent-file, whose infohash poll can take ten seconds and which looks for its handle again after it;
 // reads, as playback must never wait behind a list change; read-magnet and find-files, which can take minutes; serve,
-// which touches no list; and set-folders, so that a find-files sent after it looks in the folders it names.
-const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder', 'serve'])
+// which touches no list; set-folders, so that a find-files sent after it looks in the folders it names; and wait-for-wifi,
+// as every second a command holds it back uses mobile data.
+const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder', 'serve', 'wait-for-wifi'])
 
 self.addEventListener('message', (e: MessageEvent) => {
   const m = e.data

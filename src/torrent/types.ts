@@ -6,8 +6,8 @@ import { TORRENT_FLAG, TORRENT_STATE } from 'libtorrent-wasm'
 import { isGrantedSavePath } from './hybrid-storage'
 
 // `starting` is a library row the engine has not reported yet, for over a second on a reload: nothing that needs an
-// engine handle works on it. `missing` is a torrent this device does not run.
-export type TorrentState = 'downloading' | 'seeding' | 'paused' | 'queued' | 'completed' | 'error' | 'missing' | 'retrying' | 'checking' | 'starting'
+// engine handle works on it. `missing` is a torrent this device does not run. `waiting` waits for Wi-Fi.
+export type TorrentState = 'downloading' | 'seeding' | 'paused' | 'queued' | 'waiting' | 'completed' | 'error' | 'missing' | 'retrying' | 'checking' | 'starting'
 
 export type TorrentFile = {
   name: string
@@ -139,7 +139,7 @@ export type Torrent = {
  * auto-management off): one in libtorrent's queue, or not reported yet, offers Pause.
  */
 export const stopped = (t: Torrent): boolean =>
-  t.state === 'paused' || t.state === 'completed'
+  t.state === 'paused' || t.state === 'completed' || t.state === 'waiting'
   || (t.state === 'queued' && (t.flags & TORRENT_FLAG.paused) !== 0 && (t.flags & TORRENT_FLAG.autoManaged) === 0)
 
 /** Every chosen file is on disk, so its controls say Stop or Start instead of Pause or Resume. */

@@ -69,6 +69,15 @@ describe('inline group rows and symlink model', () => {
     expect(visible.map((t) => t.id)).toEqual(['b', 'a'])
   })
 
+  it('says that a group waits for Wi-Fi while nothing in it runs and one download waits', () => {
+    const says = (...states: TorrentState[]) => {
+      const { state, listGroup } = summarizeGroup(mkGroup('g', 'Group', []), states.map((state, i) => mkTorrent(String(i), { state })), 'added', 'desc')
+      return [state, listGroup]
+    }
+    expect(says('completed', 'paused', 'waiting')).toEqual(['waiting', 'active'])
+    expect(says('waiting', 'downloading')).toEqual(['downloading', 'active'])
+  })
+
   it('aggregates state priority, byte-weighted progress, transfer rates, ETA, and fetchable members', () => {
     const dl = mkTorrent('a', { state: 'downloading', size: 3_000, progress: 0.5, down: 300, up: 50, peers: 4, etaSeconds: 5 })
     const missing = mkTorrent('b', { state: 'missing', size: 1_000, progress: 0 })

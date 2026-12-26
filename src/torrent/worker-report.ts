@@ -3,7 +3,7 @@ import type { RecoveryState } from './recovery'
 import type { Totals, Uptime } from './uptime'
 import type { PeerInfo } from './plugin-peers'
 import { transport, session, plugins, storage, handles, magnetByHandle, recovery, post, ephemeralHandles } from './worker-state'
-import { isUserPaused } from './worker-control'
+import { isUserPaused, stopReasonOf } from './worker-control'
 import { sessionLimits, totalsOf, sessionUptimeOf } from './worker-entry'
 import { noPeersSince, unavailableSince, TRACKER_POLL_MS, inboundNow, dhtNodes, withWebrtcTrackers } from './worker-peers'
 import { windows, tooBig } from './worker-viewing'
@@ -23,6 +23,8 @@ export type TorrentSnapshot = {
   /** `recovery`'s message is the browser refusing a write for want of room, which to the engine is any I/O error. */
   refused?: boolean
   userPaused: boolean
+  /** Stopped until the device is on Wi-Fi again. */
+  waitsForWifi?: boolean
   /** The watched file is bigger than the room here, so only a window of it is kept as it plays. */
   windowed: boolean
   /** Bigger than the room there would be with every other temporary film gone too, so it is never whole here. */
@@ -70,6 +72,7 @@ const snapshot = (): TorrentSnapshot[] =>
       bitfield: bf ? { numPieces: bf.numPieces, pieceLength: bf.pieceLength, length: bf.length, pieces: bf.pieces } : null,
       recovery: stopped,
       userPaused: isUserPaused(h),
+      ...(stopReasonOf(h) === 'mobile-data' ? { waitsForWifi: true } : {}),
       windowed: windows.has(h),
       ephemeral: ephemeralHandles.has(h),
       ...(tooBig.has(h) ? { tooBig: true } : {}),

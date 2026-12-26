@@ -115,6 +115,17 @@ describe('the state a torrent row shows', () => {
   })
 })
 
+// stopped by Ripple while a phone is on mobile data, and its row offers to start it there
+it('says that a download waits for Wi-Fi, from the first beat, and nothing of the sort of a finished one', () => {
+  for (const status of [{ state: 3, paused: true }, { state: 3 }, null]) {
+    const waiting = snap(status, { waitsForWifi: true })
+    expect(snapshotState(waiting)).toBe('waiting')
+    expect(toResume([snapshotToTorrent(waiting)])).toHaveLength(1)
+  }
+  expect(snapshotState(snap({ state: 5, paused: true }, { waitsForWifi: true }))).toBe('completed')
+  expect(snapshotState(snap({ state: 1 }, { waitsForWifi: true }))).toBe('checking')
+})
+
 describe('how long a download has left', () => {
   afterEach(() => startLanguage({ language: 'en', languages: ['en-US'] }))
 

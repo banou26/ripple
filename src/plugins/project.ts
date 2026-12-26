@@ -51,6 +51,7 @@ const STATE: Record<TorrentState, PluginState> = {
   completed: 'done',
   paused: 'paused',
   queued: 'waiting',
+  waiting: 'waiting',
   starting: 'waiting',
   checking: 'waiting',
   retrying: 'waiting',

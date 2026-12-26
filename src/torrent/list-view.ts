@@ -53,7 +53,7 @@ export const GROUP_LABEL = defineMessages<ListGroup>({
   missing: FILTER_LABEL.missing,
 })
 
-/** Queued, checking, retrying and `starting` rows are downloads still to finish. */
+/** Queued, waiting, checking, retrying and `starting` rows are downloads still to finish. */
 export const groupOf = (t: Pick<Torrent, 'state'>): ListGroup =>
   t.state === 'missing' ? 'missing'
   : t.state === 'paused' ? 'paused'

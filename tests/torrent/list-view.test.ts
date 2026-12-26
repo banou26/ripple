@@ -138,6 +138,7 @@ describe('the groups the cards stack under', () => {
     const under: Record<TorrentState, string> = {
       downloading: 'Downloading',
       queued: 'Downloading',
+      waiting: 'Downloading',
       checking: 'Downloading',
       retrying: 'Downloading',
       error: 'Downloading',

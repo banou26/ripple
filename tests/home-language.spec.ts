@@ -1420,6 +1420,7 @@ test.describe('in every language', () => {
 // on Settings since RIPPLE-130, reached from the library's gear in the page, so the engine the library made runs on
 test.describe('the Language setting', () => {
   const select = (page: Page) => page.locator('main .folder').first().locator('select')
+  // Chromium names its network with the experimental features it is started with here, as only a phone's does otherwise
   const labels = async (page: Page) => (await page.locator('main .folder > span').allTextContents()).slice(0, 3)
   /** The engine's workers, each with whether it was ended: a thumbnail's libav workers come and go on their own. */
   const engines = (page: Page) => page.evaluate(() => (window as unknown as { workers: () => { url: string, ended: boolean }[] }).workers()
@@ -1440,7 +1441,7 @@ test.describe('the Language setting', () => {
     await library(page, LIST, TORRENTS)
     await toSettings(page)
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    await expect.poll(() => labels(page)).toEqual(['Language', 'On add', 'Storage'])
+    await expect.poll(() => labels(page)).toEqual(['Language', 'On add', 'Mobile data'])
     await expect(select(page)).toHaveValue('')
     await expect(select(page).locator('option').first()).toHaveText('Automatic (English)')
     expect(tags).toEqual([])
@@ -1457,7 +1458,7 @@ test.describe('the Language setting', () => {
     await toSettings(page)
     await select(page).selectOption('fr')
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
-    await expect.poll(() => labels(page)).toEqual(['Langue', 'À l’ajout', 'Stockage'])
+    await expect.poll(() => labels(page)).toEqual(['Langue', 'À l’ajout', 'Données mobiles'])
     expect(await page.evaluate(() => localStorage.getItem('ripple:language'))).toBe('fr')
     const words = await wordsOf(page)
     await toLibrary(page)
@@ -2676,12 +2677,12 @@ test.describe('the stats strip', () => {
 })
 
 test.describe('Settings', () => {
-  test('the gear opens it with Language, On add, Storage, Seeding and Auto-save, which the footer no longer has', async ({ page }) => {
+  test('the gear opens it with Language, On add, Mobile data, Storage, Seeding and Auto-save, which the footer no longer has', async ({ page }) => {
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
     await expect(page.locator('footer .folder > span')).toHaveText(['Speed'])
     await toSettings(page)
-    await expect(page.locator('main .folder > span')).toHaveText(['Language', 'On add', 'Storage', 'Seeding', 'Auto-save'])
+    await expect(page.locator('main .folder > span')).toHaveText(['Language', 'On add', 'Mobile data', 'Storage', 'Seeding', 'Auto-save'])
     await expect(page.locator('main .folder', { hasText: 'Storage' }).getByRole('button')).toHaveText('Ask for more room')
   })
 

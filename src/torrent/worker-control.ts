@@ -3,7 +3,7 @@ import type { Session } from 'libtorrent-wasm'
 import { CHECKING_STATES, pauseLanded } from './recovery'
 import { session, byHandle, handleSet, recovery } from './worker-state'
 
-type StopReason = 'user' | 'cache-idle' | 'seed-policy'
+type StopReason = 'user' | 'cache-idle' | 'seed-policy' | 'mobile-data'
 type HandleControl = {
   stop?: StopReason
   userStarted?: boolean
@@ -11,6 +11,8 @@ type HandleControl = {
   /** Somebody watches it, or waits for the list of its files. */
   watchedPastQueue?: boolean
   seedBypass?: boolean
+  /** The person started it on mobile data, where the others wait for Wi-Fi. */
+  overMobile?: boolean
 }
 export const handleControl = byHandle<HandleControl>()
 const ctrl = (h: number): HandleControl => {
@@ -27,6 +29,7 @@ export const isForced = (h: number) => handleControl.get(h)?.forced === true
 export const isUserStarted = (h: number) => handleControl.get(h)?.userStarted === true
 const isWatchedPastQueue = (h: number) => handleControl.get(h)?.watchedPastQueue === true
 export const hasSeedBypass = (h: number) => handleControl.get(h)?.seedBypass === true
+export const isOverMobile = (h: number) => handleControl.get(h)?.overMobile === true
 export const setStopReason = (h: number, reason: StopReason) => { ctrl(h).stop = reason }
 export const clearStopReason = (h: number, reason?: StopReason): boolean => {
   const state = handleControl.get(h)
@@ -34,7 +37,7 @@ export const clearStopReason = (h: number, reason?: StopReason): boolean => {
   delete state.stop
   return true
 }
-export const setCtrlFlag = (h: number, key: 'userStarted' | 'forced' | 'watchedPastQueue' | 'seedBypass', on: boolean): boolean => {
+export const setCtrlFlag = (h: number, key: 'userStarted' | 'forced' | 'watchedPastQueue' | 'seedBypass' | 'overMobile', on: boolean): boolean => {
   if (on) {
     const state = ctrl(h)
     if (state[key]) return false
@@ -45,9 +48,6 @@ export const setCtrlFlag = (h: number, key: 'userStarted' | 'forced' | 'watchedP
   if (!state?.[key]) return false
   delete state[key]
   return true
-}
-export const clearAllSeedBypass = () => {
-  for (const state of handleControl.values()) delete state.seedBypass
 }
 export const hasAnySeedStopped = () => {
   for (const state of handleControl.values()) if (state.stop === 'seed-policy') return true
@@ -100,7 +100,7 @@ export const run = (h: number) => {
 export const wake = (h: number, stopped: StopReason = 'cache-idle') => {
   if (!clearStopReason(h, stopped)) return
   wantStart(h)
-  session?.resumeTorrent(h)
+  run(h)
   recovery.hold(h, Date.now())
 }
 

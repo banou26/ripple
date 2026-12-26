@@ -286,6 +286,7 @@ describe('every torrent state reads in its own hue', () => {
       completed: STATE_UP,
       paused: STATE_PAUSED,
       queued: STATE_QUEUED,
+      waiting: STATE_PAUSED,
       retrying: STATE_ERROR,
       error: STATE_ERROR,
       missing: STATE_MISSING,

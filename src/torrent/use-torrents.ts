@@ -69,12 +69,13 @@ export const snapshotState = (s: TorrentSnapshot): TorrentState => {
   // `active_seeds`, or `applyViewing`. The person's pause counts before the engine applies it: a reload brings a torrent
   // back running, or unreported, until the next pump.
   const complete = !!st && COMPLETE.has(st.state)
-  const stopped: TorrentState = complete ? 'completed' : s.userPaused ? 'paused' : 'queued'
+  const held: TorrentState | undefined = s.userPaused ? 'paused' : s.waitsForWifi ? 'waiting' : undefined
+  const stopped: TorrentState = complete ? 'completed' : held ?? 'queued'
   // A check waiting its turn reports itself paused with auto-management on, and is still a check. A pause that landed
   // clears auto-management and holds the check until a resume, so that one reads as stopped.
   const base: TorrentState = st
-    ? (CHECKING_STATES.has(st.state) && !pauseLanded(st) ? 'checking' : st.paused || s.userPaused ? stopped : (STATE[st.state] ?? 'downloading'))
-    : (s.userPaused ? 'paused' : s.files ? 'queued' : 'downloading')
+    ? (CHECKING_STATES.has(st.state) && !pauseLanded(st) ? 'checking' : st.paused || held ? stopped : (STATE[st.state] ?? 'downloading'))
+    : (held ?? (s.files ? 'queued' : 'downloading'))
   return retrying ? 'retrying' : base
 }
 

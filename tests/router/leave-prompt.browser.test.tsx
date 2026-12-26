@@ -129,6 +129,10 @@ describe('the prompt before the tab closes', () => {
     await expect.poll(holding).toHaveLength(0)
     tab.state(snap('a', { state: 2, paused: true }), snap('b', { state: 5 }))
     await expect.poll(holding, { message: 'a new magnet before the queue starts it' }).toHaveLength(1)
+    tab.state(snap('b', { state: 5 }))
+    await expect.poll(holding).toHaveLength(0)
+    tab.state(snap('a', { paused: true, autoManaged: false }, { waitsForWifi: true }))
+    await expect.poll(holding, { message: 'one that goes on by itself on Wi-Fi' }).toHaveLength(1)
   })
 
   it('does not ask for a queued torrent the person stopped, whether or not the engine has applied it yet', async () => {

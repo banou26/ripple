@@ -14,6 +14,7 @@ export const STATE_HUE: Record<TorrentState, string> = {
   completed: STATE_UP,
   paused: STATE_PAUSED,
   queued: STATE_QUEUED,
+  waiting: STATE_PAUSED,
   starting: STATE_MISSING,
   error: STATE_ERROR,
   retrying: STATE_ERROR,

@@ -4,6 +4,7 @@
 // resumed: a start the user asked for, after which the idle park leaves a temporary torrent running until their pause
 // forced: the user's Force start, outside libtorrent's queue until their Pause or Resume
 // seedStopped: stopped by the seeding limits. seedBypass: the user started it past them, until the limits change
+// overMobile: the user started it on mobile data, where the others wait for Wi-Fi, until Wi-Fi is back
 // ephemeral: asked for by the player and not the user: only these are ever auto-deleted, by lastUsedAt
 // rootEntry: the one name it takes inside its save path, by which the orphan sweep accounts for it
 // wantedFiles: absent means all. Kept here, as firstLast is, because clearStreamWindow rewrites the whole priority map
@@ -14,7 +15,7 @@
 export type Persisted = {
   infoHash: string, magnet: string, savePath: string, addedAt: number,
   started?: boolean, paused?: boolean, resumed?: boolean, forced?: boolean, ephemeral?: boolean, lastUsedAt?: number, rootEntry?: string,
-  seedStopped?: boolean, seedBypass?: boolean,
+  seedStopped?: boolean, seedBypass?: boolean, overMobile?: boolean,
   saveTo?: SaveLocation, wantedFiles?: number[], firstLast?: boolean,
   downloadLimit?: number, uploadLimit?: number, switches?: number,
   /** Made on this device from the person's own files, wherever its bytes are: auto-save must not write a third copy. */

@@ -148,6 +148,7 @@ export const restoreList = async (session: Session) => {
       if (e.resumed) setCtrlFlag(h, 'userStarted', true)
       if (e.forced && !e.paused) { setCtrlFlag(h, 'forced', true); run(h) }
       if (e.seedBypass && !e.paused && !e.seedStopped) setCtrlFlag(h, 'seedBypass', true)
+      if (e.overMobile) setCtrlFlag(h, 'overMobile', true)
       recovery.hold(h, Date.now())
       // Held like a page's add until the pump at its layout or past its check, as it comes back running and asked a web
       // source for up to 16 MiB before that pump (swarm rig, 2026-11-14). A saved state only under /cache, and none in

@@ -20,6 +20,7 @@ import type { SeedingPolicy } from '../torrent/seeding-policy'
 import { onSettingApplied, setSetting } from '../torrent/settings-sync'
 import { useFolder } from '../torrent/use-folder'
 import { usePersistentStorage } from '../torrent/use-persistent-storage'
+import { knowsMobileData, waitForWifi } from '../torrent/wifi'
 import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG, CONTROL_ACTIVE_BG, CONTROL_BG, CONTROL_HOVER_BG, EMPHASIS, FOCUS_RING,
   PAGE_BG, SUNKEN_BG, SURFACE_BG, TEXT, TEXT_MUTED,
@@ -219,6 +220,7 @@ const Settings = () => {
   const persistence = usePersistentStorage()
   const { supported: folderSupported, folder, permitted, pick: pickFolder, allow: allowFolder, clear: clearFolder } = useFolder()
   const [addDialog, setAddDialog] = useState(() => dialogEnabled((k) => localStorage.getItem(k)))
+  const [waits, setWaits] = useState(waitForWifi)
   const [defaultLocation, setDefaultLocation] = useState<SaveLocation>(() => {
     try { return readGlobalDefault((k) => localStorage.getItem(k)) } catch { return 'browser' }
   })
@@ -234,8 +236,9 @@ const Settings = () => {
       if (next.minutes !== null) setMinutesText(String(next.minutes))
     })
     const offAdd = onSettingApplied('addDialog', setAddDialog)
+    const offWaits = onSettingApplied('waitForWifi', setWaits)
     const offLoc = onSettingApplied('saveLocation', setDefaultLocation)
-    return () => { offSeeding(); offAdd(); offLoc() }
+    return () => { offSeeding(); offAdd(); offWaits(); offLoc() }
   }, [])
   const applySeedingPolicy = (next: SeedingPolicy) => {
     const normalized = normalizeSeedingPolicy(next)
@@ -275,6 +278,10 @@ const Settings = () => {
     setAddDialog(on)
     void setSetting('addDialog', on)
   }
+  const chooseWaits = (on: boolean) => {
+    setWaits(on)
+    void setSetting('waitForWifi', on)
+  }
   const chooseDefaultLocation = (location: SaveLocation) => {
     setDefaultLocation(location)
     if (location === 'browser' || location === 'folder') void setSetting('saveLocation', location)
@@ -312,6 +319,16 @@ const Settings = () => {
               : intl.formatMessage({ id: 'Start straight away', defaultMessage: 'Start straight away' })}
           </button>
         </div>
+        {knowsMobileData() && (
+          <div className="folder">
+            <span>{intl.formatMessage({ id: 'Mobile data', defaultMessage: 'Mobile data' })}</span>
+            <button type="button" className={waits ? 'on' : undefined} onClick={() => chooseWaits(!waits)}>
+              {waits
+                ? intl.formatMessage({ id: 'Wait for Wi-Fi', defaultMessage: 'Wait for Wi-Fi' })
+                : intl.formatMessage({ id: 'Use mobile data', defaultMessage: 'Use mobile data' })}
+            </button>
+          </div>
+        )}
         <PersistControl persist={persistence} onAsk={() => void persistence.request()}/>
         <div className="folder">
           <span id={seedingHeadingId}>{seedingLabel}</span>

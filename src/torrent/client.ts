@@ -33,6 +33,7 @@ import { engineVpnState } from './vpn-status'
 import { onVpnStored, storeVpn, vpnOn } from './vpn-setting'
 import { hasStoredSeedingPolicy, normalizeSeedingPolicy, onSeedingPolicyStored, readSeedingPolicy } from './seeding-policy'
 import type { SeedingPolicy } from './seeding-policy'
+import { knowsMobileData, onWaitingForWifi, waitingForWifi } from './wifi'
 import { ENGINE_STORE_MS, addRunning, pageWorkNeedsEngine } from '../utils/page-work'
 
 export type { Persisted, TorrentDetail }
@@ -487,6 +488,7 @@ export const createTorrentClient = (): EngineClient => {
         resolveReady()
         gate.open()
         if (owned && hasStoredSeedingPolicy()) send({ type: 'set-seeding-policy', policy: readSeedingPolicy() })
+        if (owned && knowsMobileData()) send({ type: 'wait-for-wifi', on: waitingForWifi() })
         // a new engine holds none of this page's reservations
         for (const infoHash of reserved) send({ type: 'reserve-storage', infoHash, on: true })
       } else if (m.type === ENGINE_RESET) {
@@ -564,6 +566,7 @@ export const createTorrentClient = (): EngineClient => {
   window.addEventListener('pagehide', onPageHide)
 
   const stopSeedingPolicy = onSeedingPolicyStored((policy) => { if (owned) send({ type: 'set-seeding-policy', policy }) })
+  const stopWaiting = onWaitingForWifi((on) => { if (owned) send({ type: 'wait-for-wifi', on }) })
 
   return {
     ready,
@@ -716,6 +719,7 @@ export const createTorrentClient = (): EngineClient => {
       window.removeEventListener('online', onOnline)
       window.removeEventListener('pagehide', onPageHide)
       stopSeedingPolicy()
+      stopWaiting()
       die(new Error('torrent client destroyed'))
       transport?.destroy()
       transport = null

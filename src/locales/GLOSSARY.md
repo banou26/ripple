@@ -25,6 +25,9 @@ same change, using the terms below, and runs `npm run i18n:check`. The rules for
 - **Short labels.** The footer's controls (Speed, On add, Storage, Auto-save) share one row and the list's column
   headers share the table's width, so each is a word or two where the language allows. Down and Up are the transfer's
   two directions below.
+- **Wi-Fi** is `WLAN` in German, `wifi` in Dutch and Swedish, `वाई-फ़ाई` in Hindi, and `Wi-Fi` elsewhere. A row's badge
+  `Waiting for Wi-Fi` has room for about 16 capitals on the narrowest phone, so French, Italian, Spanish, Portuguese and
+  Greek take their short form (`Attente du Wi-Fi`).
 - **Plurals** carry every form the language needs (the check names a missing one): Russian, Polish and Ukrainian
   `one, few, many, other`; Czech and Romanian `one, few, other`; Japanese, Korean, Chinese, Indonesian, Malay,
   Vietnamese and Thai `other` alone; Hindi `one, other`, its `one` taking 0 as well; Arabic

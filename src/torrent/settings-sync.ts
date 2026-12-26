@@ -27,6 +27,7 @@ import {
   writeSeedingPolicy,
 } from './seeding-policy'
 import { storeVpn, vpnOffAvailable, vpnOn } from './vpn-setting'
+import { DEFAULT_WAIT_FOR_WIFI, storeWaitForWifi, waitForWifi } from './wifi'
 
 export const SETTINGS_SYNC_PATH = 'ripple/settings.json'
 export const SETTINGS_SYNC_KEY = 'ripple:settings-sync'
@@ -54,6 +55,7 @@ export type SettingsValues = {
   vpnWarningRemembered: boolean
   language: string | null
   addDialog: boolean
+  waitForWifi: boolean
   seedingPolicy: SeedingPolicy
   rateLimits: RateLimits
   saveLocation: 'browser' | 'folder'
@@ -231,6 +233,16 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
     read: () => dialogEnabled(safeGetItem),
     write: (val) => {
       safeSetItem(ADD_DIALOG_KEY, val ? '1' : '0')
+      return val
+    },
+  },
+  waitForWifi: {
+    default: DEFAULT_WAIT_FOR_WIFI,
+    parse: boolParse,
+    equal: boolEqual,
+    read: waitForWifi,
+    write: (val) => {
+      storeWaitForWifi(val)
       return val
     },
   },

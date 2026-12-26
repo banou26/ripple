@@ -171,6 +171,7 @@ export const createConnectionHub = (getClient: () => TorrentClient = getTorrentC
     else if (selectedFiles.length > 0 && progress >= 1 && snapState !== 'seeding') state = 'completed'
     else if (snapState === 'starting') state = 'metadata'
     else if (snapState === 'missing') state = 'error'
+    else if (snapState === 'waiting') state = 'queued'
     else state = snapState
 
     const name = (snap && magnetName(snap.magnet)) ?? snap?.files?.files[0]?.path.split('/')[0] ?? entry.fallbackName

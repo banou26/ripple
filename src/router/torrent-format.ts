@@ -15,6 +15,7 @@ export const STATE_LABEL = defineMessages<Torrent['state']>({
   seeding: { id: 'Seeding', defaultMessage: 'Seeding' },
   paused: { id: 'Paused', defaultMessage: 'Paused' },
   queued: { id: 'Queued', defaultMessage: 'Queued' },
+  waiting: { id: 'Waiting for Wi-Fi', defaultMessage: 'Waiting for Wi-Fi' },
   completed: { id: 'Completed', defaultMessage: 'Completed' },
   error: { id: 'Error', defaultMessage: 'Error' },
   missing: { id: 'Files missing', defaultMessage: 'Files missing' },

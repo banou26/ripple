@@ -42,7 +42,7 @@ export type TorrentEntry = {
 
 export type LibraryEntry = GroupEntry | TorrentEntry
 
-const ACTIVE_PRIORITY: readonly TorrentState[] = ['downloading', 'checking', 'queued', 'retrying', 'starting']
+const ACTIVE_PRIORITY: readonly TorrentState[] = ['downloading', 'checking', 'queued', 'waiting', 'retrying', 'starting']
 
 /** The earliest of the naming and the members' own times, so a rename does not move it. */
 export const groupCreationTime = (group: TorrentGroup): number =>
