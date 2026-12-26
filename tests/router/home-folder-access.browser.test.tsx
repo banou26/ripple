@@ -16,9 +16,10 @@ const SIZE = 1 << 20
 const HASH = 'a'.repeat(40)
 const MAGNET = 'magnet:?xt=urn:btih:' + HASH
 
-/** Where the engine has the one film, whether it is whole, what storage holds and the names Chrome allows. */
+/** Where the engine has the one film, whether it is whole or had no room, what storage holds and the names Chrome allows. */
 let savePath: string
 let whole: boolean
+let refused: boolean
 let usedBytes: number
 let allowed: string[]
 
@@ -28,7 +29,7 @@ const film = () => ({
   files: { storageIndex: 1, pieceLength: SIZE / 2, numPieces: 2, totalSize: SIZE, contentSize: SIZE, files: [{ path: 'Film.mkv', size: SIZE, offset: 0, pad: false }] },
   status: { state: whole ? 5 : 3, progress: whole ? 1 : 0.5, totalDone: whole ? SIZE : SIZE / 2, totalWanted: SIZE, totalWantedDone: whole ? SIZE : SIZE / 2, downloadRate: 0, uploadRate: 0, numPeers: 0, numSeeds: 0, paused: false, flags: 0, activeSeconds: 0, seedingSeconds: 0, savePath, numPiecesTotal: 2, numPiecesHave: whole ? 2 : 1 },
   bitfield: { numPieces: 2, pieceLength: SIZE / 2, length: SIZE, pieces: Uint8Array.of(whole ? 0xc0 : 0x80) },
-  recovery: null, userPaused: false, displayDownloadRate: 0,
+  recovery: refused ? { reason: 'error', attempt: 1, retryAt: Date.now() + 60_000 } : null, refused, userPaused: false, displayDownloadRate: 0,
 } as unknown as TorrentSnapshot)
 
 const client = new Proxy({}, {
@@ -62,6 +63,7 @@ const directory = async (name: string) => (await navigator.storage.getDirectory(
 beforeEach(async () => {
   savePath = '/native/' + HASH
   whole = true
+  refused = false
   usedBytes = 0
   allowed = []
   vi.spyOn(handles, 'queryPermission').mockImplementation(async function (this: FileSystemHandle) { return allowed.includes(this.name) ? 'granted' : 'prompt' })
@@ -174,8 +176,11 @@ it.each([
   expect(document.querySelectorAll('button[aria-label="Save Film to disk"]').length).toBe(count)
 })
 
-it('leaves the button to the storage warning while room runs low', async () => {
-  usedBytes = 9_000_000_000
+it.each([
+  ['room runs low', () => { usedBytes = 9_000_000_000 }],
+  ['the browser has no room for the film', () => { refused = true }],
+])('leaves the button to the storage warning while %s', async (_, given) => {
+  given()
   await open()
   const said = notices().flat()
   expect(said).toContain('Running out of room')

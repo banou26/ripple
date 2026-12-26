@@ -47,10 +47,11 @@ const mount = (
   onAct = () => {},
   persist: PersistState = settled(),
   onAskPersist = () => {},
+  storage: StorageUsage | null = usage(),
 ) =>
   render(
     <IntlRoot><StorageWarning
-      storage={usage()}
+      storage={storage}
       relief={relief}
       onAct={onAct}
       persist={persist}
@@ -69,6 +70,14 @@ describe('the running-out-of-room notice', () => {
     const { container } = await mount({ kind: 'none' })
     expect(container.textContent).toContain('1.78 GB')
     expect(container.textContent).toContain('2.15 GB')
+  })
+
+  // Chromium states 10 GiB more than is used, also on a full disk, so its figures would say the opposite of the notice
+  it('says it without figures where the browser has none that are true, with what it can offer', async () => {
+    const { container } = await mount({ kind: 'choose' }, () => {}, asking(), () => {}, null)
+    expect(container.querySelector('strong')?.textContent).toBe('Running out of room')
+    expect(container.textContent).not.toMatch(/\d/u)
+    expect(labels(container)).toEqual(['Ask for more room', 'Choose a folder and move finished downloads there'])
   })
 
   /**

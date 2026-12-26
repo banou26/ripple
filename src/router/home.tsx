@@ -589,12 +589,14 @@ const Home = () => {
   const quota = useQuota(hasLive)
   const syncState = useCloudBackup()
   const account = useAccount()
-  const retrying = torrents.filter((t) => t.state === 'retrying').length
+  const refused = torrents.some((t) => t.retry?.refused)
+  const retrying = torrents.filter((t) => t.state === 'retrying' && !t.retry?.refused).length
   // A grant moves the limit: from 12 GB to 3.97 TB on an 8.03 TB device in Firefox (2026-09-01). `refreshKey` has the reading
   // follow at once, where the poll takes up to 30 seconds.
   const persistence = usePersistentStorage()
   const storage = useStorageUsage(`${torrents.length}:${persistence.refreshKey}`)
   const lowStorage = !!storage && storage.limitBytes - storage.usedBytes < LOW_STORAGE_BYTES
+  const outOfRoom = lowStorage || refused
 
   const relief = storageRelief({
     supported: folderSupported,
@@ -607,7 +609,7 @@ const Home = () => {
   const stored = useStoredKeys(asksFolder)
   // One at a time. The folder new ones go to comes first, also for a torrent that finished and goes there or was never copied,
   // but not while the storage warning is up, which has the same button.
-  const waitingFor = (!asksFolder || (stored && !lowStorage)) && torrents.some((t) => {
+  const waitingFor = (!asksFolder || (stored && !outOfRoom)) && torrents.some((t) => {
     const { current, intended } = locationOf(t)
     return current === 'folder'
       || (stored && finished(t) && (intended === 'folder' || (mirrorsToFolder(t, current) && !stored.has(copiedKey(t.infoHash ?? '')))))
@@ -769,9 +771,9 @@ const Home = () => {
         </div>
       )}
 
-      {storage && lowStorage && !storageUnavailable && (
+      {outOfRoom && !storageUnavailable && (
         <StorageWarning
-          storage={storage}
+          storage={lowStorage ? storage : null}
           relief={relief}
           onAct={() => void takeRelief()}
           persist={persistence}

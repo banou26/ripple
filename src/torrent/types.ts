@@ -131,6 +131,8 @@ export type Torrent = {
     attempt: number
     retryInSeconds: number
     message?: string
+    /** The browser had no room for it. */
+    refused?: boolean
   }
 }
 

@@ -11,7 +11,8 @@ import { PersistOffer } from './persist-offer'
 
 // `role=status` and not `alert`: the browser's budget drifts by itself, so this can come and go with nobody acting
 export const StorageWarning = ({ storage, relief, onAct, persist, onAskPersist }: {
-  storage: StorageUsage
+  /** None where the browser refuses a write that its own figures have room for, as Chromium does on a full disk. */
+  storage: StorageUsage | null
   relief: StorageRelief
   onAct: () => void
   persist: PersistState
@@ -22,9 +23,11 @@ export const StorageWarning = ({ storage, relief, onAct, persist, onAskPersist }
   return (
     <div className="storage-warning surface" role="status">
       <strong>{intl.formatMessage({ id: 'Running out of room', defaultMessage: 'Running out of room' })}</strong>
-      <span>
-        {intl.formatMessage({ id: '{used} of {limit} used', defaultMessage: '{used} of {limit} used' }, { used: getHumanReadableByteString(storage.usedBytes, true), limit: getHumanReadableByteString(storage.limitBytes, true) })}
-      </span>
+      {storage && (
+        <span>
+          {intl.formatMessage({ id: '{used} of {limit} used', defaultMessage: '{used} of {limit} used' }, { used: getHumanReadableByteString(storage.usedBytes, true), limit: getHumanReadableByteString(storage.limitBytes, true) })}
+        </span>
+      )}
       {/* first: on Firefox it raises the limit itself (12 GB to 3.97 TB on an 8.03 TB device), while Chromium refuses it
           without asking anyone */}
       <PersistOffer persist={persist} onAsk={onAskPersist}/>

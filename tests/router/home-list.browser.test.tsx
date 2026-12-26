@@ -15,7 +15,7 @@ import { GROUPS_KEY, createGroup } from '../../src/torrent/groups'
 import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, currentListOrder, saveListOrder } from '../../src/torrent/list-order'
 import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_SORT_KEY } from '../../src/torrent/list-view'
 import { showEnglish, showIn } from '../i18n/show-in'
-import { engineDouble, entry } from '../plugins/engine-double'
+import { engineDouble, entry, snapshot } from '../plugins/engine-double'
 
 /**
  * The library's list as somebody narrows it, arranges it and groups what is in it. The page and its client are the real
@@ -99,6 +99,22 @@ it.each([
   // the field is off without a store, and every test empties it at its end
   engine.start([])
   await expect.element(field).toBeEnabled()
+})
+
+const notices = () => [...document.querySelectorAll('.storage-warning')].map((notice) => notice.textContent)
+
+// Chromium states 10 GiB of room on a full disk too, so only a download it had no room for tells of it
+it.each([
+  ['had no room', { refused: true }, /^Running out of room\D+$/u],
+  ['stopped for another reason', {}, /^A download hit a problem, retrying$/u],
+])('says so once when a download %s', async (_, why, said) => {
+  await open()
+  await expect.poll(() => document.querySelector('.readouts .storage')).toBeTruthy()
+  expect(notices()).toEqual([])
+  const recovery = { reason: 'error', attempt: 1, retryAt: Date.now() + 60_000, message: 'I/O error' }
+  engine.say({ type: 'state', torrents: NAMES.map((name, i) => ({ ...snapshot({ handle: i + 1, magnet: magnetOf(name) }), ...(name === 'Delta' && { recovery, ...why }) })) })
+  await expect.poll(notices).toHaveLength(1)
+  expect(notices()[0]).toMatch(said)
 })
 
 const USED_UP: Partial<QuotaStatus> = { premium: false, throttled: true, bytesPerSecond: 1_048_576 }
