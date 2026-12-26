@@ -68,6 +68,20 @@ it('closes the listener, the connections it took, the UDP sockets and the dialle
   expect(await sockets.close().then(() => [...fkn.held])).toEqual([])
 })
 
+it('cancels a pending TCP listen immediately and waits for the close event', async () => {
+  vi.useFakeTimers()
+  const sockets = relaySockets(relay({ binds: false }))
+  const server = sockets.net.createServer()
+  const close = vi.spyOn(server, 'close')
+  server.listen(41000)
+  const ended = vi.fn()
+  void sockets.close().then(ended)
+  expect(close).toHaveBeenCalledOnce()
+  expect(ended).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(ended).toHaveBeenCalledOnce()
+})
+
 it('closes a socket whose bind was still on its way, as soon as the relay answers it', async () => {
   const fkn = relay({ binds: false })
   const sockets = relaySockets(fkn)

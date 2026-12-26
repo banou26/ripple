@@ -19,8 +19,8 @@ type Connection = Emitter & { destroy: () => unknown }
 
 /**
  * FKN's `net`, `dgram` and `lookup` for one engine worker. The relay keeps a socket until it is closed, also when its
- * worker is ended, so `close` comes first: it closes all that was opened here, a pending bind once it is answered, and
- * resolves when the relay has let go, or after a second. Sockets asked for afterwards carry nothing, since the engine
+ * worker is ended. `close` cancels a pending TCP listen immediately. A UDP socket can only close once its bind
+ * completes. Wait up to a second for the relay to let go. Sockets asked for afterwards carry nothing, since the engine
  * reopens one that closes under it.
  */
 export const relaySockets = ({ net, dgram, lookup }: Host = FKN, way: { relay: object } = FKN_SERVERS) => {
@@ -43,7 +43,7 @@ export const relaySockets = ({ net, dgram, lookup }: Host = FKN, way: { relay: o
           // a bind the relay refused holds nothing there, and no close follows it
           socket.on('error', () => { if (!listening) resolve() })
         }),
-        () => { if (listening) socket.close(); else socket.on('listening', () => socket.close()) },
+        () => { if (bind === 'listen' || listening) socket.close(); else socket.on('listening', () => socket.close()) },
       )
       return ask.apply(socket, args)
     }
