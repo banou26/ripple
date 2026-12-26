@@ -63,15 +63,18 @@ export const usePlaced = (place: ButtonPlace): Drawn[] => {
   return here ? drawnIn(kept, locale, place) : []
 }
 
-const press = ({ uri, name, button }: Drawn, context: ClickContext = {}) =>
-  void clickButton(uri, name, button.id, context, button.page)
+// The player's clock can move while the menu is open. Read it on the press.
+type ButtonContext = ClickContext | (() => ClickContext)
+
+const press = ({ uri, name, button }: Drawn, context: ButtonContext = {}) =>
+  void clickButton(uri, name, button.id, typeof context === 'function' ? context() : context, button.page)
 
 export const PluginButton = ({
   drawn, className, context, onMouseDown,
 }: {
   drawn: Drawn
   className?: string
-  context?: ClickContext
+  context?: ButtonContext
   onMouseDown?: MouseEventHandler<HTMLButtonElement>
 }) => (
   <button
@@ -86,7 +89,7 @@ export const PluginButton = ({
   </button>
 )
 
-export const pluginGroups = (drawn: readonly Drawn[], context: ClickContext = {}): OptionGroup[] => {
+export const pluginGroups = (drawn: readonly Drawn[], context: ButtonContext = {}): OptionGroup[] => {
   const groups = new Map<string, OptionGroup>()
   for (const one of drawn) {
     const group = groups.get(one.uri) ?? { id: `plugin ${one.uri}`, label: one.name, typed: true, items: [] }
@@ -106,7 +109,7 @@ const MoreButton = ({
 }: {
   rest: readonly Drawn[]
   className: string
-  context?: ClickContext
+  context?: ButtonContext
   onMouseDown?: MouseEventHandler<HTMLButtonElement>
   buttonRef?: (el: HTMLButtonElement | null) => void
   onOpenChange?: (open: boolean) => void
@@ -244,47 +247,32 @@ export const AddFieldButtons = ({
   )
 }
 
-export const BulkBarButtons = ({ infoHashes }: { infoHashes: string[] }) => {
-  const drawn = usePlaced('bulk-bar')
+const PlaceButtons = ({ place, context }: {
+  place: 'bulk-bar' | 'detail' | 'file'
+  context: () => ClickContext
+}) => {
+  const drawn = usePlaced(place)
   if (!drawn.length) return null
-  const context: ClickContext = { infoHashes: infoHashes.map(hexInfoHash) }
+  const inline = PLACE_INLINE[place]
+  const style = place === 'bulk-bar' ? 'icon plugin' : 'plugin'
   return (
     <>
-      {drawn.slice(0, PLACE_INLINE['bulk-bar']).map((one) => (
-        <PluginButton key={one.uri} drawn={one} className="icon plugin" context={context}/>
+      {drawn.slice(0, inline).map((one) => (
+        <PluginButton key={one.uri} drawn={one} className={style} context={context}/>
       ))}
-      <MoreButton rest={drawn.slice(PLACE_INLINE['bulk-bar'])} className="icon plugin-more" context={context}/>
+      <MoreButton rest={drawn.slice(inline)} className={style + '-more'} context={context}/>
     </>
   )
 }
 
-export const DetailButtons = ({ infoHash, tab }: { infoHash: string, tab: DetailTab }) => {
-  const drawn = usePlaced('detail')
-  if (!drawn.length) return null
-  const context: ClickContext = { infoHash: hexInfoHash(infoHash), tab }
-  return (
-    <>
-      {drawn.slice(0, PLACE_INLINE.detail).map((one) => (
-        <PluginButton key={one.uri} drawn={one} className="plugin" context={context}/>
-      ))}
-      <MoreButton rest={drawn.slice(PLACE_INLINE.detail)} className="plugin-more" context={context}/>
-    </>
-  )
-}
+export const BulkBarButtons = ({ infoHashes }: { infoHashes: string[] }) =>
+  <PlaceButtons place="bulk-bar" context={() => ({ infoHashes: infoHashes.map(hexInfoHash) })}/>
 
-export const FileButtons = ({ infoHash, file }: { infoHash: string, file: number }) => {
-  const drawn = usePlaced('file')
-  if (!drawn.length) return null
-  const context: ClickContext = { infoHash: hexInfoHash(infoHash), file }
-  return (
-    <>
-      {drawn.slice(0, PLACE_INLINE.file).map((one) => (
-        <PluginButton key={one.uri} drawn={one} className="plugin" context={context}/>
-      ))}
-      <MoreButton rest={drawn.slice(PLACE_INLINE.file)} className="plugin-more" context={context}/>
-    </>
-  )
-}
+export const DetailButtons = ({ infoHash, tab }: { infoHash: string, tab: DetailTab }) =>
+  <PlaceButtons place="detail" context={() => ({ infoHash: hexInfoHash(infoHash), tab })}/>
+
+export const FileButtons = ({ infoHash, file }: { infoHash: string, file: number }) =>
+  <PlaceButtons place="file" context={() => ({ infoHash: hexInfoHash(infoHash), file })}/>
 
 const stopSpace = (e: KeyboardEvent) => { if (e.key === ' ') e.stopPropagation() }
 
@@ -303,13 +291,6 @@ export const PlayerButtons = ({ infoHash, file, getTime, container }: {
   const rest = drawn.slice(PLACE_INLINE.player)
   const context = (): ClickContext => ({ infoHash: hexInfoHash(infoHash), file, time: getTime() })
   const label = moreLabel(intl)
-  const byPlugin = new Map<string, OptionGroup>()
-  for (const one of rest) {
-    const group = byPlugin.get(one.uri) ?? { id: `plugin ${one.uri}`, label: one.name, typed: true, items: [] }
-    group.items.push({ kind: 'action', id: `plugin ${one.uri} ${one.button.id}`, label: one.button.label, typed: true, run: () => press(one, context()) })
-    byPlugin.set(one.uri, group)
-  }
-  const groups = [...byPlugin.values()]
   return (
     <>
       {inline.map((one) => (
@@ -322,7 +303,7 @@ export const PlayerButtons = ({ infoHash, file, getTime, container }: {
               type="button"
               className="item link plugin"
               aria-label={one.button.label}
-              onClick={() => press(one, context())}
+              onClick={() => press(one, context)}
               onKeyDown={stopSpace}
             >
               <PluginIcon button={one.button}/>
@@ -355,7 +336,7 @@ export const PlayerButtons = ({ infoHash, file, getTime, container }: {
           />
           {open && createPortal(
             <MenuSurface placement={{ kind: 'under', of: more, align: 'end' }} label={label} onClose={() => setOpen(false)}>
-              <MenuItems groups={groups} onChose={() => setOpen(false)}/>
+              <MenuItems groups={pluginGroups(rest, context)} onChose={() => setOpen(false)}/>
             </MenuSurface>,
             container ?? document.body,
           )}

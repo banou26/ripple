@@ -299,7 +299,8 @@ describe('player button place and inline popup page on /watch', () => {
         item.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
       }
       expect(leakedKeys).toEqual([])
-      // Space on the focused menuitem activates it without bubbling to window
+      // The player kept running while the menu was open.
+      Object.defineProperty(video, 'currentTime', { value: 103.5, configurable: true })
       item.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
       expect(leakedKeys).toEqual([])
     } finally {
@@ -309,7 +310,7 @@ describe('player button place and inline popup page on /watch', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-testid="media-player"] .plugin-page[data-inline]')).not.toBeNull())
     await vi.waitFor(() => expect(fkn.mountedOf(p2.uri)).toBeDefined())
     const pageRipple = await fkn.mountedOf(p2.uri)!.ripple
-    expect(pageRipple.page).toEqual({ id: 'subs-panel', context: { infoHash: HASH_A, file: 0, time: 99 } })
+    expect(pageRipple.page).toEqual({ id: 'subs-panel', context: { infoHash: HASH_A, file: 0, time: 103.5 } })
 
     // keys on inline PluginPage chrome (Close button / modal) must NOT leak to window
     leakedKeys.length = 0
