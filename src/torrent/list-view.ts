@@ -116,51 +116,61 @@ export const NATURAL_DIR: Record<SortKey, SortDir> = {
   eta: 'asc',
 }
 
-/** Rows that are not running here sort last, whichever direction is chosen. */
-const rank = (t: Torrent): number => (t.state === 'missing' ? 2 : t.state === 'starting' ? 1 : 0)
+type SortFields = Pick<Torrent, 'state' | 'addedAt' | 'etaSeconds' | 'down' | 'up' | 'peers' | 'progress' | 'size' | 'files' | 'wantedFiles'>
 
 /** The chosen files' size when only some are chosen. */
-export const torrentSize = (t: Torrent): number => {
+export const torrentSize = (t: Pick<Torrent, 'size' | 'files' | 'wantedFiles'>): number => {
+  if (!t.wantedFiles) return t.size
   const chosen = chosenFiles(t)
   return chosen.length < contentFiles(t.files).length ? chosen.reduce((sum, f) => sum + f.size, 0) : t.size
 }
 
-/** Null is "not known", never zero. Reads no `t.stats`, null for a ghost and for every row until the engine runs. */
-const valueOf = (t: Torrent, key: SortKey, customRank?: ReadonlyMap<string, number>): number | string | null => {
-  if (key === 'custom') return (t.infoHash ? customRank?.get(`t:${t.infoHash}`) : undefined) ?? customRank?.get(`t:${t.id}`) ?? null
-  const pending = t.state === 'starting' || t.state === 'missing'
-  switch (key) {
-    case 'name': return t.name
-    case 'added': return t.addedAt ?? null
-    case 'size': {
-      const size = torrentSize(t)
-      return size > 0 ? size : null
+const rank = ({ state }: SortFields) => state === 'missing' ? 2 : state === 'starting' ? 1 : 0
+
+/** Groups and individual torrents sort by the same fields. Rows without a value come last in either direction. */
+export const compareRows = <T>(key: SortKey, dir: SortDir, row: {
+  fields: (item: T) => SortFields
+  name: (item: T) => string
+  id: (item: T) => string
+  position: (item: T) => number | undefined
+}) => {
+  const value = (item: T, fields: SortFields) => {
+    switch (key) {
+      case 'custom': return row.position(item)
+      case 'name': return row.name(item)
+      case 'added': return fields.addedAt
+      case 'eta': return fields.etaSeconds
+      case 'size': {
+        const size = torrentSize(fields)
+        return size > 0 ? size : undefined
+      }
+      default: return rank(fields) ? undefined : fields[key]
     }
-    case 'eta': return t.etaSeconds ?? null
-    case 'progress': return pending ? null : t.progress
-    case 'down': return pending ? null : t.down
-    case 'up': return pending ? null : t.up
-    case 'peers': return pending ? null : t.peers
+  }
+  return (a: T, b: T) => {
+    const left = row.fields(a)
+    const right = row.fields(b)
+    const difference = rank(left) - rank(right)
+    if (difference) return difference
+    const x = value(a, left)
+    const y = value(b, right)
+    if (x === undefined && y !== undefined) return 1
+    if (y === undefined && x !== undefined) return -1
+    const order = typeof x === 'string' && typeof y === 'string'
+      ? x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' })
+      : typeof x === 'number' && typeof y === 'number' ? x - y : 0
+    if (order) return dir === 'asc' ? order : -order
+    return (right.addedAt ?? 0) - (left.addedAt ?? 0) || row.id(a).localeCompare(row.id(b))
   }
 }
 
-/** Total, since the list is sorted again as it runs, and two rows with the same rate must not trade places. */
-const tiebreak = (a: Torrent, b: Torrent): number =>
-  (b.addedAt ?? 0) - (a.addedAt ?? 0) || a.id.localeCompare(b.id)
-
-export const compareTorrents = (key: SortKey, dir: SortDir, customRank?: ReadonlyMap<string, number>) => (a: Torrent, b: Torrent): number => {
-  if (rank(a) !== rank(b)) return rank(a) - rank(b)
-  const va = valueOf(a, key, customRank)
-  const vb = valueOf(b, key, customRank)
-  // before the direction flip, so unknown sorts last both ways
-  if (va === null && vb === null) return tiebreak(a, b)
-  if (va === null) return 1
-  if (vb === null) return -1
-  const c = typeof va === 'string'
-    ? va.localeCompare(vb as string, undefined, { numeric: true, sensitivity: 'base' })
-    : va - (vb as number)
-  return c !== 0 ? (dir === 'asc' ? c : -c) : tiebreak(a, b)
-}
+export const compareTorrents = (key: SortKey, dir: SortDir, customRank?: ReadonlyMap<string, number>) =>
+  compareRows<Torrent>(key, dir, {
+    fields: (t) => t,
+    name: (t) => t.name,
+    id: (t) => t.id,
+    position: (t) => (t.infoHash ? customRank?.get(`t:${t.infoHash}`) : undefined) ?? customRank?.get(`t:${t.id}`),
+  })
 
 /** Keys whose value changes by itself, twice a second. */
 export const VOLATILE_KEYS: readonly SortKey[] = ['down', 'up', 'peers', 'progress', 'eta']

@@ -125,6 +125,27 @@ describe('inline group rows and symlink model', () => {
     expect(entries[0]!.kind === 'group' ? entries[0]!.summary.members.map((m) => m.id) : []).toEqual(['b', 'a'])
   })
 
+  it('uses the chosen size and keeps unknown values last across groups and loose rows', () => {
+    const part = mkTorrent('a', {
+      files: [{ index: 0, name: 'Chosen', size: 20 }, { index: 1, name: 'Other', size: 980 }],
+      wantedFiles: [0],
+    })
+    const member = mkTorrent('b', { size: 100, state: 'downloading', etaSeconds: 42 })
+    const unknown = mkTorrent('c', { size: 0, addedAt: 1 })
+    const missing = mkTorrent('d', { size: 5, state: 'missing' })
+    const groups = [mkGroup('one', 'One', [hash('b')]), mkGroup('away', 'Away', [hash('d')])]
+    const sorted = (sortKey: 'size' | 'eta', sortDir: 'asc' | 'desc') => buildLibraryEntries({
+      torrents: [unknown, missing, member, part], groups, filter: 'all', searchText: '', sortKey, sortDir, order: EMPTY_LIST_ORDER,
+    }).map((entry) => entry.key)
+    const small = 't:' + hash('a')
+    const noSize = 't:' + hash('c')
+    expect(sorted('size', 'asc')).toEqual([small, 'g:one', noSize, 'g:away'])
+    expect(sorted('size', 'desc')).toEqual(['g:one', small, noSize, 'g:away'])
+    for (const direction of ['asc', 'desc'] as const) {
+      expect(sorted('eta', direction)).toEqual(['g:one', small, noSize, 'g:away'])
+    }
+  })
+
   it('matches group names or member names on search and hides empty categories under filter', () => {
     const t1 = mkTorrent('a', { name: 'Alpha', state: 'completed' })
     const g1 = mkGroup('g1', 'Cinema', [hash('a')])

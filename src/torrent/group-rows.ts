@@ -8,7 +8,7 @@ import type { Torrent, TorrentState } from './types'
 import { toStart } from '../router/bulk-selection'
 import { torrentsIn } from './groups'
 import {
-  compareTorrents, groupOf, LIST_GROUPS, matchesSearch, torrentSize, visibleTorrents,
+  compareRows, compareTorrents, groupOf, LIST_GROUPS, matchesSearch, torrentSize, visibleTorrents,
 } from './list-view'
 
 export type GroupSummary = {
@@ -52,8 +52,6 @@ export const groupCreationTime = (group: TorrentGroup): number =>
 export const rowKey = (t: Torrent): string => t.infoHash ?? t.id
 export const entryKeyOfTorrent = (t: Torrent): `t:${string}` => `t:${rowKey(t)}`
 export const entryKeyOfGroup = (group: TorrentGroup): `g:${string}` => `g:${group.id}`
-
-const rankOfState = (state: TorrentState): number => (state === 'missing' ? 2 : state === 'starting' ? 1 : 0)
 
 export const rankMap = <K extends string>(keys: readonly K[]): ReadonlyMap<K, number> =>
   new Map(keys.map((key, index) => [key, index]))
@@ -154,67 +152,13 @@ export const summarizeGroup = (
   }
 }
 
-const entryValue = (
-  entry: LibraryEntry,
-  key: SortKey,
-  customTopRank?: ReadonlyMap<string, number>,
-): number | string | null => {
-  if (key === 'custom') return customTopRank?.get(entry.key) ?? null
-  if (entry.kind === 'torrent') {
-    const t = entry.torrent
-    const pending = t.state === 'starting' || t.state === 'missing'
-    switch (key) {
-      case 'name': return t.name
-      case 'added': return t.addedAt ?? null
-      case 'size': {
-        const size = torrentSize(t)
-        return size > 0 ? size : null
-      }
-      case 'eta': return t.etaSeconds ?? null
-      case 'progress': return pending ? null : t.progress
-      case 'down': return pending ? null : t.down
-      case 'up': return pending ? null : t.up
-      case 'peers': return pending ? null : t.peers
-    }
-  }
-  const s = entry.summary
-  const pending = s.state === 'starting' || s.state === 'missing'
-  switch (key) {
-    case 'name': return entry.group.name
-    case 'added': return s.addedAt
-    case 'size': return s.size > 0 ? s.size : null
-    case 'eta': return s.etaSeconds ?? null
-    case 'progress': return pending ? null : s.progress
-    case 'down': return pending ? null : s.down
-    case 'up': return pending ? null : s.up
-    case 'peers': return pending ? null : s.peers
-  }
-}
-
-const entryAddedAt = (entry: LibraryEntry): number =>
-  entry.kind === 'group' ? entry.summary.addedAt : (entry.torrent.addedAt ?? 0)
-
-export const compareEntries = (
-  key: SortKey,
-  dir: SortDir,
-  customTopRank?: ReadonlyMap<string, number>,
-) => (a: LibraryEntry, b: LibraryEntry): number => {
-  const ra = entryRank(a)
-  const rb = entryRank(b)
-  if (ra !== rb) return ra - rb
-  const va = entryValue(a, key, customTopRank)
-  const vb = entryValue(b, key, customTopRank)
-  if (va === null && vb === null) return entryAddedAt(b) - entryAddedAt(a) || a.key.localeCompare(b.key)
-  if (va === null) return 1
-  if (vb === null) return -1
-  const c = typeof va === 'string'
-    ? va.localeCompare(vb as string, undefined, { numeric: true, sensitivity: 'base' })
-    : va - (vb as number)
-  return c !== 0 ? (dir === 'asc' ? c : -c) : entryAddedAt(b) - entryAddedAt(a) || a.key.localeCompare(b.key)
-}
-
-const entryRank = (entry: LibraryEntry): number =>
-  entry.kind === 'group' ? rankOfState(entry.summary.state) : rankOfState(entry.torrent.state)
+export const compareEntries = (key: SortKey, dir: SortDir, customTopRank?: ReadonlyMap<string, number>) =>
+  compareRows<LibraryEntry>(key, dir, {
+    fields: (entry) => entry.kind === 'group' ? entry.summary : entry.torrent,
+    name: (entry) => entry.kind === 'group' ? entry.group.name : entry.torrent.name,
+    id: (entry) => entry.key,
+    position: (entry) => customTopRank?.get(entry.key),
+  })
 
 export const entryGroupOf = (entry: LibraryEntry): ListGroup =>
   entry.kind === 'group' ? entry.summary.listGroup : groupOf(entry.torrent)
