@@ -321,6 +321,29 @@ describe('a read across a change of engine', () => {
   })
 })
 
+// A player that is closed while it starts goes on asking for a moment. Those reads went to the next film's torrent under the
+// last one's file number, and what came back was kept for the next player: a decoder's error, after two quick changes of
+// episode (2026-12-26)
+it('keeps what the last film\'s player still asks for away from the next film', async () => {
+  // each byte is the number of its file
+  listeners.read.mockReset().mockImplementation(async (_: number, file: number, __: number, length: number) => new Uint8Array(length).fill(file))
+  let player!: ReturnType<typeof usePlayerTorrent>
+  const Reader = ({ magnet, file }: { magnet: string, file: number }) => { player = usePlayerTorrent(magnet, file); return <div /> }
+  const screen = await render(<Reader magnet={MAGNET} file={1} />)
+  const last = player
+  // it waits for the file list, and the next film's comes first
+  const waiting = last.read(0, 100).catch(() => {})
+  const next = `magnet:?xt=urn:btih:${'b'.repeat(40)}`
+  await screen.rerender(<Reader magnet={next} file={0} />)
+  listeners.state([{ handle: 8, magnet: next, files: RELEASE } as TorrentSnapshot])
+  await expect(last.read(0, 100)).rejects.toThrow()
+
+  expect([...new Uint8Array(await player.read(0, 10))], 'bytes of another file').toEqual(Array(10).fill(0))
+  expect(listeners.read.mock.calls.map(([handle, file]) => [handle, file]), 'asked for the last film\'s player too').toEqual([[8, 0]])
+  await screen.unmount()
+  void waiting
+})
+
 // an engine that has just started lists a restored torrent before it knows its files
 it('keeps the layout of its torrent through an engine that does not know it yet, and of no other torrent', async () => {
   listeners.watch.mockClear()

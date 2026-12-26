@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getTorrentClient } from './client'
 import type { TorrentSnapshot } from './client'
@@ -39,35 +39,41 @@ const playedFile = (named: number | undefined, snapshot: TorrentSnapshot | null)
 const matchesMagnet = (snap: TorrentSnapshot, magnet: string, infoHash: string | null) =>
   snap.magnet === magnet || (infoHash !== null && sameInfoHash(magnetInfoHash(snap.magnet), infoHash))
 
+/** What the player of one file has of the engine. */
+const played = (magnet: string | undefined, named: number | undefined) => ({
+  magnet,
+  named,
+  handle: null as number | null,
+  /** Set once the running engine knows the torrent's files, which is when it can be read from. */
+  readable: null as number | null,
+  waiting: new Set<(handle: number) => void>(),
+  /** How many engines it has been through. */
+  engines: 0,
+  /** How many reads playback asked for, so only the last one is asked again. */
+  asked: 0,
+  /** Playback only: the thumbnailer seeks all over the file and would evict the windows the player needs. */
+  windows: makeReadWindowStore(),
+  /** Ends every read with the player: one left behind kept its pieces urgent for up to 108 s. */
+  reads: new AbortController(),
+})
+
 /** `named` is the file the link asks for, undefined for the torrent's video file. */
 export const usePlayerTorrent = (magnet: string | undefined, named: number | undefined): PlayerTorrent => {
   const client = getTorrentClient()
-  const handleRef = useRef<number | null>(null)
-  // set once the running engine knows the torrent's files, which is when it can be read from
-  const readableRef = useRef<number | null>(null)
-  // counts the engines this player has been through
-  const engineRef = useRef(0)
-  const waitingRef = useRef(new Set<(handle: number) => void>())
   const viewerRef = useRef<string>(undefined as unknown as string)
   if (!viewerRef.current) viewerRef.current = client.newViewerId()
   const [snapshot, setSnapshot] = useState<TorrentSnapshot | null>(null)
   const [engineError, setEngineError] = useState<string | null>(null)
   const [storageFull, setStorageFull] = useState<StorageFull>(false)
   const [removed, setRemoved] = useState(false)
-  // counts the reads playback asked for, so only the last one is asked again
-  const askedRef = useRef(0)
-  // playback only: the thumbnailer seeks all over the file and would evict the windows the player needs
-  const readWindows = useRef(makeReadWindowStore())
-  // ends every read with the player: one left behind kept its pieces urgent for up to 108 s
-  const readsRef = useRef<AbortController | null>(null)
+  // One for each file: a player that is closed while it starts goes on asking for a moment, and those reads went to the
+  // next film's torrent under the last one's file number, into the windows the next player reads (2026-12-26)
+  const own = useMemo(() => played(magnet, named), [magnet, named])
   // the engine may list the torrent under another magnet than this one
   const infoHash = magnet ? magnetInfoHash(magnet) : null
 
   useEffect(() => {
     if (!magnet) return
-    readWindows.current.clear()
-    const reads = new AbortController()
-    readsRef.current = reads
     const offUnavailable = client.onStorageUnavailable(() => setEngineError(intl.formatMessage({
       id: 'Ripple needs a normal (non-private) window to play this',
       defaultMessage: 'Ripple needs a normal (non-private) window to play this',
@@ -96,10 +102,10 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       claimed = null
       missing = -Infinity
       setRemoved(false)
-      handleRef.current = null
-      readableRef.current = null
-      engineRef.current++
-      readWindows.current.clear()
+      own.handle = null
+      own.readable = null
+      own.engines++
+      own.windows.clear()
       // the next engine says these again if they still hold
       setEngineError(null)
       setStorageFull(false)
@@ -110,12 +116,12 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
         ?? null
       if (listed?.files) {
         layout = listed.files
-        readableRef.current = listed.handle
-        for (const resolve of waitingRef.current) resolve(listed.handle)
-        waitingRef.current.clear()
+        own.readable = listed.handle
+        for (const resolve of own.waiting) resolve(listed.handle)
+        own.waiting.clear()
       }
       const snap = listed && !listed.files && layout ? { ...listed, files: layout } : listed
-      if (snap) handleRef.current = snap.handle
+      if (snap) own.handle = snap.handle
       // with no file named this claims file 0 until the file list lands, then moves to the video file
       const index = playedFile(named, snap)
       // opening a player resumes a download paused before its end. Once: a later pause holds
@@ -132,25 +138,25 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
       setSnapshot(snap)
     })
     return () => {
-      reads.abort()
+      own.reads.abort()
       off()
       offReset()
       offUnavailable()
       offWorkerError()
       offFull()
       client.unwatch(viewer)
-      handleRef.current = null
-      readableRef.current = null
+      own.handle = null
+      own.readable = null
     }
-  }, [client, magnet, infoHash, named])
+  }, [client, magnet, infoHash, named, own])
 
   const currentSnapshot = snapshot && magnet && matchesMagnet(snapshot, magnet, infoHash) ? snapshot : null
   const fileIndex = playedFile(named, currentSnapshot)
 
-  const held = () => readableRef.current ?? new Promise<number>((resolve, reject) => {
+  const held = () => own.readable ?? new Promise<number>((resolve, reject) => {
     const listed = (handle: number) => { clearTimeout(timer); resolve(handle) }
-    const timer = setTimeout(() => { waitingRef.current.delete(listed); reject(new Error('torrent not ready')) }, ENGINE_CHANGE_MS)
-    waitingRef.current.add(listed)
+    const timer = setTimeout(() => { own.waiting.delete(listed); reject(new Error('torrent not ready')) }, ENGINE_CHANGE_MS)
+    own.waiting.add(listed)
   })
 
   /**
@@ -163,19 +169,20 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     const fileSize = currentSnapshot?.files?.files[fileIndex]?.size
     const clamped = fileSize != null ? Math.max(0, Math.min(size, fileSize - offset)) : size
     if (clamped === 0) return new ArrayBuffer(0)
-    const asked = prioritize ? ++askedRef.current : 0
+    const asked = prioritize ? ++own.asked : 0
     for (;;) {
+      own.reads.signal.throwIfAborted()
       const handle = await held()
-      const engine = engineRef.current
+      const engine = own.engines
       try {
-        const u8 = await client.read(handle, fileIndex, offset, clamped, prioritize, viewerRef.current, readsRef.current?.signal, true)
+        const u8 = await client.read(handle, fileIndex, offset, clamped, prioritize, viewerRef.current, own.reads.signal, true)
         const buf = u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength
           ? u8.buffer
           : u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)
         return buf as ArrayBuffer
       } catch (error) {
-        const late = asked === askedRef.current && /did not arrive/.test(String(error))
-        if (engine === engineRef.current && !late) throw error
+        const late = asked === own.asked && /did not arrive/.test(String(error))
+        if (engine === own.engines && !late) throw error
       }
     }
   }
@@ -183,17 +190,14 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   // A hit still tells the engine where the reader is, since nothing else moves the stream window during playback. With the
   // read's length, so that a probe of the index at the file's end does not drag the window there.
   const read = async (offset: number, size: number) => {
-    const hit = readWindows.current.get(offset, size)
+    const hit = own.windows.get(offset, size)
     if (hit) {
-      const handle = handleRef.current
-      if (handle != null) {
-        client.watch(viewerRef.current, handle, fileIndex, Math.max(0, Math.floor(offset)), size)
-      }
+      if (own.handle != null) client.watch(viewerRef.current, own.handle, fileIndex, Math.max(0, Math.floor(offset)), size)
       return hit
     }
     // Exactly what was asked: a read waits for its pieces, and only one READ_SIZE of them is marked urgent.
     const buffer = await readAt(offset, size, true)
-    readWindows.current.put(offset, buffer)
+    own.windows.put(offset, buffer)
     // always a copy: the consumer may transfer what it gets, which would detach the window the store holds
     return buffer.slice(0, Math.min(size, buffer.byteLength))
   }
