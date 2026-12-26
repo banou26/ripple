@@ -150,6 +150,29 @@ const typesOf = (worker: FakeWorker) => worker.posted.map((message) => message.t
 const answerFlush = (worker: FakeWorker) => worker.say({ type: 'answer', id: worker.posted.find((message) => message.type === 'flush-resume')!.id })
 const MAGNET = 'magnet:?xt=urn:btih:' + 'a'.repeat(40)
 
+it('reserves only the copy still being written when the next engine takes over', async () => {
+  const client = getTorrentClient()
+  const [first] = FakeWorker.made
+  if (!first) throw new Error('no engine')
+  first.say({ type: 'ready' })
+  first.say({ type: 'state', torrents: [] })
+  const finished = 'f'.repeat(40)
+  const pending = 'a'.repeat(40)
+  client.reserveStorage(finished, true)
+  client.reserveStorage(pending, true)
+  await vi.waitFor(() => expect(first.posted.filter((m) => m.type === 'reserve-storage')).toHaveLength(2))
+  first.say({ type: 'list', list: [{ infoHash: finished, created: true, savePath: '/dl/' + finished }] })
+  const switched = setVpn(false)
+  await vi.waitFor(() => expect(typesOf(first)).toContain('flush-resume'))
+  answerFlush(first)
+  await switched
+  const second = FakeWorker.made[1]
+  if (!second) throw new Error('no replacement engine')
+  second.say({ type: 'ready' })
+  await vi.waitFor(() => expect(typesOf(second)).toContain('reserve-storage'))
+  expect(second.posted.filter((m) => m.type === 'reserve-storage')).toEqual([{ type: 'reserve-storage', infoHash: pending, on: true }])
+})
+
 // the page says "Magnet added" as it sends one
 it('gives the next engine what is asked for while the old one writes its resume data', async () => {
   const client = getTorrentClient()

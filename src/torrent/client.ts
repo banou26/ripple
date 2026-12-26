@@ -207,7 +207,7 @@ export type TorrentClient = {
   setLocation: (infoHash: string, to: SaveLocation) => void
   /**
    * Keeps the orphan sweep off `/dl/<infoHash>` while this page copies files there for a torrent the list does not have
-   * yet. Release it in a `finally`.
+   * yet. Release on failure. A successful add releases it when the entry reaches the list.
    */
   reserveStorage: (infoHash: string, on: boolean) => void
   /** Whether the engine may delete this torrent's bytes to make room. */
@@ -541,8 +541,12 @@ export const createTorrentClient = (): EngineClient => {
         recentRate.retain(handles)
         lastState = torrents
         stateCbs.forEach((cb) => cb(torrents))
-      } else if (m.type === 'list') { lastList = m.list; listCbs.forEach((cb) => cb(m.list, m.synced === true)) }
-      else if (m.type === 'read-result') settleRead(m.id)?.resolve(m.data)
+      } else if (m.type === 'list') {
+        lastList = m.list
+        // The worker has claimed the copied directory. A replacement engine needs only the unfinished copies.
+        if (reserved.size && lastList) for (const entry of lastList) if (entry.created) reserved.delete(entry.infoHash)
+        listCbs.forEach((cb) => cb(m.list, m.synced === true))
+      } else if (m.type === 'read-result') settleRead(m.id)?.resolve(m.data)
       else if (m.type === 'read-error') settleRead(m.id)?.reject(new Error(wordsOf(m.error)))
       else if (m.type === 'answer') {
         const pending = settleRead(m.id)
