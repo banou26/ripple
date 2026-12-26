@@ -760,6 +760,8 @@ export const style = css`
       border: 1px solid ${BORDER};
     }
 
+    img.poster { contain: size; }
+
     > .row-check {
       position: absolute;
       top: 7px;

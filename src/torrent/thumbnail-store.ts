@@ -122,8 +122,8 @@ const frameFromVideo = async (
     const keyframes: Keyframe[] = info.indexes.map((index) => ({ timestamp: index.timestamp, pos: index.pos }))
     const candidates = readableKeyframes(keyframes, ranges(), source.size)
     if ((candidates[0] ?? 0) < CARD_SECONDS && !rangeIsDownloaded(ranges(), 0, source.size)) return null
-    // with no readable index, a demuxer can usually still seek to 0
-    for (const timestamp of candidates.length ? candidates : [0]) {
+    // Recordings can seek by time without listing any keyframes. Keep the first picture as a fallback.
+    for (const timestamp of candidates.length ? candidates : [CARD_SECONDS, 0]) {
       try {
         const png = await thumbnailer.readKeyframe(timestamp)
         if (png.byteLength) return new Blob([png], { type: 'image/png' })

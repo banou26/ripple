@@ -5,7 +5,10 @@ import type { TorrentClient, TorrentSnapshot } from '../../src/torrent/client'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const store = vi.hoisted(() => new Map<string, unknown>())
-const libav = vi.hoisted(() => ({ opened: 0, drawn: [] as number[], every: 10, needsEnd: false, broken: false }))
+const defaults = vi.hoisted(() => () => ({
+  opened: 0, drawn: [] as number[], every: 10, needsEnd: false, broken: false, unindexed: false, later: 'ok',
+}))
+const libav = vi.hoisted(() => defaults())
 /**
  * A film with twelve keyframes, one `every` so many seconds, listed at its end as an .mkv does: until that is there, only
  * the first two are known. With `needsEnd` it cannot be opened before, as many an .mp4.
@@ -16,9 +19,14 @@ vi.mock('libav-wasm', () => ({
       libav.opened++
       const whole = await read(length - 1000, 1000).then(() => true, () => false)
       if (libav.broken || (libav.needsEnd && !whole)) throw new Error('no index')
+      if (libav.unindexed) return { indexes: [] }
       return { indexes: Array.from({ length: whole ? 12 : 2 }, (_, index) => ({ index, timestamp: index * libav.every, pos: index * length / 12 })) }
     },
-    readKeyframe: async (timestamp: number) => { libav.drawn.push(timestamp); return new Uint8Array([1]).buffer },
+    readKeyframe: async (timestamp: number) => {
+      libav.drawn.push(timestamp)
+      if (timestamp && libav.later === 'refused') throw new Error('past the end')
+      return timestamp && libav.later === 'empty' ? new ArrayBuffer(0) : new Uint8Array([1]).buffer
+    },
     destroy: async () => {},
   }),
 }))
@@ -52,7 +60,7 @@ const tell = async (snapshot: TorrentSnapshot, eligible?: (index: number) => boo
   await new Promise((resolve) => setTimeout(resolve, 5))
 }
 
-beforeEach(() => { Object.assign(libav, { opened: 0, drawn: [], every: 10, needsEnd: false, broken: false }) })
+beforeEach(() => { Object.assign(libav, defaults()) })
 
 it('brings back every stored picture at once, and leaves out a torrent with none', async () => {
   store.set('ripple:thumb:a', new Blob(['a']))
@@ -118,4 +126,25 @@ it('waits for the image a link asked for, which its download page fetches', asyn
   const hash = 'e'.repeat(40)
   await tell(torrent(hash, PACK, (piece) => piece < 120, { ephemeral: true }), () => true)
   expect(thumbnailFor(hash)).toBeNull()
+})
+
+it('waits for a recording with no index to finish, then asks past its opening', async () => {
+  libav.unindexed = true
+  const hash = 'f'.repeat(40)
+  const recording = [file('Recording.ts', 120)]
+  await tell(torrent(hash, recording, (piece) => piece < 60))
+  expect(libav.opened).toBe(1)
+  expect(libav.drawn).toEqual([])
+  expect(thumbnailFor(hash)).toBeNull()
+  await tell(torrent(hash, recording, () => true, { state: 5 }))
+  expect(libav.drawn).toEqual([30])
+  expect(thumbnailFor(hash)).not.toBeNull()
+})
+
+it.each(['empty', 'refused'])('tries the beginning of a short clip if a later frame is %s', async (later) => {
+  Object.assign(libav, { unindexed: true, later })
+  const hash = (later === 'empty' ? 'ab' : 'cd').repeat(20)
+  await tell(torrent(hash, [file('Clip.mpg', 2)], () => true, { state: 5 }))
+  expect(libav.drawn).toEqual([30, 0])
+  expect(thumbnailFor(hash)).not.toBeNull()
 })
