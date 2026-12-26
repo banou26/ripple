@@ -1,5 +1,6 @@
 // "Download in sequential order" holds through a player opened and closed on the torrent and through a reload, each of
-// which clears the stream window, and it stays off once the person turns it off.
+// which clears the stream window, and it stays off once the person turns it off. A torrent somebody waits to watch is asked
+// for in that order too, from before its file list is here until they leave.
 import type { Persisted } from '../../src/torrent/library'
 import type { WorkerRig } from '../utils/worker-rig'
 
@@ -11,8 +12,8 @@ const MiB = 1024 * 1024
 const HASH = 'a'.repeat(40)
 const SEQUENTIAL = 512
 
-// the flags of the one torrent, in the engine that runs now
-const engine = vi.hoisted(() => ({ flags: 0 }))
+// the flags of the one torrent, in the engine that runs now, and whether its file list is here
+const engine = vi.hoisted(() => ({ flags: 0, listed: true }))
 const store = vi.hoisted(() => new Map<string, unknown>())
 
 vi.mock('@fkn/lib/net', () => ({}))
@@ -29,7 +30,7 @@ vi.mock('libtorrent-wasm', async () => {
       addTorrentWithResume: (blob: Uint8Array) => { engine.flags = blob[0]! * SEQUENTIAL; return 1 },
       saveResumeData: async () => new Uint8Array([engine.flags / SEQUENTIAL]),
       status: () => DOWNLOADING,
-      files: () => layout,
+      files: () => engine.listed ? layout : null,
       setFlags: (_h: number, flags: number, mask: number) => { engine.flags = (engine.flags & ~mask) | (flags & mask) },
       setStreamWindow: () => { engine.flags = SEQUENTIAL; return true },
       clearStreamWindow: () => { engine.flags = 0 },
@@ -70,6 +71,7 @@ const playAndClose = async (rig: WorkerRig) => {
 beforeEach(() => {
   vi.useFakeTimers()
   store.clear()
+  engine.listed = true
   store.set('ripple:torrents', [{
     infoHash: HASH, magnet: 'magnet:?xt=urn:btih:' + HASH, savePath: '/dl/' + HASH, addedAt: 1, started: true, paused: false,
   }] satisfies Persisted[])
@@ -95,5 +97,19 @@ it('stays off once the person turns it off', async () => {
   expect(engine.flags).toBe(0)
 
   await load()
+  expect(engine.flags).toBe(0)
+})
+
+it('is on while somebody waits for the file list, and off again once they are gone', async () => {
+  engine.listed = false
+  const rig = await load()
+  expect(engine.flags).toBe(0)
+  rig.send({ type: 'watch', viewer: 'page:1', handle: 1, fileIndex: -1, fromOffset: 0 })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(engine.flags).toBe(SEQUENTIAL)
+
+  rig.send({ type: 'unwatch', viewer: 'page:1' })
+  engine.listed = true
+  await vi.advanceTimersByTimeAsync(2_000)
   expect(engine.flags).toBe(0)
 })

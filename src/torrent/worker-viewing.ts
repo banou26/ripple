@@ -525,7 +525,13 @@ export const applyViewing = (h: number) => {
   // Watched, so nothing is held back, and before the layout: in upload mode libtorrent drops every seed the moment the
   // metadata lands (`upload_upload_connection`), and with the VPN off the one WebRTC peer comes back too late.
   releaseHold(h)
-  if (!files) { pendingViewing.add(h); return }
+  if (!files) {
+    // The peers that let us are asked the moment the file list is here, before this pass can plan it. In random order those
+    // requests were taken back again, and the film's first piece was asked for up to a second later (2026-12-26).
+    session.setFlags(h, TORRENT_FLAG.sequentialDownload, TORRENT_FLAG.sequentialDownload)
+    pendingViewing.add(h)
+    return
+  }
   if (newlyWatched.delete(h)) void runStorageBudget()
   const first = firstReadOf(h, files, active)
   const claims = active.flatMap(({ fileIndex, fromOffset, index, bulk, prepare }) => {
