@@ -90,7 +90,7 @@ const sampleCanvas = (frame: Frame, selector: string) => frame.evaluate((sel) =>
   }
 }, selector)
 
-const watch = async (page: Page, scope: Page | FrameLocator, frame: Frame, file: string, name: string) => {
+const share = async (page: Page, scope: Page | FrameLocator, file: string, name: string) => {
   await scope.getByRole('button', { name: 'Create a torrent' }).click()
   const dialog = scope.getByRole('dialog')
   const chooser = page.waitForEvent('filechooser')
@@ -101,8 +101,37 @@ const watch = async (page: Page, scope: Page | FrameLocator, frame: Frame, file:
   await dialog.getByRole('button', { name: 'Close' }).click()
   const link = scope.getByRole('link', { name: `Watch ${name}` })
   await expect(link).toBeVisible({ timeout: 120_000 })
+  return link
+}
+
+const watch = async (page: Page, scope: Page | FrameLocator, frame: Frame, file: string, name: string) => {
+  const link = await share(page, scope, file, name)
   await frame.goto(new URL((await link.getAttribute('href'))!, frame.url()).href)
 }
+
+test('the tab releases the first player after going back and opening the film again', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Chromium keeps the audio worklet after its context closes')
+  await page.addInitScript(instrument)
+  await page.goto('/')
+  const link = await share(page, page, makeAmbientEpisode(test.info().outputPath()), AMBIENT_NAME)
+  const play = async () => {
+    await link.click()
+    await page.waitForFunction(() => {
+      const video = document.querySelector('main video')
+      return video instanceof HTMLVideoElement && !video.paused && video.currentTime > 1.5
+    })
+  }
+
+  // Follow the link in place. A navigation to a new document would discard the evidence.
+  await play()
+  await page.evaluate(() => { Object.assign(window, { firstPlayer: new WeakRef(document.querySelector('main video')!) }) })
+  await page.goBack()
+  await play()
+  await expect.poll(async () => {
+    await page.requestGC()
+    return page.evaluate(() => (window as unknown as { firstPlayer: WeakRef<Element> }).firstPlayer.deref() === undefined)
+  }, { timeout: 10000 }).toBe(true)
+})
 
 const openSettings = async (scope: Page | FrameLocator) => {
   await scope.locator('.video').hover()
