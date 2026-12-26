@@ -33,7 +33,7 @@ import { pollPeers, withWebrtcTrackers, webrtc, closeSockets, findWebrtcPeers, o
 import { seedingPolicy, setSeedingPolicy, applySeedingPolicy } from './worker-seeding'
 import { waiting, setWaiting, tendMobileData } from './worker-mobile'
 import {
-  admit, cache, EVICT_INTERVAL_MS, releaseStorage, SWEEP_INTERVAL_MS, SWEEP_FIRST_MS, reservedHashes, runOrphanSweep,
+  admit, cache, EVICT_INTERVAL_MS, releaseStorage, SWEEP_INTERVAL_MS, SWEEP_FIRST_MS, reserveStorage, runOrphanSweep,
   runStorageBudget,
 } from './worker-space'
 import {
@@ -322,10 +322,7 @@ const handleMessage = async (session: Session, m: Message) => {
       recovery.hold(h, Date.now())
       post({ type: 'added', handle: h, magnet: m.magnet })
     } else if (m.type === 'reserve-storage') {
-      if (typeof m.infoHash === 'string' && m.infoHash) {
-        if (m.on === false) reservedHashes.delete(m.infoHash)
-        else reservedHashes.add(m.infoHash)
-      }
+      if (typeof m.infoHash === 'string' && m.infoHash) reserveStorage(m.infoHash, m.on !== false)
     } else if (m.type === 'set-location') {
       // intent only: a page decides on the move, as it can see whether the folder is reachable now
       if (typeof m.infoHash === 'string') await patchList(m.infoHash, { saveTo: m.to === 'folder' ? 'folder' : 'browser' })

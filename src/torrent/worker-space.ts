@@ -161,18 +161,31 @@ const RECENT_USE_MS = 15_000
 export const RECLAIM_POLL_MS = 250
 const RECLAIM_WAIT_MS = 4_000
 
-// `grownAt`: what `admit` had let writes grow by before the estimate was asked for
-type Space = { usedBytes: number, limitBytes: number, grownAt: number }
+// `grownAt`: how much of the running write count the estimate already covers
+type Space = { usedBytes: number, limitBytes: number, grownAt: number, fileBytes?: number, copies?: number }
 
 export const measureSpace = async (): Promise<Space | null> => {
-  const grownAt = grown
+  const previous = lastMeasured?.space
+  const started = copiesStarted
+  let grownAt = grown
   try {
     // through `@banou/ponyfill`: Chrome 151's own usage said 752 bytes for a verified 1.78 GB, by which there is always
     // room until a write fails with QuotaExceededError, which stops the torrent
-    const { usage, quota } = await originStorage.estimate()
+    const { usage, quota, usageDetails } = await originStorage.estimate()
     // an unknown quota is not a full disk
     if (!quota || usage === undefined) return null
-    return { usedBytes: usage, limitBytes: quota, grownAt }
+    const fileBytes = usageDetails?.fileSystem
+    // A file copied in by the page grows the same storage outside admit(). Compare only readings with no copy between.
+    const copies = !reservedHashes.size && started === copiesStarted ? started : undefined
+    if (copies !== undefined && previous?.copies === copies && grown > grownAt) {
+      // The answer can include part of a write that arrived while we waited. Count only the growth since
+      // the last estimate, less earlier writes. Where possible leave out changes to other stores.
+      const rise = fileBytes !== undefined && previous.fileBytes !== undefined
+        ? fileBytes - previous.fileBytes
+        : usage - previous.usedBytes
+      grownAt = Math.max(grownAt, Math.min(grown, previous.grownAt + rise))
+    }
+    return { usedBytes: usage, limitBytes: quota, grownAt, fileBytes, copies }
   } catch { return null }
 }
 
@@ -254,7 +267,14 @@ export const SWEEP_FIRST_MS = 60_000
  * entry and no handle, which is what the orphan sweep deletes. In memory only: a tab that dies mid-copy leaves a real
  * orphan. A page asserts its own again after a handover, as a new engine starts with none.
  */
-export const reservedHashes = new Set<string>()
+const reservedHashes = new Set<string>()
+let copiesStarted = 0
+export const reserveStorage = (infoHash: string, on: boolean) => {
+  if (on) {
+    copiesStarted++
+    reservedHashes.add(infoHash)
+  } else reservedHashes.delete(infoHash)
+}
 
 let sweepRunning = false
 export const runOrphanSweep = async (): Promise<number> => {

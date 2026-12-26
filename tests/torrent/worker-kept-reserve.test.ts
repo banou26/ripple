@@ -28,19 +28,21 @@ const state = vi.hoisted(() => ({
   graced: new Map<string, number>(),
   // what each storage was built to ask: the person's download is in the shared root, the film in the cache
   sharedAdmit: undefined as Admit | undefined, cacheAdmit: undefined as Admit | undefined,
-  // the next estimate reads the usage, then answers only once this settles
   slow: null as Promise<void> | null,
+  reported: undefined as number | undefined,
+  nonFileBytes: undefined as number | undefined,
 }))
 
 const quota = () => 10 * 1024 * 1024 * 1024
 const rig = installWorkerGlobals({
   estimate: async () => {
     state.reads++
-    const usage = state.used
     const slow = state.slow
     state.slow = null
     if (slow) await slow
-    return { usage, quota: quota() }
+    const usage = state.reported ?? state.used
+    const usageDetails = state.nonFileBytes === undefined ? undefined : { fileSystem: usage - state.nonFileBytes }
+    return { usage, quota: quota(), usageDetails }
   },
 })
 
@@ -215,21 +217,46 @@ it('says a download the person keeps is out of storage space when the reserve re
   state.refused = undefined
 })
 
-it('counts a write that lands while the browser is being asked, which the figure it gives may not hold', async () => {
-  state.used = LIMIT - 5 * GiB
+it.each<{ report: string, seen: number, other?: number, detailed?: boolean, copying?: 'running' | 'done' }>([
+  { report: 'an old figure', seen: 0 },
+  { report: 'half the write', seen: STEP },
+  { report: 'the whole write', seen: GiB },
+  { report: 'more than the write', seen: GiB, other: STEP },
+  { report: 'only other storage', seen: 0, other: STEP, detailed: true },
+  { report: 'other storage and half the write', seen: STEP, other: STEP, detailed: true },
+  { report: 'only a copy being added to the library', seen: 0, other: STEP, copying: 'running' },
+  { report: 'a copy that just finished', seen: 0, other: STEP, copying: 'done' },
+])('counts a write once when the browser reports $report', async ({ seen, other = 0, detailed, copying }) => {
+  state.used = LIMIT - 6 * GiB
+  state.nonFileBytes = detailed ? 0 : undefined
   await pass()
-  let answer = () => {}
-  state.slow = new Promise<void>((resolve) => { answer = resolve })
-  const before = state.reads
-  rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + 'b'.repeat(40) })
-  await vi.waitFor(() => expect(state.reads).toBeGreaterThan(before))
+  // The first GiB is already in the answer. The next is still being written.
   expect(grow(1, GiB)).toBe(true)
-  answer()
-  await new Promise((resolve) => setTimeout(resolve, 300))
-  // the pass measured 5 GiB free, the gigabyte written meanwhile not among it
-  const left = 5 * GiB - RESERVE_BYTES - GiB
-  expect(grow(1, left + 1)).toBe(false)
-  expect(grow(1, left)).toBe(true)
+  const copy = { type: 'reserve-storage', infoHash: '7'.repeat(40) }
+  if (copying) rig.send({ ...copy, on: true })
+  state.used += other
+  if (copying === 'done') rig.send({ ...copy, on: false })
+  if (detailed) state.nonFileBytes = other
+  state.reported = state.used + seen
+  const gate = Promise.withResolvers<void>()
+  state.slow = gate.promise
+  try {
+    const before = state.reads
+    rig.send({ type: 'add-magnet', magnet: 'magnet:?xt=urn:btih:' + String(++adds).padStart(40, '0') })
+    await vi.waitFor(() => expect(state.reads).toBeGreaterThan(before))
+    expect(grow(1, GiB)).toBe(true)
+    gate.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const left = LIMIT - state.used - RESERVE_BYTES
+    expect(grow(1, left + 1)).toBe(false)
+    expect(grow(1, left)).toBe(true)
+    expect(LIMIT - state.used).toBe(RESERVE_BYTES)
+  } finally {
+    gate.resolve()
+    state.reported = undefined
+    state.nonFileBytes = undefined
+    if (copying) rig.send({ ...copy, on: false })
+  }
 })
 
 // Stub's frame shares this engine, and drops its film on a full origin: only a player of the person's own torrent stops

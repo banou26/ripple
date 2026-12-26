@@ -1,7 +1,7 @@
 import { get, set, del } from 'idb-keyval'
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 import type { Session } from 'libtorrent-wasm'
-import type { Persisted, Removal, SaveLocation } from './library'
+import type { Persisted, SaveLocation } from './library'
 import type { Places } from './moved-files'
 import { magnetInfoHash, sameInfoHash } from './magnet'
 import { TOTAL_KEYS, mergeTotals } from './uptime'
@@ -29,7 +29,7 @@ import {
 import { switchesByHandle, totalsStored, totalsAtWrite, readingOf, storedTotals, totalsOf, setSwitches, applyEntry } from './worker-entry'
 import { dropReader } from './worker-magnet'
 import { findWebrtcPeers } from './worker-peers'
-import { reservedHashes, runStorageBudget } from './worker-space'
+import { reserveStorage, runStorageBudget } from './worker-space'
 import { needsPriorityReset, setPlan, wantAll, activeViewers, applyViewing } from './worker-viewing'
 import { folderUnchecked, needed } from './worker-own-files'
 import { cameBack } from './worker-resume'
@@ -574,7 +574,7 @@ export const addFromFile = async (session: Session, m: Message) => {
   if (m.top === true) await keepQueueOrder(session)
   // Here and not by the page: this handler is unqueued and polls for up to ten seconds, so the page's release would
   // run before the entry above, which is what claims the directory.
-  reservedHashes.delete(hash)
+  reserveStorage(hash, false)
   answerAdd(m, { type: 'added', handle: h, magnet })
 }
 
