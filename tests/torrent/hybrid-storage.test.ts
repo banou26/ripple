@@ -368,8 +368,10 @@ describe('a torrent added where the storage is full', () => {
     await expect(Promise.resolve(storage.write(1, 0, 0, bytes(4, 7)))).rejects.toMatchObject(full)
 
     room.taken = false
-    await storage.write(1, 0, 0, bytes(4, 7))
+    // the engine reads a piece for its check without waiting for its write
+    const written = storage.write(1, 0, 0, bytes(4, 7))
     expect(await storage.read(1, 0, 0, 4)).toEqual(bytes(4, 7))
+    await written
   })
 
   it('says which file there was no room to make', async () => {

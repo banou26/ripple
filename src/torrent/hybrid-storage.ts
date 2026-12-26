@@ -72,7 +72,8 @@ export const createHybridStorage = (
   const source = new Map<number, SourceStorage>()
   const cached = new Set<number>()
   const browser = (id: number) => (cached.has(id) ? cache : opfs)
-  // The engine sets a storage up once. What the browser refused, as on a full disk, is set up by its next read or write.
+  // The engine sets a storage up once. What the browser refused, as on a full disk, is set up by its next read or write, and
+  // all of them wait for that in their order: a piece is read for its check right after it is written.
   const unmounted = new Map<number, () => Promise<void>>()
   const mount = async (id: number, savePath: string, files: StoredFiles['files']) => {
     unmounted.delete(id)
@@ -81,9 +82,9 @@ export const createHybridStorage = (
       throw error
     }
   }
-  const mounted = <T>(id: number, op: () => T | Promise<T>): T | Promise<T> => {
-    const again = unmounted.get(id)
-    return again ? again().then(op) : op()
+  const mounted = (id: number) => {
+    void unmounted.get(id)?.().catch(() => {})
+    return browser(id)
   }
   const browserAt = (savePath: string) => (isCacheSavePath(savePath) ? cache : opfs)
 
@@ -153,7 +154,7 @@ export const createHybridStorage = (
         })()
       }
       const entry = native.get(id)
-      if (!entry) return mounted(id, () => browser(id).read(id, fileIndex, offset, len))
+      if (!entry) return mounted(id).read(id, fileIndex, offset, len)
       const meta = entry.files[fileIndex]
       if (!meta) throw new Error(`hybrid storage: no file ${fileIndex} in ${entry.savePath}`)
       return (async () => {
@@ -171,7 +172,7 @@ export const createHybridStorage = (
         throw new Error(`hybrid storage: ${picked.savePath} is somebody's own files, refusing a write of ${bytes.length} at ${offset} in file ${fileIndex}`)
       }
       const entry = native.get(id)
-      if (!entry) return mounted(id, () => browser(id).write(id, fileIndex, offset, bytes))
+      if (!entry) return mounted(id).write(id, fileIndex, offset, bytes)
       // never reached while the torrent is added with `uploadMode`
       throw new Error(`hybrid storage: ${entry.savePath} is read only, refusing a write of ${bytes.length} at ${offset} in file ${fileIndex}`)
     },
