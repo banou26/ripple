@@ -89,7 +89,8 @@ export const memoryFile = (name: string, bytes = new Uint8Array(0), room = { byt
   return file
 }
 
-export const memoryDir = (name: string, children: Node[] = [], room = { bytes: Infinity }): MemoryDir => {
+/** `room.taken` refuses each new file and folder, as Chromium does once the storage is full. */
+export const memoryDir = (name: string, children: Node[] = [], room: { bytes: number, taken?: boolean } = { bytes: Infinity }): MemoryDir => {
   const map = new Map<string, Node>(children.map((child) => [child.name, child]))
   return {
     kind: 'directory',
@@ -100,6 +101,7 @@ export const memoryDir = (name: string, children: Node[] = [], room = { bytes: I
       const found = map.get(child)
       if (found?.kind === 'directory') return found
       if (found || !options?.create) throw domError('NotFoundError', `no directory ${child}`)
+      if (room.taken) throw domError('QuotaExceededError', `no room for ${child}`)
       const made = memoryDir(child, [], room)
       map.set(child, made)
       return made
@@ -108,6 +110,7 @@ export const memoryDir = (name: string, children: Node[] = [], room = { bytes: I
       const found = map.get(child)
       if (found?.kind === 'file') return found
       if (found || !options?.create) throw domError('NotFoundError', `no file ${child}`)
+      if (room.taken) throw domError('QuotaExceededError', `no room for ${child}`)
       const made = memoryFile(child, new Uint8Array(0), room)
       map.set(child, made)
       return made

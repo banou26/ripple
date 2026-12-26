@@ -13,7 +13,6 @@ test('opens with its list where the storage is full, and what is removed stays r
   await context.addInitScript(() => {
     localStorage.setItem('ripple:demo-seeded', '1')
     localStorage.setItem('ripple:add-dialog', '0')
-    localStorage.setItem('ripple:vpn', 'off')
   })
   await page.goto('/')
   for (const [i, name] of ['Goes', 'Stays'].entries()) {

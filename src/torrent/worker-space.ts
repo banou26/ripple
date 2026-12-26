@@ -18,8 +18,8 @@ import {
   session, storage, handles, byHandle, infoHashByHandle, savePathByHandle, recovery, post, ephemeralHandles, rootEntriesOf,
   untrack, waitedOn, failReads, viewers,
 } from './worker-state'
-import { loadList, patchList, forgetPlaces } from './worker-list'
-import { isIdbFull, withIdbRetry, resumeInFlight } from './worker-resume'
+import { loadList, patchList, forgetPlaces, withIdbRetry } from './worker-list'
+import { resumeInFlight } from './worker-resume'
 import { postState } from './worker-report'
 import { resolveAutoViewers, windows, roomByHandle, tooBig, giving, claimsOn, onlyViewed, leftBehind, activeViewers, replan } from './worker-viewing'
 
@@ -195,7 +195,6 @@ export const settleAfterDelete = async (before: number, freed = 0): Promise<Spac
  */
 export const releaseStorage = async (live: Session, h: number, ih: string, reason: Said, patch: Partial<Persisted> = {}) => {
   const pendingResume = resumeInFlight.get(h)
-  const before = lastMeasured?.space.usedBytes
   failReads(h, reason)
   live.removeTorrent(h, true)
   untrack(h)
@@ -208,13 +207,7 @@ export const releaseStorage = async (live: Session, h: number, ih: string, reaso
       if (!handles.some((x) => infoHashByHandle.get(x) === ih)) void withIdbRetry(() => del(resumeKey(ih))).catch(() => {})
     })
   }
-  try {
-    await patchList(ih, { started: false, paused: false, ...patch })
-  } catch (err) {
-    if (!isIdbFull(err)) throw err
-    if (before !== undefined) await settleAfterDelete(before)
-    await withIdbRetry(() => patchList(ih, { started: false, paused: false, ...patch }))
-  }
+  await patchList(ih, { started: false, paused: false, ...patch })
   // the page's row names the handle until the next state, and a command for it would be lost
   postState()
 }

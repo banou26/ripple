@@ -197,6 +197,21 @@ describe('what must never happen to the user files', () => {
     expect(opfs.deleteFiles).toHaveBeenCalledWith(2, 0)
   })
 
+  it('says once the files of an ordinary torrent are gone, and nothing for the person\'s own', async () => {
+    let gone = () => {}
+    const opfs = { ...fakeOpfs(), deleteFiles: () => new Promise<void>((resolve) => { gone = resolve }) } as unknown as MeasurableStorage
+    const freed = vi.fn()
+    const storage = createHybridStorage(opfs, () => [], undefined, undefined, undefined, undefined, undefined, freed)
+    await storage.onNewStorage(1, '/dl/' + 'a'.repeat(40), [{ path: 'a.mkv', size: 10 }])
+    await storage.onNewStorage(2, nativeSavePathFor('b'.repeat(40)), [{ path: 'b.mkv', size: 10 }])
+    await storage.deleteFiles!(2, 0)
+    const deleting = storage.deleteFiles!(1, 0)
+    expect(freed).not.toHaveBeenCalled()
+    gone()
+    await deleting
+    expect(freed).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses a write loudly rather than touching anything', () => {
     const { storage, opfs } = mounted({ 'a.bin': bytes(1000, 5) }, [{ path: 'a.bin', size: 1000 }])
     expect(() => storage.write(1, 0, 0, bytes(16, 1))).toThrow(/read only/)
@@ -337,6 +352,34 @@ describe('the cache root', () => {
     expect(toOpfs!.read).toHaveBeenCalledWith(2, 0, 0, 4)
     expect(toOpfs!.read).toHaveBeenCalledTimes(1)
     expect(toOpfs!.write).not.toHaveBeenCalled()
+  })
+})
+
+describe('a torrent added where the storage is full', () => {
+  it.each(['/dl/', '/cache/'])('is set up by its next write or read once there is room, under %s', async (place) => {
+    const room = { bytes: Infinity, taken: true }
+    installOpfs(memoryDir('', [], room))
+    const storage = createHybridStorage(createResilientStorage(), () => [], () => null, createChunkedStorage())
+    const full = { name: 'QuotaExceededError' }
+    // the engine asks this once
+    await expect(Promise.resolve(storage.onNewStorage(1, place + 'a'.repeat(40), [{ path: 'one.mkv', size: 10 }]))).rejects.toMatchObject(full)
+    expect(storage.refusedFile(1)).toBe(-1)
+    await expect(Promise.resolve(storage.read(1, 0, 0, 4))).rejects.toMatchObject(full)
+    await expect(Promise.resolve(storage.write(1, 0, 0, bytes(4, 7)))).rejects.toMatchObject(full)
+
+    room.taken = false
+    await storage.write(1, 0, 0, bytes(4, 7))
+    expect(await storage.read(1, 0, 0, 4)).toEqual(bytes(4, 7))
+  })
+
+  it('says which file there was no room to make', async () => {
+    const room = { bytes: Infinity, taken: false }
+    installOpfs(memoryDir('', [], room))
+    const storage = createChunkedStorage()
+    await storage.onNewStorage(1, '/cache/' + 'a'.repeat(40), [{ path: 'one.mkv', size: 10 }, { path: 'two.mkv', size: 10 }])
+    room.taken = true
+    await expect(Promise.resolve(storage.write(1, 1, 0, bytes(4, 7)))).rejects.toMatchObject({ name: 'QuotaExceededError' })
+    expect(storage.refusedFile(1)).toBe(1)
   })
 })
 

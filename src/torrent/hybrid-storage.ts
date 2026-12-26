@@ -56,7 +56,7 @@ type SourceStorage = StoredFiles & { handles: (SourceRef | null)[] | null }
  * A torrent under `/native` is read at its `places`, else at its paths in `folders`, both asked as they are at that moment
  * since a grant comes and goes. There and under `/source`, `asChecked` answers whether a file last written then is the one
  * its pieces were checked in, and `absent` hears of a read that found no such file, or one shorter than the torrent says,
- * and answers whether the torrent does without it.
+ * and answers whether the torrent does without it. `freed` hears of a torrent's files being gone from browser storage.
  */
 export const createHybridStorage = (
   opfs: MeasurableStorage,
@@ -66,11 +66,25 @@ export const createHybridStorage = (
   places: (savePath: string) => Places | undefined = () => undefined,
   absent: (savePath: string, fileIndex: number, offset: number, len: number) => boolean = () => false,
   asChecked: (savePath: string, fileIndex: number, written: number) => boolean = () => true,
+  freed: () => void = () => {},
 ): MeasurableStorage => {
   const native = new Map<number, NativeStorage>()
   const source = new Map<number, SourceStorage>()
   const cached = new Set<number>()
   const browser = (id: number) => (cached.has(id) ? cache : opfs)
+  // The engine sets a storage up once. What the browser refused, as on a full disk, is set up by its next read or write.
+  const unmounted = new Map<number, () => Promise<void>>()
+  const mount = async (id: number, savePath: string, files: StoredFiles['files']) => {
+    unmounted.delete(id)
+    try { await browser(id).onNewStorage(id, savePath, files) } catch (error) {
+      unmounted.set(id, () => mount(id, savePath, files))
+      throw error
+    }
+  }
+  const mounted = <T>(id: number, op: () => T | Promise<T>): T | Promise<T> => {
+    const again = unmounted.get(id)
+    return again ? again().then(op) : op()
+  }
   const browserAt = (savePath: string) => (isCacheSavePath(savePath) ? cache : opfs)
 
   const sourceAt = (entry: SourceStorage, fileIndex: number): SourceRef | null => {
@@ -119,12 +133,13 @@ export const createHybridStorage = (
         return
       }
       if (isCacheSavePath(savePath)) cached.add(id); else cached.delete(id)
-      if (!isNativeSavePath(savePath)) return browser(id).onNewStorage(id, savePath, files)
+      if (!isNativeSavePath(savePath)) return mount(id, savePath, files)
       native.set(id, { savePath, files, at: new Map() })
     },
 
     onRemoveStorage: (id) => {
       if (source.delete(id)) return
+      unmounted.delete(id)
       if (!native.delete(id)) return browser(id).onRemoveStorage(id)
     },
 
@@ -138,7 +153,7 @@ export const createHybridStorage = (
         })()
       }
       const entry = native.get(id)
-      if (!entry) return browser(id).read(id, fileIndex, offset, len)
+      if (!entry) return mounted(id, () => browser(id).read(id, fileIndex, offset, len))
       const meta = entry.files[fileIndex]
       if (!meta) throw new Error(`hybrid storage: no file ${fileIndex} in ${entry.savePath}`)
       return (async () => {
@@ -156,7 +171,7 @@ export const createHybridStorage = (
         throw new Error(`hybrid storage: ${picked.savePath} is somebody's own files, refusing a write of ${bytes.length} at ${offset} in file ${fileIndex}`)
       }
       const entry = native.get(id)
-      if (!entry) return browser(id).write(id, fileIndex, offset, bytes)
+      if (!entry) return mounted(id, () => browser(id).write(id, fileIndex, offset, bytes))
       // never reached while the torrent is added with `uploadMode`
       throw new Error(`hybrid storage: ${entry.savePath} is read only, refusing a write of ${bytes.length} at ${offset} in file ${fileIndex}`)
     },
@@ -170,7 +185,8 @@ export const createHybridStorage = (
     deleteFiles: async (id, flags) => {
       if (source.has(id)) return
       const entry = native.get(id)
-      if (!entry) return browser(id).deleteFiles!(id, flags)
+      unmounted.delete(id)
+      if (!entry) { await browser(id).deleteFiles!(id, flags); freed(); return }
       // The user's own files, never deleted, though `removeTorrent(handle, true)` asks for it on an ordinary remove.
       // Quietly: a throw would show as a disk error on a torrent that is being removed.
     },

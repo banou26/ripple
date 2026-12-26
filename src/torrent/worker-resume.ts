@@ -7,7 +7,7 @@ import { isGrantedSavePath, isSourceSavePath } from './hybrid-storage'
 import { buildTorrentFile, infoFromResume, magnetExtras } from './torrent-export'
 import { session, writtenByPath, handles, byHandle, magnetByHandle, infoHashByHandle, savePathByHandle } from './worker-state'
 import { holdingUpload } from './worker-control'
-import { loadList } from './worker-list'
+import { isIdbFull, loadList, withIdbRetry } from './worker-list'
 
 // what the blob last written for each handle was taken from, so a torrent with nothing new is not written again
 export const resumeSaved = byHandle<string>()
@@ -40,21 +40,6 @@ export const keepTorrentFile = async (ih: string, resume: Uint8Array, magnet: st
 }
 
 type ResumeResult = 'saved' | 'full' | 'failed'
-// Firefox closes the IndexedDB connection after a QuotaExceededError abort, so the next write, before idb-keyval drops
-// its handle in `onclose`, throws InvalidStateError
-export const isIdbFull = (err: unknown) => {
-  const name = (err as { name?: string })?.name
-  return name === 'QuotaExceededError' || name === 'InvalidStateError'
-}
-export const withIdbRetry = async <T>(op: () => Promise<T>): Promise<T> => {
-  try {
-    return await op()
-  } catch (err) {
-    if ((err as { name?: string })?.name !== 'InvalidStateError') throw err
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    return op()
-  }
-}
 export const isPrivateEntry = (h: number, entry?: Pick<Persisted, 'private'>, sess = session) =>
   entry?.private === true || sess?.isPrivate?.(h) === true
 

@@ -11,7 +11,7 @@ import { hasPiece } from './downloaded-ranges'
 import { ownPieces, piecePlan, planIsDefault, tailOf } from './piece-plan'
 import {
   session, storage, handles, byHandle, handleSet, infoHashByHandle, savePathByHandle, recovery, ephemeralHandles, planByHandle,
-  readsByHandle, waitedOn, viewers,
+  readsByHandle, waitedOn, viewers, retryRefused,
 } from './worker-state'
 import type { Viewer } from './worker-state'
 import { filePieceRange, allHeld, hasBytes } from './worker-pieces'
@@ -329,6 +329,7 @@ export const deleteOwn = async (h: number) => {
       await cut?.catch((err) => console.error('[worker] deleting a file failed', String(err)))
       if (saved === 'full') await finishFullDrop(h, before)
       recovery.retry(h, Date.now())
+      retryRefused()
     }
   } catch (err) {
     console.error('[worker] deleting a file failed', String(err))

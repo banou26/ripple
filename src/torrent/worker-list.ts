@@ -17,7 +17,50 @@ const sourceKey = (ih: string) => 'ripple:source:' + ih
  */
 export const addedTrackersKey = (ih: string) => 'ripple:trackers:' + ih
 
-export const loadList = async (): Promise<Persisted[]> => (await get(LIST_KEY)) ?? []
+// Firefox closes the IndexedDB connection after a QuotaExceededError abort, so the next write, before idb-keyval drops
+// its handle in `onclose`, throws InvalidStateError
+export const isIdbFull = (err: unknown) => {
+  const name = (err as { name?: string })?.name
+  return name === 'QuotaExceededError' || name === 'InvalidStateError'
+}
+export const withIdbRetry = async <T>(op: () => Promise<T>): Promise<T> => {
+  try {
+    return await op()
+  } catch (err) {
+    if ((err as { name?: string })?.name !== 'InvalidStateError') throw err
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return op()
+  }
+}
+
+/**
+ * What the browser had no room to keep, by key, as when a removal is written down and its files are only just going. It
+ * holds for this engine all the same, and is written with the key's next change, once files are gone, or after
+ * {@link KEEP_AGAIN_MS}.
+ */
+const unkept = new Map<string, unknown>()
+const KEEP_AGAIN_MS = 2_000
+let keepAgain: ReturnType<typeof setTimeout> | undefined
+
+const latest = async <T>(key: string) => (unkept.has(key) ? structuredClone(unkept.get(key)) as T : get<T>(key))
+
+// update() keeps each read-modify-write in one IDB transaction, so interleaved async handlers can't drop entries
+const keep = async <T>(key: string, change: (value: T | undefined) => T): Promise<T> => {
+  let value: T | undefined
+  try {
+    await withIdbRetry(() => update<T>(key, (stored) => (value = change(unkept.has(key) ? structuredClone(unkept.get(key)) as T : stored))))
+    unkept.delete(key)
+  } catch (err) {
+    if (!isIdbFull(err)) throw err
+    unkept.set(key, value ??= change(await latest<T>(key)))
+    keepAgain ??= setTimeout(() => { keepAgain = undefined; keepUnkept() }, KEEP_AGAIN_MS)
+  }
+  return value as T
+}
+export const keepUnkept = () => { for (const key of [...unkept.keys()]) void keep(key, (held) => held).catch(() => {}) }
+
+export const loadList = async (): Promise<Persisted[]> => (await latest<Persisted[]>(LIST_KEY)) ?? []
+export const changeRemovals = (change: (removals: Removal[] | undefined) => Removal[]) => keep<Removal[]>(REMOVED_KEY, change)
 
 // Chrome keeps a value over 64 KB, which the list is from about 150 torrents on, in a file of its own, and can lose it
 // in a power cut. Every read then fails for good and an `update` never ends, but it can be written anew (Chromium 149).
@@ -34,23 +77,23 @@ export const firstList = async (): Promise<Persisted[]> => {
   }
 }
 
-// update() keeps each read-modify-write in one IDB transaction, so interleaved async handlers can't drop entries
-export const changeList = async (change: (list: Persisted[]) => Persisted[]): Promise<Persisted[]> => {
-  let list: Persisted[] = []
-  await update<Persisted[]>(LIST_KEY, (prev) => (list = change(prev ?? [])))
+let newest: Persisted[] = []
+export const changeList = async (change: (list: Persisted[]) => Persisted[]) => {
+  newest = await keep<Persisted[]>(LIST_KEY, (list) => change(list ?? []))
   if (Date.now() >= copyDue) {
     copyDue = Date.now() + LIST_COPY_MS
-    void set(LIST_COPY_KEY, list).catch(() => {})
+    void set(LIST_COPY_KEY, newest).catch(() => {})
   }
-  return list
 }
+/** Never the list a caller's own change left, which another change may have followed: a tab would keep the older one. */
+export const tellList = (more: { synced?: true } = {}) => post({ type: 'list', list: newest, ...more })
 
 // `over` lands after the merge, for a save path the merge would keep
 export const upsertList = async (entry: Persisted, over?: Partial<Persisted>) => {
   // after its last removal, which a clock that was ahead can have dated later than now
-  const removal = (await get<Removal[]>(REMOVED_KEY).catch(() => undefined))?.find((r) => r.infoHash === entry.infoHash)
+  const removal = (await latest<Removal[]>(REMOVED_KEY).catch(() => undefined))?.find((r) => r.infoHash === entry.infoHash)
   const added = { ...entry, addedAt: Math.max(entry.addedAt, (removal?.removedAt ?? 0) + 1) }
-  const list = await changeList((list) => {
+  await changeList((list) => {
     const i = list.findIndex((e) => e.infoHash === entry.infoHash)
     const merged = { ...mergeEntry(i >= 0 ? list[i] : null, added), ...over }
     if (i >= 0) list[i] = merged; else list.push(merged)
@@ -58,13 +101,13 @@ export const upsertList = async (entry: Persisted, over?: Partial<Persisted>) =>
   })
   // a .torrent has its name and files from the add on, and a pass before this found no entry to put them in
   for (const [h, ih] of infoHashByHandle) if (ih === entry.infoHash) needsRootEntry.add(h)
-  post({ type: 'list', list })
+  tellList()
 }
 
 // `quiet` skips the broadcast, as every `list` message arms a debounced cloud backup write
 export const patchEntries = async (patches: ReadonlyMap<string, Partial<Persisted>>, quiet = false) => {
-  const list = await changeList((list) => list.map((e) => ({ ...e, ...patches.get(e.infoHash) })))
-  if (!quiet) post({ type: 'list', list })
+  await changeList((list) => list.map((e) => ({ ...e, ...patches.get(e.infoHash) })))
+  if (!quiet) tellList()
 }
 export const patchList = (ih: string, patch: Partial<Persisted>, quiet = false) => patchEntries(new Map([[ih, patch]]), quiet)
 
@@ -140,15 +183,16 @@ export const removeFromList = async (ih: string) => {
   // the list's copy must lose it now too
   copyDue = 0
   let addedAt = 0
-  const list = await changeList((list) => {
-    addedAt = list.find((e) => e.infoHash === ih)?.addedAt ?? 0
+  await changeList((list) => {
+    addedAt = list.find((e) => e.infoHash === ih)?.addedAt ?? addedAt
     return list.filter((e) => e.infoHash !== ih)
   })
   // for the cloud backup, whose next write would put the entry back. Not dated before the add, which a clock that was
   // ahead can have dated later than now
-  await update<Removal[]>(REMOVED_KEY, (prev) => mergeRemovals(prev, [{ infoHash: ih, removedAt: Math.max(Date.now(), addedAt) }]))
+  const removal = { infoHash: ih, removedAt: Math.max(Date.now(), addedAt) }
+  await changeRemovals((removals) => mergeRemovals(removals, [removal]))
   await forgetStored(ih)
-  post({ type: 'list', list })
+  tellList()
 }
 
 export const clearList = async () => {
@@ -156,6 +200,7 @@ export const clearList = async () => {
   copyDue = 0
   await changeList((list) => { dropped = list; return [] })
   // the previous account's removals, which would otherwise hide the next account's torrents
+  unkept.delete(REMOVED_KEY)
   await del(REMOVED_KEY).catch(() => {})
   for (const e of dropped) await forgetStored(e.infoHash)
   post({ type: 'list', list: [], synced: true })

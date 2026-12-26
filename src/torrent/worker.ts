@@ -15,7 +15,7 @@ import { forPage } from '../i18n/said'
 import {
   vpn, sockets, session, setSession, plugins, setStorage, folders, setFolders, placesByPath, sourceHandles, handles, magnetByHandle,
   infoHashByHandle, savePathByHandle, recovery, addFailed, post, pumpAlerts, ephemeralHandles, track, untrack, handleOf,
-  planByHandle, TORRENT_REMOVED, TORRENT_PAUSED, failReads, inLane,
+  planByHandle, TORRENT_REMOVED, TORRENT_PAUSED, failReads, inLane, retryRefused,
 } from './worker-state'
 import type { Message } from './worker-state'
 import {
@@ -23,8 +23,8 @@ import {
   wantPaused, wantStarted, wantPause, wantStart, settlePauses, COMPLETE_STATES, skipsQueue, run, wake, holdingUpload,
 } from './worker-control'
 import {
-  addedTrackersKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, removeFromList,
-  clearList,
+  addedTrackersKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, keepUnkept,
+  removeFromList, clearList,
 } from './worker-list'
 import { sessionLimits, setSessionLimits, switchesByHandle, startTotals, writeTotals, wantLimits, setSwitches } from './worker-entry'
 import { resumeSaved, keepTorrentFile, isPrivateEntry, resumeInFlight, persistResume, saveChanged, saveDownloads, saveFinished } from './worker-resume'
@@ -101,7 +101,7 @@ const init = async () => {
   ])
 
   // persistent storage is asked for on the page (use-persistent-storage.ts): a worker's StorageManager has no persist
-  const storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout, asChecked)
+  const storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout, asChecked, () => { keepUnkept(); retryRefused() })
   setStorage(storage)
   const session = await createSession({
     net: sockets.net, dgram: sockets.dgram, dnsLookup: sockets.lookup, storage, utpReceiveBufferBytes: 4_194_304,

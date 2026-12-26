@@ -2,7 +2,7 @@ import type { TorrentFiles, TorrentStatus, TrackerInfo } from 'libtorrent-wasm'
 import type { RecoveryState } from './recovery'
 import type { Totals, Uptime } from './uptime'
 import type { PeerInfo } from './plugin-peers'
-import { transport, session, plugins, storage, handles, magnetByHandle, recovery, post, ephemeralHandles } from './worker-state'
+import { transport, session, plugins, storage, handles, magnetByHandle, recovery, post, ephemeralHandles, isRefused } from './worker-state'
 import { isUserPaused, stopReasonOf } from './worker-control'
 import { sessionLimits, totalsOf, sessionUptimeOf } from './worker-entry'
 import { noPeersSince, unavailableSince, TRACKER_POLL_MS, inboundNow, dhtNodes, withWebrtcTrackers } from './worker-peers'
@@ -76,7 +76,7 @@ const snapshot = (): TorrentSnapshot[] =>
       windowed: windows.has(h),
       ephemeral: ephemeralHandles.has(h),
       ...(tooBig.has(h) ? { tooBig: true } : {}),
-      ...(stopped?.message && files && storage?.refusedFile(files.storageIndex) !== undefined ? { refused: true } : {}),
+      ...(stopped?.message && isRefused(h) ? { refused: true } : {}),
       ...(noPeersSince.has(h) ? { noPeersSince: noPeersSince.get(h) } : {}),
       ...(unavailableSince.has(h) ? { unavailableSince: unavailableSince.get(h) } : {}),
       swarmDownloads: Math.max(-1, ...(session?.lastTrackers(h).map((t) => t.downloaded) ?? [])),

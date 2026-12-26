@@ -3,7 +3,7 @@ import type { Admit, MeasurableStorage } from './opfs-storage'
 import { STORAGE_NEED_FULL_CHECK, STORAGE_NO_ERROR } from 'libtorrent-wasm/opfs'
 import { write } from '@banou/ponyfill/file-system'
 
-import { admitWrite, createSyncAccessHandle, isFatal, retrying } from './opfs-storage'
+import { admitWrite, createSyncAccessHandle, retrying } from './opfs-storage'
 import { chunkBytesFor } from './window-plan'
 
 export type ChunkedStorage = MeasurableStorage & {
@@ -53,7 +53,7 @@ export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): Chunke
   const idBySavePath = new Map<string, number>()
   const refused = new Map<number, number>()
   const dying = new Set<number>()
-  const retry = retrying(dying)
+  const retry = retrying(dying, refused)
   /*
    * Writes still landing, by storage and chunk. libtorrent hashes a piece once its last block is handed over, before that
    * write completes (`peer_connection::incoming_piece`), so a read has to wait for them or it hashes zeros.
@@ -228,7 +228,7 @@ export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): Chunke
       dying.delete(id)
       refused.delete(id)
       idBySavePath.set(savePath, id)
-      const pending = Promise.resolve(retry(id, () => {}, () => mount(savePath, files.reduce((sum, { size }) => sum + size, 0))))
+      const pending = Promise.resolve(retry(id, -1, () => {}, () => mount(savePath, files.reduce((sum, { size }) => sum + size, 0))))
       mounting.set(id, pending)
       // a failed mount stays in `mounting`, so check() can tell it from an empty one
       return pending.then((m) => {
@@ -247,7 +247,7 @@ export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): Chunke
       if (m) closeAll(m)
     },
 
-    read: (id, fileIndex, offset, len) => retry(id, () => evict(id, fileIndex, offset, len), () => withMount(id, (m) => {
+    read: (id, fileIndex, offset, len) => retry(id, fileIndex, () => evict(id, fileIndex, offset, len), () => withMount(id, (m) => {
       const out = new Uint8Array(len)
       const waits: Promise<void>[] = []
       for (const seg of segments(m, fileIndex, offset, len)) {
@@ -269,7 +269,7 @@ export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): Chunke
     })),
 
     write: (id, fileIndex, offset, bytes) => {
-      const written = retry(id, () => evict(id, fileIndex, offset, bytes.length), () => withMount(id, (m) => {
+      const written = retry(id, fileIndex, () => evict(id, fileIndex, offset, bytes.length), () => withMount(id, (m) => {
         const waits: Promise<void>[] = []
         for (const seg of segments(m, fileIndex, offset, bytes.length)) {
           const put = (handle: FileSystemSyncAccessHandle) => {
@@ -277,7 +277,6 @@ export const createChunkedStorage = (chunkBytes?: number, admit?: Admit): Chunke
               admitWrite(admit, id, seg.at + seg.to - seg.from - (m.extents.get(seg.name) ?? 0))
               write(handle, bytes.subarray(seg.from, seg.to), { at: seg.at })
             } catch (error) {
-              if (isFatal(error)) refused.set(id, fileIndex)
               // a short write on Firefox leaves what it wrote charged
               try { m.extents.set(seg.name, handle.getSize()) } catch { }
               throw error

@@ -28,10 +28,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Runs a disk operation, and on a failure drops its handles and tries again, since libtorrent stops a torrent on one
  * failed operation and a worker on its way out can still hold the lock (`NoModificationAllowedError`). Not for a refusal
- * for room, nor while the storage is deleted (`dying`). A sync success returns sync, for the streaming hot path.
+ * for room, which is noted in `refused` with its file, or -1 for the torrent's folder, nor while the storage is deleted
+ * (`dying`). A sync success returns sync, for the streaming hot path.
  */
-export const retrying = (dying: Set<number>) => {
-  const retryAfter = async <T>(id: number, evict: () => void, op: () => T | Promise<T>, first: unknown): Promise<T> => {
+export const retrying = (dying: Set<number>, refused: Map<number, number>) => {
+  const retryAfter = async <T>(id: number, fileIndex: number, evict: () => void, op: () => T | Promise<T>, first: unknown): Promise<T> => {
     let last = first
     for (const delay of RETRY_DELAYS) {
       if (isFatal(last)) break
@@ -40,15 +41,16 @@ export const retrying = (dying: Set<number>) => {
       if (dying.has(id)) throw last
       try { return await op() } catch (error) { last = error }
     }
+    if (isFatal(last)) refused.set(id, fileIndex)
     throw last
   }
-  return <T>(id: number, evict: () => void, op: () => T | Promise<T>): T | Promise<T> => {
+  return <T>(id: number, fileIndex: number, evict: () => void, op: () => T | Promise<T>): T | Promise<T> => {
     try {
       const result = op()
-      if (result instanceof Promise) return result.catch((error) => retryAfter(id, evict, op, error))
+      if (result instanceof Promise) return result.catch((error) => retryAfter(id, fileIndex, evict, op, error))
       return result
     } catch (error) {
-      return retryAfter(id, evict, op, error)
+      return retryAfter(id, fileIndex, evict, op, error)
     }
   }
 }
@@ -72,7 +74,7 @@ export type MeasurableStorage = StorageBackend & {
    * bytes are not in browser storage. By id, since every torrent added from a .torrent shares one save path.
    */
   usageOfStorage: (id: number, fileIndex?: number) => Promise<number | null>
-  /** The file whose write the browser last refused for want of room, until the torrent is mounted again. */
+  /** The file the browser last had no room for, or -1 for the torrent's folder, until the torrent is mounted again. */
   refusedFile: (id: number) => number | undefined
   /**
    * Keeps the first `head` bytes of a file in place and its bytes from `tail` on in a parts file
@@ -138,23 +140,18 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     return total
   }
 
-  const retry = retrying(dying)
+  const retry = retrying(dying, refused)
   const guard = <T>(id: number, fileIndex: number, op: () => T | Promise<T>): T | Promise<T> =>
-    retry(id, () => evictHandle(id, fileIndex), op)
+    retry(id, fileIndex, () => evictHandle(id, fileIndex), op)
 
-  const put = (id: number, fileIndex: number, handle: FileSystemSyncAccessHandle, at: number, bytes: Uint8Array) => {
-    try {
-      admitWrite(admit, id, at + bytes.length - handle.getSize())
-      write(handle, bytes, { at })
-    } catch (error) {
-      if (isFatal(error)) refused.set(id, fileIndex)
-      throw error
-    }
+  const put = (id: number, handle: FileSystemSyncAccessHandle, at: number, bytes: Uint8Array) => {
+    admitWrite(admit, id, at + bytes.length - handle.getSize())
+    write(handle, bytes, { at })
   }
 
   const writeAt = (id: number, fileIndex: number, offset: number, bytes: Uint8Array) => {
     const handle = internals.openFile(id, fileIndex)
-    return handle instanceof Promise ? handle.then((h) => put(id, fileIndex, h, offset, bytes)) : put(id, fileIndex, handle, offset, bytes)
+    return handle instanceof Promise ? handle.then((h) => put(id, h, offset, bytes)) : put(id, handle, offset, bytes)
   }
 
   const parts = new Map<number, Map<number, Part>>()
@@ -186,7 +183,7 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
   }
   const closeParts = (id: number) => { for (const part of parts.get(id)?.values() ?? []) closePart(part) }
 
-  const readPart = (id: number, part: Part, at: number, len: number) => retry(id, () => closePart(part), () => {
+  const readPart = (id: number, fileIndex: number, part: Part, at: number, len: number) => retry(id, fileIndex, () => closePart(part), () => {
     const read = (handle: FileSystemSyncAccessHandle) => {
       const out = new Uint8Array(len)
       const got = handle.read(out, { at })
@@ -197,9 +194,9 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     return handle instanceof Promise ? handle.then(read) : read(handle)
   })
 
-  const writePart = (id: number, fileIndex: number, part: Part, at: number, bytes: Uint8Array) => retry(id, () => closePart(part), () => {
+  const writePart = (id: number, fileIndex: number, part: Part, at: number, bytes: Uint8Array) => retry(id, fileIndex, () => closePart(part), () => {
     const handle = openPart(part)
-    return handle instanceof Promise ? handle.then((h) => put(id, fileIndex, h, at, bytes)) : put(id, fileIndex, handle, at, bytes)
+    return handle instanceof Promise ? handle.then((h) => put(id, h, at, bytes)) : put(id, handle, at, bytes)
   })
 
   // only a page's read crosses a piece's start, never the engine's own requests
@@ -207,9 +204,9 @@ export const createResilientStorage = (admit?: Admit): MeasurableStorage => {
     const part = partOf(id, fileIndex)
     const main = (at: number, n: number) => guard(id, fileIndex, () => storage.read(id, fileIndex, at, n))
     if (!part || offset + len <= part.from) return main(offset, len)
-    if (offset >= part.from) return readPart(id, part, offset - part.from, len)
+    if (offset >= part.from) return readPart(id, fileIndex, part, offset - part.from, len)
     const cut = part.from - offset
-    return both(main(offset, cut), readPart(id, part, 0, len - cut), (below, above) => {
+    return both(main(offset, cut), readPart(id, fileIndex, part, 0, len - cut), (below, above) => {
       const out = new Uint8Array(len)
       out.set(below)
       out.set(above, cut)

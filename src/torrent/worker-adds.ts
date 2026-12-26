@@ -1,4 +1,4 @@
-import { get, set, del, update } from 'idb-keyval'
+import { get, set, del } from 'idb-keyval'
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 import type { Session } from 'libtorrent-wasm'
 import type { Persisted, Removal, SaveLocation } from './library'
@@ -6,7 +6,7 @@ import type { Places } from './moved-files'
 import { magnetInfoHash, sameInfoHash } from './magnet'
 import { TOTAL_KEYS, mergeTotals } from './uptime'
 import {
-  LIST_KEY, REMOVED_KEY, SHARED_ROOT, applyRemovals, cacheSavePathFor, filledMetadata, isCacheSavePath, keptChoice, mergeRemovals,
+  SHARED_ROOT, applyRemovals, cacheSavePathFor, filledMetadata, isCacheSavePath, keptChoice, mergeRemovals,
   placesKey, resumeKey, savePathFor, staysEphemeral, syncedMetadata, torrentKey, writtenKey,
 } from './library'
 import { isGrantedSavePath, isNativeSavePath, nativeSavePathFor, sourceSavePathFor } from './hybrid-storage'
@@ -23,7 +23,7 @@ import {
 import type { Message } from './worker-state'
 import { isUserPaused, setStopReason, clearStopReason, setCtrlFlag, wantPause, wantStart, run, wake, holdingUpload } from './worker-control'
 import {
-  loadList, firstList, changeList, upsertList, patchEntries, patchList, keepQueueOrder, touchUsed, keepPlaces, forgetPlaces,
+  loadList, firstList, changeList, changeRemovals, tellList, upsertList, patchEntries, patchList, keepQueueOrder, touchUsed, keepPlaces, forgetPlaces,
   forgetStored,
 } from './worker-list'
 import { switchesByHandle, totalsStored, totalsAtWrite, readingOf, storedTotals, totalsOf, setSwitches, applyEntry } from './worker-entry'
@@ -161,7 +161,7 @@ export const restoreList = async (session: Session) => {
       }
     }
     for (const e of list) await restore(e).catch((err) => { console.error('[worker] restore failed', err) })
-    if (changed) await set(LIST_KEY, list)
+    if (changed) await changeList(() => list)
   } catch (err) { console.error('[worker] restore failed', err) }
 }
 
@@ -579,12 +579,11 @@ export const addFromFile = async (session: Session, m: Message) => {
 }
 
 export const importList = async (session: Session, m: Message) => {
-  let removals: Removal[] = []
-  await update<Removal[]>(REMOVED_KEY, (prev) => (removals = mergeRemovals(prev, m.removed)))
+  const removals = await changeRemovals((prev) => mergeRemovals(prev, m.removed))
   let dropped: Persisted[] = []
   let changed = false
   const newlyPrivate: string[] = []
-  let list = await changeList((prev) => {
+  await changeList((prev) => {
     newlyPrivate.length = 0
     const applied = applyRemovals(prev, Array.isArray(m.list) ? m.list : [], removals)
     const { list } = applied
@@ -642,8 +641,7 @@ export const importList = async (session: Session, m: Message) => {
   }
   if (stoppedPatches.size) {
     await patchEntries(stoppedPatches, true)
-    list = await loadList()
     changed = true
   }
-  if (changed) post({ type: 'list', list, synced: true })
+  if (changed) tellList({ synced: true })
 }

@@ -95,6 +95,18 @@ export const untrack = (h: number) => {
   for (const kept of perHandle) kept.delete(h)
 }
 
+/** Whether the browser had no room for what this torrent last wrote. */
+export const isRefused = (h: number): boolean => {
+  const files = session?.files(h)
+  return !!files && storage?.refusedFile(files.storageIndex) !== undefined
+}
+// Firefox counts a delete a moment after it
+const FREED_MS = 1_000
+/** What stopped for want of room goes on once files are gone: its own next try can be five minutes away. */
+export const retryRefused = () => {
+  for (const h of handles) if (recovery.state(h) && isRefused(h)) recovery.retry(h, Date.now() + FREED_MS)
+}
+
 export const handleOf = (ih: string | null | undefined): number | undefined =>
   handles.find((h) => sameInfoHash(infoHashByHandle.get(h), ih))
 
