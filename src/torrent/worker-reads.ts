@@ -6,7 +6,7 @@ import { isUserPaused, isCacheIdle, clearStopReason, wake } from './worker-contr
 import { closing } from './worker-peers'
 import { resumeFromPolicy } from './worker-seeding'
 import { lastReadAt } from './worker-space'
-import { wokenByRead, activeViewers, planPastFirstRead, applyViewing, anchorSequential } from './worker-viewing'
+import { wokenByRead, activeViewers, applyViewing, anchorSequential } from './worker-viewing'
 import { postState } from './worker-report'
 
 // short, so a plan that starved a read is rewritten quickly; the longest read, (18 + 20) attempts, stays under the
@@ -43,7 +43,6 @@ export const pumpWhileWaiting = () => {
     const listed = unlisted.filter((h) => live.files(h))
     // planned here rather than on the next pass, or a seeder already sending is asked for pieces at random until then
     for (const h of listed) applyViewing(h)
-    planPastFirstRead()
     if (listed.length) postState()
   }, FAST_PUMP_MS)
 }

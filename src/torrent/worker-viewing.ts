@@ -386,30 +386,6 @@ export const activeViewers = (h: number): Viewer[] => {
   return [...watching.values()].filter((v) => !v.held && (!v.prepare || allowPrepare))
 }
 
-const headFirst = handleSet()
-
-/**
- * The pieces a first watch's first read covers, until they are all in, and null for any other plan. The band is exactly
- * those: libtorrent picks top-priority pieces in shuffled order, and the band's last piece came in before the first
- * read's own in nearly every first watch (swarm rig, 2026-11-17).
- */
-const firstReadOf = (h: number, files: TorrentFiles, active: Viewer[]): Range | null => {
-  const [only] = active
-  const file = only && files.files[only.fileIndex]
-  const read = only && file?.size && !only.bulk && !only.prepare && headFirst.has(h)
-    ? piecesOf({ ...file, pieceLength: files.pieceLength }, only.fromOffset, only.fromOffset + READ_SIZE)
-    : null
-  if (!read || allHeld(h, read)) { headFirst.delete(h); return null }
-  return read
-}
-
-export const planPastFirstRead = () => {
-  for (const h of [...headFirst]) {
-    const files = session?.files(h)
-    if (files && !firstReadOf(h, files, activeViewers(h))) applyViewing(h)
-  }
-}
-
 const canAutoParkEphemeral = (h: number) =>
   ephemeralHandles.has(h) && savePathByHandle.get(h) !== DEMO_SAVE_PATH && !isUserPaused(h) && !isUserStarted(h) && !isForced(h)
 
@@ -481,7 +457,6 @@ export const applyViewing = (h: number) => {
   }
   leftAt.delete(h)
   if (!active.length) {
-    headFirst.delete(h)
     // a page waits for the file list of a temporary one, and the queue would keep it behind three other downloads
     if (!files && canAutoParkEphemeral(h)) {
       if (setCtrlFlag(h, 'watchedPastQueue', true)) run(h)
@@ -529,7 +504,6 @@ export const applyViewing = (h: number) => {
         if (ih) void patchList(ih, { seedStopped: true }).catch(() => {})
       }
       pendingViewing.delete(h)
-      headFirst.delete(h)
       return
     }
     if (clearStopReason(h, 'seed-policy')) resumeFromPolicy(h)
@@ -550,7 +524,6 @@ export const applyViewing = (h: number) => {
     return
   }
   if (newlyWatched.delete(h)) void runStorageBudget()
-  const first = firstReadOf(h, files, active)
   const claims = active.flatMap(({ fileIndex, fromOffset, index, bulk, prepare }) => {
     const head = { fileIndex, offset: fromOffset }
     const file = files.files[fileIndex]
@@ -584,7 +557,7 @@ export const applyViewing = (h: number) => {
   if (saved) planSaves(session, h, files, active)
   const planned = saved || session.setStreamWindow(h, claims, {
     unclaimedPriority: PRIORITY.skip,
-    windowPieces: first ? first.end - first.start : windowPiecesFor(files.pieceLength),
+    windowPieces: windowPiecesFor(files.pieceLength),
     deadlineStepMs: deadlineStepMsFor(files.pieceLength, session.status(h)?.downloadRate || 3_000_000),
     deadlines: timed,
     ...(keep ? { keep } : {}),
@@ -633,8 +606,7 @@ export const watch = (viewer: string, h: number, fileIndex: number, fromOffset: 
     ...(prepare ? { prepare } : {}),
     ...(toRead ? { needs: toRead } : {}),
   })
-  if (first) { touchUsed(h); newlyWatched.add(h); headFirst.add(h) }
-  else if (was?.fromOffset !== fromOffset) headFirst.delete(h)
+  if (first) { touchUsed(h); newlyWatched.add(h) }
   if (!first && !was && !prepare && leftBehind(h).length) newlyWatched.add(h)
   // read now rather than at the next pump, which may be half a second away and from before this player
   if (prepare || preparedHandles().length) preparing = playersHeld()
@@ -673,7 +645,6 @@ export const tendViewing = (live: Session, now: number) => {
   settlePreparing()
   for (const h of [...pendingViewing]) applyViewing(h)
   syncPrepareLimits()
-  planPastFirstRead()
   for (const h of [...wokenByRead]) {
     if (waitedOn(h) || now - (lastReadAt.get(h) ?? 0) < PARK_AFTER_READ_MS) continue
     wokenByRead.delete(h)
