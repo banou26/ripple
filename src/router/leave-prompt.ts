@@ -4,6 +4,7 @@ import type { TorrentState } from '../torrent/types'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 
+import { onStandby } from '../torrent/background'
 import { runningTorrentClient } from '../torrent/client'
 import { magnetInfoHash } from '../torrent/magnet'
 import { snapshotState } from '../torrent/use-torrents'
@@ -27,8 +28,10 @@ export const useLeavePrompt = () => {
     let rows: TorrentSnapshot[] = []
     let temporary = new Set<string>()
     let owned = false
-    const look = () => setAsk(owned && rows.some((s) => TO_DOWNLOAD.has(snapshotState(s)) && !temporary.has(magnetInfoHash(s.magnet) ?? '')))
+    let standby = false
+    const look = () => setAsk(owned && !standby && rows.some((s) => TO_DOWNLOAD.has(snapshotState(s)) && !temporary.has(magnetInfoHash(s.magnet) ?? '')))
     const offs = [
+      onStandby((ready) => { standby = ready; look() }),
       client.onState((snapshots) => { rows = snapshots; look() }),
       client.onList((list) => { temporary = new Set(list.filter((e) => e.ephemeral).map((e) => e.infoHash)); look() }),
       client.onOwnership((runs) => { owned = runs; look() }),

@@ -233,3 +233,21 @@ describe('the prompt before the tab closes', () => {
     expect(holding()).toHaveLength(0)
   })
 })
+
+it('asks again when the background page goes away, including after a navigation', async () => {
+  const { announceStandby } = await import('../../src/torrent/background')
+  const tab = engine()
+  running.client = tab.client
+  tab.state(snap('a'))
+  await page()
+  await expect.poll(holding).toHaveLength(1)
+  const stop = announceStandby()
+  try {
+    await expect.poll(holding).toHaveLength(0)
+    go.to?.('/settings')
+    await expect.poll(holding).toHaveLength(0)
+  } finally {
+    stop()
+  }
+  await expect.poll(holding).toHaveLength(1)
+})

@@ -18,6 +18,7 @@
     "embed": [
       "*"
     ],
+    "backgroundRun": { "page": "/background" },
     "background": "store/background.webp",
     "cover": "store/cover.webp",
     "screenshots": [

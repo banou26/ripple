@@ -96,7 +96,7 @@ export const movedNews = (intl: IntlShape, name: string, to: SaveLocation, folde
   ? intl.formatMessage({ id: '{name} moved to {folder}', defaultMessage: '{name} moved to {folder}' }, { name, folder })
   : intl.formatMessage({ id: '{name} moved into browser storage', defaultMessage: '{name} moved into browser storage' }, { name }))
 
-const Work = () => {
+export const FolderTasks = () => {
   const intl = useIntl()
   const { torrents, list, client } = useTorrents()
   const { folder, permitted, folders, waiting } = useFolder()
@@ -250,5 +250,5 @@ const Work = () => {
 export const FolderWork = () => {
   // renders again on each page, which may be the first to make the client
   useLocation()
-  return runningTorrentClient() && <Work/>
+  return runningTorrentClient() && <FolderTasks/>
 }

@@ -25,7 +25,9 @@ import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG, CONTROL_ACTIVE_BG, CONTROL_BG, CONTROL_HOVER_BG, EMPHASIS, FOCUS_RING,
   PAGE_BG, SUNKEN_BG, SURFACE_BG, TEXT, TEXT_MUTED,
 } from '../theme'
+import { isFramed } from '../utils/framed'
 import { setupHandlers } from '../utils/pwa'
+import { BackgroundSetting } from './background'
 import { getRoutePath, Route } from './path'
 
 const style = css`
@@ -111,6 +113,14 @@ const style = css`
       background: ${CONTROL_ACTIVE_BG};
       border-color: ${BORDER_INTERACTIVE};
     }
+  }
+
+  .folder button[role='switch'] {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    text-align: start;
+    max-width: 100%;
   }
 
   .folder select {
@@ -329,6 +339,7 @@ const Settings = () => {
             </button>
           </div>
         )}
+        {!isFramed() && <BackgroundSetting/>}
         <PersistControl persist={persistence} onAsk={() => void persistence.request()}/>
         <div className="folder">
           <span id={seedingHeadingId}>{seedingLabel}</span>

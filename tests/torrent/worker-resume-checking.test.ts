@@ -74,7 +74,9 @@ it('writes no resume blob for a torrent mid-check, on a pause or a handover', as
   rig.send({ type: 'flush-resume' })
   await vi.waitFor(() => expect(engine.saved.filter((h) => h === 3)).toHaveLength(2))
 
-  expect(engine.saved).toEqual([3, 3])
+  rig.send({ type: 'save-progress', id: 8 })
+  await vi.waitFor(() => expect(rig.of('answer')).toContainEqual({ type: 'answer', id: 8 }))
+  expect(engine.saved).toEqual([3, 3, 3])
   expect(engine.store.has('ripple:resume:' + CHECKING)).toBe(false)
   expect(engine.store.has('ripple:resume:' + CHECKING_RESUME)).toBe(false)
 })

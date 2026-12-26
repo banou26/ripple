@@ -25,6 +25,7 @@ const CLAIM = {
   signed: true,
   url: ADDRESS,
   background: expect.any(String),
+  backgroundRun: { page: '/background' },
   cover: expect.any(String),
   screenshots: expect.any(Array),
   // relay sockets are checked against `<all_urls>` and BitTorrent reaches any tracker or peer, so the person allows
@@ -35,7 +36,7 @@ const CLAIM = {
   embed: ['*'],
 }
 
-it('claims the managed Ripple app, signed, with its address, store images, network and embed lists, and nothing else', () => {
+it('claims Ripple with its listing, permissions and one continuous background page', () => {
   expect(pkg.name).toBe('@banou/ripple')
   // the whole object, so a reserved key riding along is caught too; store-listing.test.ts checks the images
   expect(pkg.fkn).toEqual(CLAIM)

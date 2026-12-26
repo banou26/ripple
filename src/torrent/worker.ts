@@ -51,7 +51,7 @@ export type { PeerInfo } from './plugin-peers'
 export type { TorrentDetail, TorrentSnapshot } from './worker-report'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'save-progress', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
 
 let readyPosted = false
 
@@ -408,10 +408,11 @@ const handleMessage = async (session: Session, m: Message) => {
       recovery.retryNow(Date.now())
     } else if (m.type === 'retry') {
       recovery.retry(m.handle, Date.now())
-    } else if (m.type === 'flush-resume') {
+    } else if (m.type === 'flush-resume' || m.type === 'save-progress') {
       // answered only once saved, as the page then replaces this engine: a download that just completed would keep the
       // blob of before its first piece, and a .torrent still being added would be gone
-      await Promise.all([fileAdds, ...handles.map(saveChanged)])
+      const save = m.type === 'flush-resume' ? handles : handles.filter((h) => session.status(h)?.state === 3)
+      await Promise.all([fileAdds, ...save.map(saveChanged)])
       if (m.id !== undefined) post({ type: 'answer', id: m.id })
     } else if (m.type === 'watch') {
       // with a read length it is a reader advancing, held to a read's re-anchor test; without one, a seek

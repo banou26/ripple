@@ -1,7 +1,7 @@
 // An engine that stops as it starts makes way for another, three times at most, in whichever tab is next in line. A
 // browser test because the line is the browser's own Web Locks.
 
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { destroyTorrentClient, getTorrentClient } from '../../src/torrent/client'
 
@@ -17,7 +17,7 @@ class Engine extends EventTarget {
   terminate () {}
   say (data: unknown) { this.dispatchEvent(new MessageEvent('message', { data })) }
 }
-vi.stubGlobal('Worker', Engine)
+beforeEach(() => { Engine.started = []; vi.stubGlobal('Worker', Engine) })
 
 afterEach(() => { destroyTorrentClient(); vi.unstubAllGlobals() })
 
@@ -30,4 +30,13 @@ it('tells the page the engine stopped only once no other follows', async () => {
     Engine.started.at(-1)!.say({ type: 'fatal', message: 'the engine did not load' })
   }
   expect(told).toEqual(['the engine did not load'])
+})
+
+it('ending the background client hands the lock back before its document closes', async () => {
+  const first = getTorrentClient()
+  await expect.poll(first.owns).toBe(true)
+  destroyTorrentClient()
+  const next = getTorrentClient()
+  await expect.poll(next.owns).toBe(true)
+  expect(Engine.started).toHaveLength(2)
 })

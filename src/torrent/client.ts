@@ -727,11 +727,20 @@ export const createTorrentClient = (): EngineClient => {
   }
 }
 
+let leaveElection: (() => void) | null = null
 let stopServing: (() => void) | null = null
 let followVpn: (() => Promise<void>) | null = null
 let stopFollowingVpn: (() => void) | null = null
 
-let shared: TorrentClient | null = null
+let shared: EngineClient | null = null
+
+/**
+ * A page about to take over asks the current owner to save its progress now. A pagehide message alone can die
+ * with the worker, losing up to 15 seconds. An older owner that cannot answer still has its periodic saves.
+ */
+export const saveForHandover = async () => {
+  if (shared?.started() && !shared.owns()) await shared.ask({ type: 'save-progress' }, FLUSH_TIMEOUT).catch(() => {})
+}
 
 /** This page's client once a page has asked for it, or null; unlike {@link getTorrentClient}, never makes one. */
 export const runningTorrentClient = (): TorrentClient | null => shared
@@ -799,6 +808,7 @@ export const getTorrentClient = (): TorrentClient => {
 
   const waitForLock = () => {
     election = elect(ENGINE_LOCK)
+    leaveElection = election.abandon
     // a browser that refuses the lock has no storage for the engine either: it starts only to say so
     void election.elected.then(takeOver, takeOver)
   }
@@ -830,4 +840,6 @@ export const destroyTorrentClient = () => {
   stopServing = null
   shared?.destroy()
   shared = null
+  leaveElection?.()
+  leaveElection = null
 }

@@ -44,7 +44,7 @@ export const BROADCAST_TYPES = new Set([
 export const ENGINE_RESET = 'engine-reset'
 
 /** Awaited by the page. Answered `{ type: 'answer', id, value }` or `{ ..., error }`, to the asker alone. */
-export const ASKS = new Set(['export-start', 'export-chunk', 'import-start', 'add-trackers', 'start-many', 'torrent-detail', 'read-magnet', 'find-files'])
+export const ASKS = new Set(['save-progress', 'export-start', 'export-chunk', 'import-start', 'add-trackers', 'start-many', 'torrent-detail', 'read-magnet', 'find-files'])
 
 // Ten of the 500 ms ticks at which the leader posts state, for a busy main thread. Playwright's headless Firefox
 // throttles that tick hard, real browsers in the background do not. Too low costs little, since any later broadcast marks

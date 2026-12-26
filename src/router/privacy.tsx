@@ -4,7 +4,7 @@ import { STUN_HOST, TRACKER_HOSTS } from '../torrent/vpn-config'
 const Privacy = () => (
   <LegalDoc>
     <h1>Privacy</h1>
-    <div className="updated">Last updated 25 December 2026</div>
+    <div className="updated">Last updated 27 December 2026</div>
 
     <p>
       Ripple needs no account and runs no analytics. Used without an account, it keeps
@@ -25,6 +25,14 @@ const Privacy = () => (
     <p>
       Ripple never stores your files on FKN or on any server. Like any BitTorrent app, while a
       torrent is active it shares the pieces it has with the other peers of that torrent.
+    </p>
+
+    <h2>Background downloads</h2>
+    <p>
+      If you allow background downloads, the FKN extension keeps Ripple downloading and
+      sharing while your browser runs, even with no Ripple tab open. The same VPN and
+      seeding settings apply. The extension remembers your permission in this browser
+      for the time you choose. Stop it in Ripple&rsquo;s settings or in the extension.
     </p>
 
     <h2>Library sync when signed in</h2>

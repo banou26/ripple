@@ -14,11 +14,12 @@ import {
 } from '../torrent/vpn-setting'
 import { recordSetting, setSetting } from '../torrent/settings-sync'
 import { vpnLabels, vpnStatus } from '../torrent/vpn-status'
-import { BORDER_INTERACTIVE, EMPHASIS, FOCUS_RING, HOVER_WASH, OK, SUNKEN_BG, TEXT, TEXT_MUTED, TEXT_ON_LIGHT, WARN } from '../theme'
+import { FOCUS_RING, HOVER_WASH, OK, TEXT, TEXT_MUTED, WARN } from '../theme'
 import { confirmStyle } from './confirm-dialog'
 import { hint } from './hint'
 import { Modal } from './modal'
 import { QuotaOffer } from './quota-offer'
+import { switchTrack } from './switch-track'
 
 export type VpnSwitching = {
   /** False where the VPN cannot be switched off, which leaves only its state to draw. */
@@ -263,38 +264,7 @@ const style = css`
     }
   }
 
-  .track {
-    flex: none;
-    box-sizing: border-box;
-    inline-size: 28px;
-    block-size: 16px;
-    padding-inline: 2px;
-    display: flex;
-    align-items: center;
-    border: 1px solid ${BORDER_INTERACTIVE};
-    border-radius: 8px;
-    background: ${SUNKEN_BG};
-    transition: background 120ms ease, border-color 120ms ease;
-
-    &::after {
-      content: '';
-      inline-size: 10px;
-      block-size: 10px;
-      border-radius: 50%;
-      background: ${TEXT_MUTED};
-      transition: margin 120ms ease, background 120ms ease;
-    }
-  }
-
-  &[aria-checked='true'] .track {
-    border-color: ${EMPHASIS};
-    background: ${EMPHASIS};
-
-    &::after {
-      margin-inline-start: 12px;
-      background: ${TEXT_ON_LIGHT};
-    }
-  }
+  ${switchTrack}
 `
 
 export const VpnSwitch = ({ reachable, transport, quota }: {

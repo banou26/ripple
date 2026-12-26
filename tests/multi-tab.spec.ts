@@ -141,3 +141,16 @@ test('a tab that was not promoted still drives the engine after the handover', a
 
   await context.close()
 })
+
+test('the background address alone starts neither the interface nor a second engine', async ({ context, page }) => {
+  await context.addInitScript(recordWorkers)
+  const pkg = await (await page.request.get('/package.json')).json()
+  expect(pkg.fkn.backgroundRun).toEqual({ page: '/background' })
+  await page.goto('/background#fkn-background')
+  await page.waitForLoadState('networkidle')
+  await expect(page.locator('.mount, main, [role=dialog]')).toHaveCount(0)
+  expect(await engineWorkers(page)).toHaveLength(0)
+  await page.goto('/')
+  await expect(page.locator('main')).toBeVisible()
+  await expect.poll(() => engineWorkers(page)).toHaveLength(1)
+})

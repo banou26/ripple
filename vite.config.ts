@@ -327,7 +327,7 @@ export default defineConfig((env) => ({
     // one hooks dispatcher: any component reaching a tooltip dies on "Cannot read properties of null
     // (reading 'useState')", in the browser project only.
     include: [
-      '@fkn/lib', '@fkn/lib/react',
+      '@fkn/lib', '@fkn/lib/react', '@fkn/lib/extension',
       'react', 'react-dom', 'react-dom/client', 'react-tooltip', 'lucide-react',
       // A SECOND REASON to be on this list, and it has nothing to do with React.
       //

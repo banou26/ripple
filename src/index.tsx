@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client'
 import { startClientHost } from './client-api/host'
 import Mount from './components/mount'
 import { IntlRoot, startLanguage } from './i18n'
+import { Background } from './router/background'
+import { backgroundPage } from './torrent/background'
 import { CLIENT_ROUTE } from './sdk/protocol'
 import { PAGE_BG, TEXT } from './theme'
 import { isFramed } from './utils/framed'
@@ -82,7 +84,9 @@ const pathname = window.location.pathname
 const headlessClient = isFramed() && pathname === CLIENT_ROUTE
 if (isFramed() && (pathname === CLIENT_ROUTE || pathname === '/')) startClientHost()
 
-if (!headlessClient) {
+if (backgroundPage(window.location)) {
+  createRoot(document.createDocumentFragment()).render(<IntlRoot><Background/></IntlRoot>)
+} else if (!headlessClient) {
   const rootElem = document.body.appendChild(document.createElement('div'))
   rootElem.classList.add('mount')
   const root = createRoot(rootElem)
