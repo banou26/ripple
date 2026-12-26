@@ -859,7 +859,8 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
 
     if (gen !== accountGen) return 'stale'
     let overtaken = seqBeforeLocal !== choiceSeq
-    if (!overtaken && !sameStored(stored, res.record)) {
+    // before an apply too: it would undo what another tab recorded since the read
+    if (!overtaken && (Object.keys(res.apply).length > 0 || !sameStored(stored, res.record))) {
       await deps.writeStored((current) => {
         if (seqBeforeLocal !== choiceSeq || !sameStored(current, stored)) {
           overtaken = true
@@ -909,7 +910,9 @@ export const createSettingsSyncController = (deps: SettingsSyncDeps) => {
     if (pendingAccountSwitch) postSwitchKeys.add(key)
     const stamp = Math.max(deps.now(), lastSeenRemoteAt + 1)
     recordQueue = recordQueue.then(async () => {
-      const who = await deps.accountInfo().catch(() => null)
+      // only the VPN's record says whether somebody was signed in. FKN can take seconds to answer, and until the record is
+      // there a pass of another tab takes the value back
+      const who = key === 'vpn' ? await deps.accountInfo().catch(() => null) : null
       const activeTag = who ? await deps.tagAccount(who.name).catch(() => null) : null
       await deps.writeStored((prev) => {
         const prevEntries = prev?.entries ?? {}

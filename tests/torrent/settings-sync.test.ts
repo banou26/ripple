@@ -195,27 +195,36 @@ const makePartition = ({
   clock,
   readGate,
   writeGate,
+  accountGate,
+  storedGate,
+  disk = { local: baseLocal() },
 }: {
   cloud: { payload: Record<string, SyncedEntry> | null, state?: 'ok' | 'locked' | 'error' }
   account: { name: string | null, id?: string | null, available: boolean | null }
   clock: () => number
   readGate?: () => Promise<void>
   writeGate?: () => Promise<void>
+  accountGate?: () => Promise<void>
+  /** Between the read of the record and its answer. */
+  storedGate?: () => Promise<void>
+  /** What the browser keeps for the site, which its tabs share. */
+  disk?: { local: SettingsValues, stored?: StoredSettingsSync }
 }) => {
-  let local = baseLocal()
-  let stored: StoredSettingsSync | undefined
   const appliedPatches: Partial<SettingsValues>[] = []
   let readCalls = 0
   let writeCalls = 0
 
   const controller = createSettingsSyncController({
     vpnOffAvailable: () => true,
-    readLocal: () => ({ ...local }),
+    readLocal: () => ({ ...disk.local }),
     applyLocal: async (patch) => {
-      local = { ...local, ...patch }
+      disk.local = { ...disk.local, ...patch }
       appliedPatches.push(patch)
     },
-    accountInfo: async () => (account.name === null ? null : { id: account.id ?? null, name: account.name }),
+    accountInfo: async () => {
+      if (accountGate) await accountGate()
+      return account.name === null ? null : { id: account.id ?? null, name: account.name }
+    },
     fsAvailable: async () => account.available,
     readCloud: async (): Promise<CloudReadResult> => {
       readCalls += 1
@@ -235,23 +244,27 @@ const makePartition = ({
       cloud.payload = payload
       return 'ok'
     },
-    readStored: async () => stored,
-    writeStored: async (updater) => { stored = updater(stored) },
+    readStored: async () => {
+      const read = disk.stored
+      if (storedGate) await storedGate()
+      return read
+    },
+    writeStored: async (updater) => { disk.stored = updater(disk.stored) },
     tagAccount: async (name) => `tag:${name}`,
     now: clock,
   })
 
   const setSetting = async <K extends keyof SettingsValues>(key: K, value: SettingsValues[K]) => {
-    local = { ...local, [key]: value }
+    disk.local = { ...disk.local, [key]: value }
     return controller.recordChoice(key, value)
   }
 
   return {
     controller,
     setSetting,
-    getLocal: () => local,
-    setLocal: (patch: Partial<SettingsValues>) => { local = { ...local, ...patch } },
-    stored: () => stored,
+    getLocal: () => disk.local,
+    setLocal: (patch: Partial<SettingsValues>) => { disk.local = { ...disk.local, ...patch } },
+    stored: () => disk.stored,
     appliedPatches,
     counts: () => ({ readCalls, writeCalls }),
   }
@@ -315,6 +328,39 @@ describe('createSettingsSyncController', () => {
     expect(part.getLocal().seedingPolicy).toEqual({ ratio: 2, minutes: null })
     expect(cloud.payload?.seedingPolicy?.value).toEqual({ ratio: 2, minutes: null })
     expect(cloud.payload!.seedingPolicy!.updatedAt).toBeGreaterThan(12_000)
+  })
+
+  // a press on Table fell back to Cards (2026-12-26): the value is stored before its record, and a pass between the two undoes it
+  it('keeps a choice made in one tab while a pass of another tab is on its way', async () => {
+    let tick = 1_000
+    const gate = () => {
+      let open!: () => void
+      const opened = new Promise<void>((resolve) => { open = resolve })
+      return { wait: () => opened, open }
+    }
+    for (const slow of ['the account', 'the record']) {
+      const cloud: { payload: Record<string, SyncedEntry> | null } = { payload: { listView: { value: 'cards', updatedAt: 900 } } }
+      const account = { name: 'alice', available: true }
+      const disk = { local: baseLocal() }
+      const tabs = { cloud, account, disk, clock: () => ++tick }
+      expect(await makePartition(tabs).controller.sync()).toBe('synced')
+      const held = gate()
+      if (slow === 'the account') {
+        const choice = makePartition({ ...tabs, accountGate: held.wait }).setSetting('listView', 'table')
+        await makePartition(tabs).controller.sync()
+        held.open()
+        await choice
+      } else {
+        const chosenIn = makePartition(tabs)
+        chosenIn.setLocal({ listView: 'table' })
+        const pass = makePartition({ ...tabs, storedGate: held.wait }).controller.sync()
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        await chosenIn.controller.recordChoice('listView', 'table')
+        held.open()
+        await pass
+      }
+      expect([disk.local.listView, cloud.payload!.listView!.value], `${slow} is slow`).toEqual(['table', 'table'])
+    }
   })
 
   it('converges without looping on account switch or local/IDB mismatch, and honors signed-out / locked states', async () => {
