@@ -150,6 +150,22 @@ const typesOf = (worker: FakeWorker) => worker.posted.map((message) => message.t
 const answerFlush = (worker: FakeWorker) => worker.say({ type: 'answer', id: worker.posted.find((message) => message.type === 'flush-resume')!.id })
 const MAGNET = 'magnet:?xt=urn:btih:' + 'a'.repeat(40)
 
+it('tells a starting engine once about an unfinished copy, before handing it the file', async () => {
+  const client = getTorrentClient()
+  const [worker] = FakeWorker.made
+  if (!worker) throw new Error('no engine')
+  const live = 'c'.repeat(40)
+  const cancelled = 'd'.repeat(40)
+  client.reserveStorage(live, true)
+  client.reserveStorage(cancelled, true)
+  client.reserveStorage(cancelled, false)
+  client.addTorrentFile(new Uint8Array([1]), { created: true, savePath: '/dl/' + live })
+  worker.say({ type: 'ready' })
+  await vi.waitFor(() => expect(typesOf(worker)).toContain('add-torrent-file'))
+  const commands = worker.posted.filter((m) => m.type === 'reserve-storage' || m.type === 'add-torrent-file')
+  expect(commands).toEqual([{ type: 'reserve-storage', infoHash: live, on: true }, expect.objectContaining({ type: 'add-torrent-file' })])
+})
+
 it('reserves only the copy still being written when the next engine takes over', async () => {
   const client = getTorrentClient()
   const [first] = FakeWorker.made

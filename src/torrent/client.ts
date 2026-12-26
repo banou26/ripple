@@ -484,13 +484,13 @@ export const createTorrentClient = (): EngineClient => {
       if (!m || typeof m !== 'object') return
       rawCbs.forEach((cb) => cb(m))
       if (m.type === 'ready') {
+        // Protect the unfinished copies before the gate releases any queued adds.
+        if (!started) for (const infoHash of reserved) transport?.post({ type: 'reserve-storage', infoHash, on: true }, [])
         started = true
         resolveReady()
         gate.open()
         if (owned && hasStoredSeedingPolicy()) send({ type: 'set-seeding-policy', policy: readSeedingPolicy() })
         if (owned && knowsMobileData()) send({ type: 'wait-for-wifi', on: waitingForWifi() })
-        // a new engine holds none of this page's reservations
-        for (const infoHash of reserved) send({ type: 'reserve-storage', infoHash, on: true })
       } else if (m.type === ENGINE_RESET) {
         resetEngineState('the engine was taken over by another tab')
       } else if (m.type === 'storage-unavailable') {
@@ -696,7 +696,7 @@ export const createTorrentClient = (): EngineClient => {
     reserveStorage: (infoHash, on) => {
       if (on) reserved.add(infoHash)
       else reserved.delete(infoHash)
-      send({ type: 'reserve-storage', infoHash, on })
+      if (started) send({ type: 'reserve-storage', infoHash, on })
     },
     setTemporary: (infoHash, temporary) => send({ type: 'set-temporary', infoHash, temporary }),
     setPlan: (handle, plan) => send({ type: 'set-plan', handle, wanted: plan.wanted, firstLast: plan.firstLast === true }),
