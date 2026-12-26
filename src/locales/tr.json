@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Önce ilk ve son parçaları indir",
   "Download in sequential order": "Sıralı düzende indir",
   "Download not starting? <link>Open this page in Ripple</link>.": "İndirme başlamıyor mu? <link>Bu sayfayı Ripple'da açın</link>.",
+  "Download only over Wi-Fi?": "Yalnızca Wi-Fi ile indirilsin mi?",
   "Download rate limit": "İndirme hızı sınırı",
   "Download speed": "İndirme hızı",
   "Download speed: {speed}": "İndirme hızı: {speed}",

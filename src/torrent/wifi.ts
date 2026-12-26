@@ -1,6 +1,6 @@
-const KEY = 'ripple:wait-for-wifi'
+import { useSyncExternalStore } from 'react'
 
-export const DEFAULT_WAIT_FOR_WIFI = false
+const KEY = 'ripple:wait-for-wifi'
 
 // absent in Firefox and Safari, and with no `type` in a computer's Chrome
 const connection = () => (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection
@@ -8,20 +8,43 @@ const connection = () => (navigator as Navigator & { connection?: EventTarget & 
 /** Whether this device says which kind of network it is on, as phones do. */
 export const knowsMobileData = (): boolean => connection()?.type !== undefined
 
-/** Whether downloads and sharing are to wait for Wi-Fi while the device is on mobile data. */
-export const waitForWifi = (): boolean => {
+/** What the person said of {@link waitForWifi}, and null until they have. */
+export const saidWaitForWifi = (): boolean | null => {
   try {
-    const stored = localStorage.getItem(KEY)
-    return stored === null ? DEFAULT_WAIT_FOR_WIFI : stored === '1'
-  } catch { return DEFAULT_WAIT_FOR_WIFI }
+    const said = localStorage.getItem(KEY)
+    return said === null ? null : said === '1'
+  } catch { return null }
 }
 
-const stored = new Set<() => void>()
+/** Whether downloads and sharing are to wait for Wi-Fi while the device is on mobile data. */
+export const waitForWifi = (): boolean => saidWaitForWifi() ?? true
 
-export const storeWaitForWifi = (wait: boolean): void => {
-  try { localStorage.setItem(KEY, wait ? '1' : '0') } catch { return }
-  for (const changed of stored) changed()
+const listeners = new Set<() => void>()
+
+export const storeWaitForWifi = (wait: boolean | null): void => {
+  try {
+    if (wait === null) localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, wait ? '1' : '0')
+  } catch { return }
+  for (const changed of listeners) changed()
 }
+
+const onSaid = (changed: () => void) => {
+  // a null key is the whole storage cleared
+  const onStorage = (event: StorageEvent) => { if (event.key === KEY || event.key === null) changed() }
+  listeners.add(changed)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    listeners.delete(changed)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+// a Chromebook names its network too, and stays on Wi-Fi
+const isUnanswered = () => knowsMobileData() && matchMedia('(pointer: coarse)').matches && saidWaitForWifi() === null
+
+/** Whether this is a phone or a tablet whose person has not said yet if downloads wait for Wi-Fi. */
+export const useAsksForWifi = (): boolean => useSyncExternalStore(onSaid, isUnanswered)
 
 let onMobileData = false
 
@@ -42,15 +65,11 @@ export const onWaitingForWifi = (changed: (waiting: boolean) => void): (() => vo
     was = now
     changed(now)
   }
-  // a null key is the whole storage cleared
-  const onStorage = (event: StorageEvent) => { if (event.key === KEY || event.key === null) look() }
   const network = connection()
-  stored.add(look)
+  const offSaid = onSaid(look)
   network?.addEventListener('change', look)
-  window.addEventListener('storage', onStorage)
   return () => {
-    stored.delete(look)
+    offSaid()
     network?.removeEventListener('change', look)
-    window.removeEventListener('storage', onStorage)
   }
 }

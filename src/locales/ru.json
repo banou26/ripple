@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Скачать сперва крайние части",
   "Download in sequential order": "Загружать последовательно",
   "Download not starting? <link>Open this page in Ripple</link>.": "Загрузка не начинается? <link>Откройте эту страницу в Ripple</link>.",
+  "Download only over Wi-Fi?": "Скачивать только по Wi-Fi?",
   "Download rate limit": "Ограничение скорости загрузки",
   "Download speed": "Скорость загрузки",
   "Download speed: {speed}": "Скорость загрузки: {speed}",

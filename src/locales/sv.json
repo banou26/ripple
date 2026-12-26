@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Hämta första och sista delarna först",
   "Download in sequential order": "Hämta i sekventiell ordning",
   "Download not starting? <link>Open this page in Ripple</link>.": "Startar inte hämtningen? <link>Öppna den här sidan i Ripple</link>.",
+  "Download only over Wi-Fi?": "Hämta bara via wifi?",
   "Download rate limit": "Hämtningsgräns",
   "Download speed": "Hämtningshastighet",
   "Download speed: {speed}": "Hämtningshastighet: {speed}",

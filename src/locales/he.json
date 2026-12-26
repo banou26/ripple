@@ -122,6 +122,7 @@
   "Download first and last pieces first": "הורדת החתיכה הראשונה והאחרונה תחילה",
   "Download in sequential order": "הורדה בסדר עוקב",
   "Download not starting? <link>Open this page in Ripple</link>.": "ההורדה לא מתחילה? <link>פתחו את הדף הזה ב-Ripple</link>.",
+  "Download only over Wi-Fi?": "להוריד רק דרך Wi-Fi?",
   "Download rate limit": "מגבלת קצב הורדה",
   "Download speed": "מהירות הורדה",
   "Download speed: {speed}": "מהירות הורדה: {speed}",

@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Első és utolsó szelet letöltése először",
   "Download in sequential order": "Letöltés egymás utáni sorrendben",
   "Download not starting? <link>Open this page in Ripple</link>.": "Nem indul a letöltés? <link>Nyisd meg ezt az oldalt a Ripple-ben</link>.",
+  "Download only over Wi-Fi?": "Csak Wi-Fin töltsön le?",
   "Download rate limit": "Letöltési korlát",
   "Download speed": "Letöltési sebesség",
   "Download speed: {speed}": "Letöltési sebesség: {speed}",

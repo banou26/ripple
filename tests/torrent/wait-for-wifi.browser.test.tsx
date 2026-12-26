@@ -52,7 +52,11 @@ it('tells the engine once for each move between Wi-Fi and mobile data', async ()
   await vi.waitFor(() => expect(said).toEqual([false, true, false]))
 })
 
-it('tells an engine that starts on mobile data', async () => {
+it.each([
+  ['wants', true],
+  ['has not been asked', null],
+])('tells an engine that starts on mobile data to wait where the person %s', async (_, answer) => {
+  storeWaitForWifi(answer)
   network.type = 'cellular'
   const said = told()
   await vi.waitFor(() => expect(said).toEqual([true]))
@@ -81,6 +85,7 @@ it('says nothing for an engine in another tab, nor on a computer, which does not
 })
 
 it('has a switch in Settings on a device that names its network, and none on another', async () => {
+  storeWaitForWifi(null)
   const page = <IntlRoot><MemoryRouter><Settings/></MemoryRouter></IntlRoot>
   const phone = await render(page)
   await userEvent.click(phone.getByRole('button', { name: 'Wait for Wi-Fi' }))

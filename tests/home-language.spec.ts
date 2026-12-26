@@ -182,6 +182,12 @@ const standIns = (folder: string) => {
   storage.persisted = () => answers().persisted ? Promise.resolve(true) : native.persisted()
   storage.persist = () => answers().low ? Promise.resolve(false) : native.persist()
   permissions.query = descriptor => answers().denied ? Promise.resolve({ state: 'denied' } as PermissionStatus) : native.query(descriptor)
+  // a phone names its network, and its pointer is a finger
+  if (localStorage.getItem('spec:phone')) {
+    const matches = window.matchMedia.bind(window)
+    window.matchMedia = query => query === '(pointer: coarse)' ? { matches: true } as MediaQueryList : matches(query)
+    Object.defineProperty(navigator, 'connection', { value: Object.assign(new EventTarget(), { type: 'wifi' }) })
+  }
 }
 
 // a service worker that takes an update and never finishes, so `Updating Ripple` stays up to be read
@@ -615,7 +621,7 @@ const firstVisit = async (page: Page) => {
   await afterItsWait(page, page.locator('.sample'))
 }
 
-/** Draws what asks a storage, an account or a first visit of the browser, at `width`. */
+/** Draws what asks a storage, an account, a phone or a first visit of the browser, at `width`. */
 const smallParts = async (page: Page, width: number, browserName = 'chromium') => {
   const { words, cut, read } = walk(page, width)
   const open = async () => {
@@ -668,6 +674,12 @@ const smallParts = async (page: Page, width: number, browserName = 'chromium') =
   await expect(page.getByRole('menu')).toBeVisible()
   await read('account menu')
   await page.evaluate(() => localStorage.removeItem('spec:account'))
+
+  await page.evaluate(() => localStorage.setItem('spec:phone', '1'))
+  await open()
+  await expect(page.locator('.storage-warning.question')).toBeVisible()
+  await read('downloads over Wi-Fi')
+  await page.evaluate(() => localStorage.removeItem('spec:phone'))
 
   await firstVisit(page)
   await read('sample')
@@ -1262,9 +1274,9 @@ const WALKS: Record<string, { draw: (page: Page, width: number, browserName?: st
     // Apple ICU omits the space before narrow Arabic duration units ('4د 18ث' vs Linux ICU '4 د 18 ث')
     arabic: { count: /\d\u2069 قرينًا/u, size: /\d [كمغ]\.ب(?!\/)/u, speed: /\d [كمغ]\.ب\/ث/u, percent: /\d\u200e%/u, time: /\d\s?د \d+\s?ث/u },
   },
-  'the storage notice, the account and the sample': {
+  'the storage notice, the question about Wi-Fi, the account and the sample': {
     draw: smallParts,
-    english: ['Running out of room', 'Persistent', 'Blocked', 'Manage account', 'Add Sintel'],
+    english: ['Running out of room', 'Download only over Wi-Fi?', 'Persistent', 'Blocked', 'Manage account', 'Add Sintel'],
   },
   'the details panel': {
     draw: detailSurfaces,

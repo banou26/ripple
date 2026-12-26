@@ -122,6 +122,7 @@
   "Download first and last pieces first": "先頭と最後のピースを先にダウンロード",
   "Download in sequential order": "ピースを先頭から順番にダウンロード",
   "Download not starting? <link>Open this page in Ripple</link>.": "ダウンロードが始まりませんか？<link>このページを Ripple で開いてください</link>。",
+  "Download only over Wi-Fi?": "Wi-Fi のときだけダウンロードしますか？",
   "Download rate limit": "ダウンロード速度の制限",
   "Download speed": "ダウンロード速度",
   "Download speed: {speed}": "ダウンロード速度：{speed}",

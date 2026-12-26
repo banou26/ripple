@@ -351,7 +351,13 @@ export const style = css`
       button:last-child { flex: none; }
     }
 
-    &.offline {
+    .answers {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 8px;
+    }
+
+    &.offline, &.question {
       border-color: ${BORDER_STRONG};
 
       strong { color: ${TEXT}; }

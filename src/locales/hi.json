@@ -122,6 +122,7 @@
   "Download first and last pieces first": "पहले और आखिरी पीस पहले डाउनलोड करें",
   "Download in sequential order": "क्रम से डाउनलोड करें",
   "Download not starting? <link>Open this page in Ripple</link>.": "डाउनलोड शुरू नहीं हो रहा? <link>यह पेज Ripple में खोलें</link>।",
+  "Download only over Wi-Fi?": "सिर्फ़ वाई-फ़ाई पर डाउनलोड करें?",
   "Download rate limit": "डाउनलोड सीमा",
   "Download speed": "डाउनलोड स्पीड",
   "Download speed: {speed}": "डाउनलोड स्पीड: {speed}",

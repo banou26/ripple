@@ -236,7 +236,7 @@ const Settings = () => {
       if (next.minutes !== null) setMinutesText(String(next.minutes))
     })
     const offAdd = onSettingApplied('addDialog', setAddDialog)
-    const offWaits = onSettingApplied('waitForWifi', setWaits)
+    const offWaits = onSettingApplied('waitForWifi', () => setWaits(waitForWifi()))
     const offLoc = onSettingApplied('saveLocation', setDefaultLocation)
     return () => { offSeeding(); offAdd(); offWaits(); offLoc() }
   }, [])

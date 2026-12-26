@@ -70,6 +70,7 @@ const {
   SETTINGS_SYNC_KEY, SETTINGS_SYNC_PATH, syncSettings,
 } = await import('../../src/torrent/settings-sync')
 const { SettingsCloudSync } = await import('../../src/components/settings-cloud-sync')
+const { saidWaitForWifi } = await import('../../src/torrent/wifi')
 
 const REACHABLE_ON: Reachability = {
   listening: { tcp: '0.0.0.0:41337' },
@@ -180,6 +181,14 @@ describe('SettingsCloudSync', () => {
     } finally {
       stopVolume()
     }
+  })
+
+  // it waits until somebody answers, so what it does cannot tell whether the question still has to be asked
+  it('answers the question about Wi-Fi with what the person said on another device', async () => {
+    cloudState.files.set(SETTINGS_SYNC_PATH, JSON.stringify({ waitForWifi: { value: true, updatedAt: 1_700_000_000_000 } }))
+    expect(saidWaitForWifi()).toBeNull()
+    await syncSettings()
+    expect(saidWaitForWifi()).toBe(true)
   })
 
   it('keeps local state untouched when signed out', async () => {

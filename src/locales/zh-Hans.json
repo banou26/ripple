@@ -122,6 +122,7 @@
   "Download first and last pieces first": "先下载首尾区块",
   "Download in sequential order": "按顺序下载",
   "Download not starting? <link>Open this page in Ripple</link>.": "下载没有开始？<link>在 Ripple 中打开此页面</link>。",
+  "Download only over Wi-Fi?": "仅通过 Wi-Fi 下载吗？",
   "Download rate limit": "下载速度限制",
   "Download speed": "下载速度",
   "Download speed: {speed}": "下载速度：{speed}",

@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Λήψη των πρώτων και των τελευταίων κομματιών πρώτα",
   "Download in sequential order": "Λήψη σε διαδοχική σειρά",
   "Download not starting? <link>Open this page in Ripple</link>.": "Η λήψη δεν ξεκινά; <link>Ανοίξτε αυτή τη σελίδα στο Ripple</link>.",
+  "Download only over Wi-Fi?": "Λήψη μόνο μέσω Wi-Fi;",
   "Download rate limit": "Όριο λήψης",
   "Download speed": "Ταχύτητα λήψης",
   "Download speed: {speed}": "Ταχύτητα λήψης: {speed}",

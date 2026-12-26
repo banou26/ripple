@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Unduh bagian pertama dan terakhir lebih dulu",
   "Download in sequential order": "Unduh berurutan",
   "Download not starting? <link>Open this page in Ripple</link>.": "Unduhan tidak dimulai? <link>Buka halaman ini di Ripple</link>.",
+  "Download only over Wi-Fi?": "Unduh hanya lewat Wi-Fi?",
   "Download rate limit": "Batas unduh",
   "Download speed": "Kecepatan unduh",
   "Download speed: {speed}": "Kecepatan unduh: {speed}",

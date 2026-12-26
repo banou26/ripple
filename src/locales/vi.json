@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Tải phần đầu và phần cuối trước",
   "Download in sequential order": "Tải xuống theo thứ tự tuần tự",
   "Download not starting? <link>Open this page in Ripple</link>.": "Không bắt đầu tải xuống? <link>Mở trang này trong Ripple</link>.",
+  "Download only over Wi-Fi?": "Chỉ tải xuống qua Wi-Fi?",
   "Download rate limit": "Giới hạn tải xuống",
   "Download speed": "Tốc độ tải xuống",
   "Download speed: {speed}": "Tốc độ tải xuống: {speed}",

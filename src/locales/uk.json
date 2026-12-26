@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Спочатку завантажувати першу й останню частини",
   "Download in sequential order": "Завантажувати послідовно",
   "Download not starting? <link>Open this page in Ripple</link>.": "Завантаження не починається? <link>Відкрийте цю сторінку в Ripple</link>.",
+  "Download only over Wi-Fi?": "Завантажувати лише через Wi-Fi?",
   "Download rate limit": "Обмеження швидкості завантаження",
   "Download speed": "Швидкість завантаження",
   "Download speed: {speed}": "Швидкість завантаження: {speed}",

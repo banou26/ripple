@@ -37,7 +37,7 @@ import { filterCounts, NO_COLLAPSED, toggleCollapsed } from '../torrent/list-vie
 import { hexInfoHash, readMagnets, sameInfoHash } from '../torrent/magnet'
 import { limitNote, NO_LIMITS } from '../torrent/rate-limits'
 import { mirrorsToFolder } from '../torrent/save-location'
-import { recordRateLimitsPatch } from '../torrent/settings-sync'
+import { recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
 import { storageRelief } from '../torrent/storage-relief'
 import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { buildTorrentOptions, removalWords } from '../torrent/torrent-options'
@@ -54,6 +54,7 @@ import { useThumbnailGeneration } from '../torrent/use-thumbnails'
 import { ghostToTorrent, useTorrents } from '../torrent/use-torrents'
 import { vpnOffAvailable } from '../torrent/vpn-setting'
 import { watchHref } from '../torrent/watch'
+import { useAsksForWifi } from '../torrent/wifi'
 import { pickable, toPause, toResume, toStart, useBulkSelection } from './bulk-selection'
 import { dropTarget } from './drop-target'
 import { useFinishNotice } from './finish-notice'
@@ -587,6 +588,8 @@ const Home = () => {
 
   const hasLive = torrents.some((t) => t.state !== 'missing')
   const quota = useQuota(hasLive)
+  // not for a film that is only watched, which plays on mobile data whatever they say
+  const asksForWifi = useAsksForWifi() && torrents.some((t) => t.state !== 'missing' && !t.ephemeral)
   const syncState = useCloudBackup()
   const account = useAccount()
   const refused = torrents.some((t) => t.retry?.refused)
@@ -779,6 +782,16 @@ const Home = () => {
           persist={persistence}
           onAskPersist={() => void persistence.request()}
         />
+      )}
+
+      {asksForWifi && (
+        <div className="storage-warning surface question" role="status">
+          <strong>{intl.formatMessage({ id: 'Download only over Wi-Fi?', defaultMessage: 'Download only over Wi-Fi?' })}</strong>
+          <div className="answers">
+            <button type="button" onClick={() => void setSetting('waitForWifi', true)}>{intl.formatMessage({ id: 'Wait for Wi-Fi', defaultMessage: 'Wait for Wi-Fi' })}</button>
+            <button type="button" onClick={() => void setSetting('waitForWifi', false)}>{intl.formatMessage({ id: 'Use mobile data', defaultMessage: 'Use mobile data' })}</button>
+          </div>
+        </div>
       )}
 
       {/* before the first torrent too, for the VPN's switch: one more header item would put the header on two rows at the

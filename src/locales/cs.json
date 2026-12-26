@@ -122,6 +122,7 @@
   "Download first and last pieces first": "Stáhnout nejprve první a poslední část",
   "Download in sequential order": "Stahovat postupně",
   "Download not starting? <link>Open this page in Ripple</link>.": "Stahování nezačíná? <link>Otevřete tuto stránku v Ripple</link>.",
+  "Download only over Wi-Fi?": "Stahovat jen přes Wi-Fi?",
   "Download rate limit": "Limit stahování",
   "Download speed": "Rychlost stahování",
   "Download speed: {speed}": "Rychlost stahování: {speed}",

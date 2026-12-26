@@ -14,6 +14,7 @@ import { DEMO_SEEDED_KEY } from '../../src/torrent/constants'
 import { GROUPS_KEY, createGroup } from '../../src/torrent/groups'
 import { EMPTY_LIST_ORDER, LIST_ORDER_KEY, currentListOrder, saveListOrder } from '../../src/torrent/list-order'
 import { LIST_COLLAPSED_KEY, LIST_EXPANDED_GROUPS_KEY, LIST_FILTER_KEY, LIST_SORT_KEY } from '../../src/torrent/list-view'
+import { saidWaitForWifi, storeWaitForWifi } from '../../src/torrent/wifi'
 import { showEnglish, showIn } from '../i18n/show-in'
 import { engineDouble, entry, snapshot } from '../plugins/engine-double'
 
@@ -70,7 +71,14 @@ const forget = async () => {
 }
 beforeEach(async () => { await forget(); engine = engineDouble(real); quota = null })
 // the page keeps what was searched for who comes back to it
-afterEach(async () => { await field.fill(''); engine.client.destroy(); await forget() })
+afterEach(async () => {
+  await field.fill('')
+  engine.client.destroy()
+  await forget()
+  vi.restoreAllMocks()
+  storeWaitForWifi(null)
+  Reflect.deleteProperty(navigator, 'connection')
+})
 
 const HEADLINE = 'Download. Stream.In your browser.'
 const headline = () => document.querySelector('main h1')?.textContent
@@ -115,6 +123,38 @@ it.each([
   engine.say({ type: 'state', torrents: NAMES.map((name, i) => ({ ...snapshot({ handle: i + 1, magnet: magnetOf(name) }), ...(name === 'Delta' && { recovery, ...why }) })) })
   await expect.poll(notices).toHaveLength(1)
   expect(notices()[0]).toMatch(said)
+})
+
+/** A device that names its network, as phones do, with a finger or a mouse for a pointer. */
+const deviceWith = (pointer: 'coarse' | 'fine', type: string | undefined) => {
+  const matches = window.matchMedia.bind(window)
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => (query === '(pointer: coarse)' ? { matches: pointer === 'coarse' } as MediaQueryList : matches(query)))
+  Object.defineProperty(navigator, 'connection', { configurable: true, value: Object.assign(new EventTarget(), { type }) })
+}
+
+it.each([['Wait for Wi-Fi', true], ['Use mobile data', false]])('asks once on a phone whether downloads wait for Wi-Fi, answered "%s"', async (answer, waits) => {
+  deviceWith('coarse', 'wifi')
+  const { leave, comeBack } = await open()
+  expect(notices()).toEqual(['Download only over Wi-Fi?Wait for Wi-FiUse mobile data'])
+  press(answer, '.storage-warning')
+  await expect.poll(notices).toEqual([])
+  expect(saidWaitForWifi()).toBe(waits)
+  await leave()
+  await comeBack()
+  await expect.poll(rows).toContain('Alpha')
+  expect(notices()).toEqual([])
+})
+
+it.each([
+  ['on a Chromebook', () => { deviceWith('fine', 'wifi') }, NAMES],
+  ['on a phone that does not name its network', () => { deviceWith('coarse', undefined) }, NAMES],
+  ['on a phone where the person said so', () => { deviceWith('coarse', 'wifi'); storeWaitForWifi(true) }, NAMES],
+  ['on a phone that has nothing but a film somebody watched', () => { deviceWith('coarse', 'wifi') }, ['Bravo']],
+])('does not ask that %s', async (_, given, here) => {
+  given()
+  await open({}, here)
+  await expect.poll(rows).toContain('Bravo')
+  expect(notices()).toEqual([])
 })
 
 const USED_UP: Partial<QuotaStatus> = { premium: false, throttled: true, bytesPerSecond: 1_048_576 }
