@@ -24,6 +24,13 @@ export const fasterTime = (times = 10) => {
 export const jumpingTime = () => {
   vi.useFakeTimers()
   vi.setTimerTickMode('nextTimerAsync')
+  // a hash is made outside this thread, and the clock would jump on by minutes before it is there
+  const digest = crypto.subtle.digest.bind(crypto.subtle)
+  let hashing = 0
+  crypto.subtle.digest = async (algorithm, data) => {
+    if (!hashing++) vi.setTimerTickMode('manual')
+    try { return await digest(algorithm, data) } finally { if (!--hashing) vi.setTimerTickMode('nextTimerAsync') }
+  }
   vi.waitFor = async (look, options) => {
     const { timeout = 1_000, interval = 50 } = typeof options === 'number' ? { timeout: options } : options ?? {}
     for (const end = Date.now() + timeout; ; await new Promise((resolve) => setTimeout(resolve, interval))) {
