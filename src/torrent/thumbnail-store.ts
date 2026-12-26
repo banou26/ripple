@@ -32,8 +32,8 @@ type Entry = {
 const entries = new Map<string, Entry>()
 const listeners = new Set<() => void>()
 const queue: (() => Promise<void>)[] = []
+const batches = new Set<Set<string>>()
 let running = false
-let engine = 0
 
 const announce = () => listeners.forEach((listener) => listener())
 
@@ -42,7 +42,7 @@ const pump = async () => {
   if (running) return
   running = true
   try {
-    while (queue.length) await queue.shift()!()
+    while (queue.length) await queue.shift()?.()
   } finally {
     running = false
   }
@@ -56,10 +56,22 @@ export const subscribeThumbnails = (listener: () => void) => {
 export const thumbnailFor = (infoHash: string | undefined): string | null =>
   (infoHash ? entries.get(infoHash)?.url ?? null : null)
 
+/** A removal during a disk or account read drops the key from every batch still in flight. */
+export const withThumbnailBatch = async (hashes: string[], work: (kept: ReadonlySet<string>) => Promise<void>) => {
+  const kept = new Set(hashes)
+  batches.add(kept)
+  try {
+    await work(kept)
+  } finally {
+    batches.delete(kept)
+  }
+}
+
 export const forgetThumbnail = async (infoHash: string) => {
   const entry = entries.get(infoHash)
   if (entry?.url) URL.revokeObjectURL(entry.url)
   entries.delete(infoHash)
+  for (const kept of batches) kept.delete(infoHash)
   announce()
   await del(key(infoHash)).catch(() => {})
 }
@@ -69,7 +81,6 @@ export const forgetThumbnail = async (infoHash: string) => {
  * with another film's picture.
  */
 export const restartThumbnails = () => {
-  engine++
   queue.length = 0
   for (const [infoHash, { url }] of entries) if (!url) entries.delete(infoHash)
 }
@@ -188,11 +199,12 @@ type Job = {
   handle: number
   source: ThumbnailSource
   ranges: () => [number, number][]
-  fraction: number
+  pending: Entry
 }
 
 const run = async (client: TorrentClient, paths: LibavPaths, job: Job) => {
-  const asked = engine
+  // A removal, engine change or picture from another device retires the job even if the hash is added again.
+  if (entries.get(job.infoHash) !== job.pending) return
   const make = async () => {
     const raw = job.source.kind === 'image'
       ? await imageBlob(client, job.handle, job.source, job.ranges)
@@ -200,8 +212,8 @@ const run = async (client: TorrentClient, paths: LibavPaths, job: Job) => {
     return raw && shrinkThumbnail(raw)
   }
   const blob = await make().catch(() => null)
-  if (asked !== engine) return
-  remember(job.infoHash, blob, job.fraction)
+  if (entries.get(job.infoHash) !== job.pending) return
+  remember(job.infoHash, blob, job.pending.triedAt)
   // a miss is not cached: the bytes are usually just not there yet
   if (blob) await set(key(job.infoHash), blob).catch(() => {})
 }
@@ -217,30 +229,32 @@ export const considerThumbnails = (
   for (const snapshot of snapshots) {
     const infoHash = magnetInfoHash(snapshot.magnet)
     if (!infoHash || !snapshot.files) continue
+    const entry = entries.get(infoHash)
+    if (entry?.loading || entry?.url || (entry && entry.triedAt >= 1)) continue
 
     const files = snapshot.files.files.map((file, index) => ({ name: file.path, size: file.size, index, pad: file.pad }))
     // an image nobody fetches, as beside the one film watched out of its pack, leaves the picture to the film
     const fetching = !snapshot.ephemeral && snapshot.status?.state === 3
-    const held = (index: number) => rangeIsDownloaded(downloadedByteRanges(snapshot, index), 0, files[index]!.size)
-    const source = pickThumbnailSource(files, eligible ?? ((index) => fetching || !isImage(files[index]!.name) || held(index)))
+    const source = pickThumbnailSource(files, eligible ?? ((index) => {
+      const file = files[index]
+      return !!file && (fetching || !isImage(file.name) || rangeIsDownloaded(downloadedByteRanges(snapshot, index), 0, file.size))
+    }))
     if (!source) continue
 
     const ranges = downloadedByteRanges(snapshot, source.index)
     const fraction = downloadedFraction(ranges, source.size)
 
-    const entry = entries.get(infoHash)
-    if (entry?.loading) continue
-    if (entry?.url) continue
-    if (entry && (entry.triedAt >= 1 || fraction < Math.min(1, entry.triedAt + RETRY_AFTER_FRACTION))) continue
+    if (entry && fraction < Math.min(1, entry.triedAt + RETRY_AFTER_FRACTION)) continue
 
     const enough = source.kind === 'image'
       ? rangeIsDownloaded(ranges, 0, source.size)
       : rangeIsDownloaded(ranges, 0, Math.min(MIN_HEAD_BYTES, source.size))
     if (!enough) continue
 
-    entries.set(infoHash, { url: entry?.url ?? null, triedAt: fraction, loading: true })
+    const pending = { url: null, triedAt: fraction, loading: true }
+    entries.set(infoHash, pending)
     const handle = snapshot.handle
-    queue.push(() => run(client, paths, { infoHash, handle, source, ranges: () => ranges, fraction }))
+    queue.push(() => run(client, paths, { infoHash, handle, source, ranges: () => ranges, pending }))
   }
   void pump()
 }
@@ -253,12 +267,16 @@ export const saveCustomThumbnail = async (cacheKey: string, blob: Blob): Promise
 }
 
 export const loadCachedThumbnails = async (infoHashes: string[]) => {
-  const asked = infoHashes.filter((infoHash) => !entries.has(infoHash))
-  const blobs = await getMany<Blob | undefined>(asked.map(key)).catch(() => [])
-  for (const [i, infoHash] of asked.entries()) {
-    const blob = blobs[i]
-    // another job may have finished while this awaited
-    if (blob && !entries.get(infoHash)?.url) entries.set(infoHash, { url: URL.createObjectURL(blob), triedAt: 1, loading: false })
-  }
-  announce()
+  const asked = infoHashes.filter((infoHash) => !thumbnailFor(infoHash))
+  if (!asked.length) return
+  await withThumbnailBatch(asked, async (kept) => {
+    const blobs = await getMany<Blob | undefined>(asked.map(key)).catch(() => [])
+    for (const [i, infoHash] of asked.entries()) {
+      const blob = blobs[i]
+      if (blob && kept.has(infoHash) && !thumbnailFor(infoHash)) {
+        entries.set(infoHash, { url: URL.createObjectURL(blob), triedAt: 1, loading: false })
+      }
+    }
+    announce()
+  })
 }

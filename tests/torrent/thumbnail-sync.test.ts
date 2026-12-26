@@ -66,7 +66,8 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
 
 const local = new Set<string>()
 const loaded: string[][] = []
-vi.mock('../../src/torrent/thumbnail-store', () => ({
+vi.mock('../../src/torrent/thumbnail-store', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../src/torrent/thumbnail-store')>(),
   thumbnailFor: (infoHash: string) => (local.has(infoHash) ? 'blob:' + infoHash : null),
   loadCachedThumbnails: async (hashes: string[]) => { loaded.push(hashes) },
 }))
@@ -126,6 +127,14 @@ describe('carrying thumbnails between devices', () => {
     expect(store.get('ripple:thumb:bb')).toBeInstanceOf(Blob)
     // and told the store, or the row would not show it until the next reload
     expect(loaded).toEqual([['bb']])
+  })
+
+  it('does not send a picture straight back to the device it came from', async () => {
+    cloudFiles.set(await pathOf('bb'), new Uint8Array([1, 2, 3]))
+    await syncThumbnails(['bb'])
+    local.add('bb')
+    await syncThumbnails(['bb'])
+    expect(pictureWrites()).toEqual([])
   })
 
   it('never downloads over a picture this device already has', async () => {

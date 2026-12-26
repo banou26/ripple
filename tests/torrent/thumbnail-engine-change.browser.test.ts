@@ -4,13 +4,13 @@
 import type { TorrentSnapshot } from '../../src/torrent/client'
 import type { Transport, TransportHost } from '../../src/torrent/engine-protocol'
 
-import { delMany } from 'idb-keyval'
+import { delMany, getMany, setMany } from 'idb-keyval'
 import { afterAll, expect, it, vi } from 'vitest'
 import { renderHook } from 'vitest-browser-react'
 
 import { createTorrentClient } from '../../src/torrent/client'
 import { thumbnailKey } from '../../src/torrent/library'
-import { thumbnailFor } from '../../src/torrent/thumbnail-store'
+import { forgetThumbnail, loadCachedThumbnails, thumbnailFor } from '../../src/torrent/thumbnail-store'
 import { useThumbnailGeneration } from '../../src/torrent/use-thumbnails'
 
 // a picture is the film's own first bytes, and the first film's takes until the test lets it end
@@ -93,4 +93,43 @@ it.each([
   expect(shown).toEqual(FILMS)
   await hook.unmount()
   client.destroy()
+})
+
+it.each(['removed', 'restored'] as const)('discards the running and queued previews when their pictures are %s', async (change) => {
+  const hashOf = (film: string) => film.charCodeAt(0).toString(16).padStart(39, '0') + (change === 'removed' ? '3' : '4')
+  made.push(...FILMS.map(hashOf))
+  const hashes = ['A', 'B'].map(hashOf)
+  const keys = hashes.map(thumbnailKey)
+  const gate = Promise.withResolvers<void>()
+  decoder.first = gate.promise
+  const client = createTorrentClient()
+  const running = engine(hashOf, 1)
+  client.useTransport(running.transport, true)
+  const hook = await renderHook(() => useThumbnailGeneration(client))
+  try {
+    running.ready()
+    running.state()
+    await vi.waitFor(() => expect(decoder.first).toBeNull())
+    if (change === 'removed') {
+      await Promise.all(hashes.map(forgetThumbnail))
+    } else {
+      await setMany(keys.map((key) => [key, new Blob(['from another device'])]))
+      await loadCachedThumbnails(hashes)
+    }
+    gate.resolve()
+    // The third film is last in the queue. Its picture proves both earlier jobs have ended.
+    await vi.waitFor(() => expect(thumbnailFor(hashOf('C'))).not.toBeNull())
+    const stored = await getMany<Blob | undefined>(keys)
+    const seen = await Promise.all(hashes.map(async (hash) => {
+      const url = thumbnailFor(hash)
+      return url ? (await fetch(url)).text() : undefined
+    }))
+    const expected = hashes.map(() => change === 'removed' ? undefined : 'from another device')
+    expect(seen).toEqual(expected)
+    for (const [index, blob] of stored.entries()) expect(await blob?.text()).toBe(expected[index])
+  } finally {
+    gate.resolve()
+    await hook.unmount()
+    client.destroy()
+  }
 })

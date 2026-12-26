@@ -4,7 +4,7 @@ import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import { isUnreadable } from './cloud-errors'
 import { thumbnailKey } from './library'
-import { loadCachedThumbnails, thumbnailFor } from './thumbnail-store'
+import { loadCachedThumbnails, thumbnailFor, withThumbnailBatch } from './thumbnail-store'
 
 // One object per torrent and not a field on the library list: that is one json document rewritten on every change, and
 // each picture would add about 8 kB to it. A file's contents are sealed but its name is not, so a picture is named by an
@@ -90,15 +90,16 @@ const push = async (infoHash: string, name: string): Promise<boolean> => {
   return true
 }
 
-const pull = async (infoHash: string, name: string): Promise<boolean> => {
+const pull = async (infoHash: string, name: string, kept: ReadonlySet<string>): Promise<boolean> => {
   const bytes = bytesOf(await cloudFs.promises.readFile(thumbPath(name)))
-  if (!bytes.byteLength) return false
+  if (!bytes.byteLength || !kept.has(infoHash) || thumbnailFor(infoHash)) return false
   await set(thumbnailKey(infoHash), new Blob([bytes], { type: 'image/webp' }))
+  await rememberPushed(name)
   return true
 }
 
 /** Moves pictures stored under their info hash to their opaque name, and deletes those of torrents not in the library. */
-const clearLegacy = async (library: Set<string>) => {
+const clearLegacy = async (library: ReadonlySet<string>) => {
   const files = await cloudFs.promises.readdir(LEGACY_DIR)
   for (const file of files.slice(0, PER_PASS)) {
     const path = `${LEGACY_DIR}/${file}`
@@ -120,12 +121,14 @@ const clearLegacy = async (library: Set<string>) => {
  * A few at a time, both ways. A picture under its opaque name is deleted only by `forgetSyncedThumbnails`: that this
  * device has none does not say that nobody should.
  */
-export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
-  if (!legacyCleared) await clearLegacy(new Set(infoHashes)).catch(() => {})
-  if (!infoHashes.length) return
+export const syncThumbnails = (infoHashes: string[]): Promise<void> => withThumbnailBatch(infoHashes, syncBatch)
+
+const syncBatch = async (kept: ReadonlySet<string>) => {
+  if (!legacyCleared) await clearLegacy(kept).catch(() => {})
+  if (!kept.size) return
   const key = await keyFor().catch(() => null)
   if (!key) return
-  const names = new Map(await Promise.all(infoHashes.map(async (h) => [h, await nameOf(key, h)] as const)))
+  const names = new Map(await Promise.all([...kept].map(async (h) => [h, await nameOf(key, h)] as const)))
 
   // a name whose torrent left the library is dropped, so adding it again uploads it again
   const current = new Set(names.values())
@@ -146,12 +149,12 @@ export const syncThumbnails = async (infoHashes: string[]): Promise<void> => {
 
   const pulled: string[] = []
   for (const [infoHash, name] of toPull.slice(0, PER_PASS)) {
-    if (await pull(infoHash, name).catch(() => false)) pulled.push(infoHash)
+    if (kept.has(infoHash) && await pull(infoHash, name, kept).catch(() => false)) pulled.push(infoHash)
   }
-  if (pulled.length) await loadCachedThumbnails(pulled).catch(() => {})
+  if (pulled.length) await loadCachedThumbnails(pulled.filter((hash) => kept.has(hash))).catch(() => {})
 
   for (const [infoHash, name] of toPush.slice(0, PER_PASS)) {
-    await push(infoHash, name).catch(() => {})
+    if (kept.has(infoHash)) await push(infoHash, name).catch(() => {})
   }
 }
 
