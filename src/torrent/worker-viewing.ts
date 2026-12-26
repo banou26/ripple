@@ -33,6 +33,12 @@ import {
 export const wokenByRead = handleSet()
 const PARK_AFTER_READ_MS = 5_000
 
+// When each torrent's last viewer went. A temporary one is parked a moment later: the next episode is often another file of
+// it, opened as the last one goes, and a park closes every connection (2026-12-26: a swarm had them back after 0.6 to
+// 1.8 s, a friend in the browser after 4 to 6 s, or not within 45).
+const leftAt = byHandle<number>()
+const PARK_AFTER_LEFT_MS = 1_000
+
 // Priorities ride in resume data, so a torrent saved while one file streamed comes back with the others skipped. The
 // pump writes its own once the layout lands, unless a viewer has planned a window by then.
 export const needsPriorityReset = handleSet()
@@ -148,7 +154,7 @@ const exported = (h: number) => (exporting.get(h)?.until ?? 0) > Date.now()
 // every attempt, so it would never arrive
 const trickle = (h: number) => {
   const w = windows.get(h)
-  const on = !!w && !waitedOn(h) && shouldTrickle(allHeld(h, w.ahead), roomLeft(), w.chunkBytes)
+  const on = !waitedOn(h) && (leftAt.has(h) || (!!w && shouldTrickle(allHeld(h, w.ahead), roomLeft(), w.chunkBytes)))
   if (on === trickling.has(h)) return
   if (on) trickling.add(h); else trickling.delete(h)
   session?.setDownloadLimit(h, downloadLimitOf(h) ?? 0)
@@ -467,9 +473,15 @@ export const applyViewing = (h: number) => {
   // a handle the engine no longer has: left in pendingViewing it would be retried on every pump for good
   if (!handles.includes(h)) { viewers.delete(h); pendingViewing.delete(h); return }
   const active = activeViewers(h)
+  const files = session.files(h)
+  if (!active.length && files && canAutoParkEphemeral(h) && Date.now() - (leftAt.get(h) ?? 0) < PARK_AFTER_LEFT_MS) {
+    trickle(h)
+    pendingViewing.add(h)
+    return
+  }
+  leftAt.delete(h)
   if (!active.length) {
     headFirst.delete(h)
-    const files = session.files(h)
     // a page waits for the file list of a temporary one, and the queue would keep it behind three other downloads
     if (!files && canAutoParkEphemeral(h)) {
       if (setCtrlFlag(h, 'watchedPastQueue', true)) run(h)
@@ -499,7 +511,6 @@ export const applyViewing = (h: number) => {
     } else releaseHold(h)
     return
   }
-  const files = session.files(h)
   if (files) resolveAutoViewers(h, files)
   if (files && (isSeedStopped(h) || (
     isCacheIdle(h)
@@ -672,7 +683,7 @@ export const unwatch = (matches: (viewer: string) => boolean) => {
     let changed = false
     for (const viewer of [...watching.keys()]) if (matches(viewer)) { watching.delete(viewer); changed = true }
     if (!watching.size) { viewers.delete(h); if (changed) { touchUsed(h); released = true } }
-    if (changed) applyViewing(h)
+    if (changed) { leftAt.set(h, Date.now()); applyViewing(h) }
   }
   settlePreparing()
   syncPrepareLimits()

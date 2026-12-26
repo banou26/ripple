@@ -17,6 +17,7 @@ const engine = vi.hoisted(() => ({
   registered: new Set<number>(),
   paused: new Set<number>(),
   log: [] as string[],
+  limits: [] as number[],
   // a read at this offset waits for the test to let it go, as one waiting on its pieces does
   slow: { at: -1, go: () => {} },
 }))
@@ -57,7 +58,7 @@ vi.mock('libtorrent-wasm', async () => {
       // libtorrent's check clears a pause itself
       forceRecheck: (h: number) => { engine.paused.delete(h); engine.log.push('recheck') },
       saveResumeData: async () => new Uint8Array([1]),
-      setDownloadLimit: () => {},
+      setDownloadLimit: (_: number, limit: number) => { engine.limits.push(limit) },
       setUploadLimit: () => {},
       clearStreamWindow: () => {},
       prioritizePieces: () => {},
@@ -136,9 +137,17 @@ it('leaves it to a player that came meanwhile', async () => {
   rig.send({ type: 'watch', viewer: 'player:1', handle: 1, fileIndex: 1, fromOffset: 0 })
   await quiet()
   expect(engine.log.slice(5)).toEqual(['resume'])
+  // another file of it opened as this one goes, as an embedder opens the next episode: a park between the two closes every
+  // connection. Meanwhile it takes no speed from a torrent opened instead
+  const limits = engine.limits.length
+  rig.send({ type: 'unwatch', viewer: 'player:1' })
+  rig.send({ type: 'watch', viewer: 'player:1', handle: 1, fileIndex: 0, fromOffset: 0 })
+  await quiet()
+  expect(engine.log.slice(5)).toEqual(['resume'])
+  expect(engine.limits.slice(limits)).toEqual([16 * 1024, 0])
   // the player going is what parks it then
   rig.send({ type: 'unwatch', viewer: 'player:1' })
-  await vi.waitFor(() => expect(engine.log.slice(5)).toEqual(['resume', 'pause']))
+  await vi.waitFor(() => expect(engine.log.slice(5)).toEqual(['resume', 'pause']), { timeout: 2_000 })
   expect([...rig.of('worker-error'), ...rig.of('error')]).toEqual([])
 }, 20_000)
 
@@ -147,7 +156,7 @@ it('parks it again though a read of a player that has left still waits', async (
   engine.slow.at = 26 * MiB
   rig.send({ type: 'read', id: 'abandoned', handle: 1, fileIndex: 1, offset: 26 * MiB, len: 64 * 1024, viewer: 'player:2' })
   rig.send({ type: 'unwatch', viewer: 'player:2' })
-  await vi.waitFor(() => expect(engine.log.slice(7)).toEqual(['resume', 'pause']))
+  await vi.waitFor(() => expect(engine.log.slice(7)).toEqual(['resume', 'pause']), { timeout: 2_000 })
   expect((await read('one more save', 1, 28 * MiB)).type).toBe('read-result')
   expect(engine.log.slice(7)).toEqual(['resume', 'pause', 'resume'])
   await vi.waitFor(() => expect(engine.log.slice(7)).toEqual(['resume', 'pause', 'resume', 'pause']), { timeout: 8_000 })
@@ -175,7 +184,7 @@ it('leaves it running when the person pauses and resumes it while a Save reads',
   // a player coming and going parks it again first
   rig.send({ type: 'watch', viewer: 'player:3', handle: 1, fileIndex: 1, fromOffset: 0 })
   rig.send({ type: 'unwatch', viewer: 'player:3' })
-  await vi.waitFor(() => expect(engine.log.slice(13)).toEqual(['pause']))
+  await vi.waitFor(() => expect(engine.log.slice(13)).toEqual(['pause']), { timeout: 2_000 })
   engine.slow.at = 14 * MiB
   rig.send({ type: 'read', id: 'paused save', handle: 1, fileIndex: 1, offset: 14 * MiB, len: 64 * 1024 })
   await vi.waitFor(() => expect(engine.log.slice(13)).toEqual(['pause', 'resume']))
