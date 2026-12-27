@@ -8,9 +8,13 @@ import { expect, test } from './offline'
 
 const MAGNET = 'input[aria-label="Add a magnet link, or search"]'
 
-test('the GitHub icon opens the repository and the build still links to its commit', async ({ page }) => {
+test('the footer links to Discord, the GitHub repository and the build commit', async ({ page }) => {
   await page.goto('/')
   const footer = page.getByRole('contentinfo')
+  const discord = footer.getByRole('link', { name: 'Banou’s Apps on Discord', exact: true })
+  await expect(discord).toHaveAttribute('href', 'https://discord.gg/ng6MtBRjUV')
+  await expect(discord).toHaveAttribute('target', '_blank')
+  await expect(discord).toHaveAttribute('rel', /\bnoreferrer\b/)
   const repo = footer.getByRole('link', { name: 'GitHub', exact: true })
   await expect(repo).toHaveAttribute('href', 'https://github.com/banou26/ripple')
   await expect(repo).toHaveAttribute('target', '_blank')
@@ -21,6 +25,8 @@ test('the GitHub icon opens the repository and the build still links to its comm
     await footer.scrollIntoViewIfNeeded()
     await expect(repo.locator('svg')).toBeInViewport({ ratio: 1 })
     await repo.click({ trial: true })
+    await expect(discord.locator('svg')).toBeInViewport({ ratio: 1 })
+    await discord.click({ trial: true })
   }
 })
 

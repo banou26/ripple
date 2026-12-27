@@ -1087,12 +1087,11 @@ export const style = css`
       gap: 4px;
     }
 
-    .github {
+    .community, .github {
       display: grid;
       place-items: center;
       width: 24px;
       height: 24px;
-      margin-inline-start: -4px;
       border-radius: 4px;
 
       &:focus-visible { outline: 2px solid ${FOCUS_RING}; }
