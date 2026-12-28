@@ -11,7 +11,7 @@ const MAGNET = 'input[aria-label="Add a magnet link, or search"]'
 test('the footer links to Discord, the GitHub repository and the build commit', async ({ page }) => {
   await page.goto('/')
   const footer = page.getByRole('contentinfo')
-  const discord = footer.getByRole('link', { name: 'Banou’s Apps on Discord', exact: true })
+  const discord = footer.getByRole('link', { name: 'The Orange Room on Discord', exact: true })
   await expect(discord).toHaveAttribute('href', 'https://discord.gg/ng6MtBRjUV')
   await expect(discord).toHaveAttribute('target', '_blank')
   await expect(discord).toHaveAttribute('rel', /\bnoreferrer\b/)

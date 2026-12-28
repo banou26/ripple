@@ -9,7 +9,7 @@ import { formatLimit } from '../torrent/rate-limits'
 
 // a brand and a build, the same in every language
 const GITHUB = 'GitHub'
-const DISCORD = 'Banou’s Apps on Discord'
+const DISCORD = 'The Orange Room on Discord'
 const INVITE = 'https://discord.gg/ng6MtBRjUV'
 const REPOSITORY = 'https://github.com/banou26/ripple'
 const BUILD = `v${__APP_VERSION__} · ${__COMMIT_HASH__.slice(0, 7)}`
