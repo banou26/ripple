@@ -35,6 +35,24 @@ const handlers = { onToggle: noop, onSave: noop, onSaveZip: noop, onStart: noop,
 
 afterEach(async () => { await showEnglish(); await page.viewport(1280, 720) })
 
+it('leaves the same space for the peer count across plural forms', async () => {
+  const counts = [0, 1, 2, 3, 11, 100, 101, 102, 103, 111, 999]
+  for (const [path, words] of Object.entries(CATALOGUES)) {
+    const language = path.replace(/.*\/|\.json/g, '')
+    await showIn(language, words)
+    const screen = await render(
+      <IntlRoot><MemoryRouter><div css={style}><main>
+        {counts.map((peers) => <TorrentRow key={peers} t={row({ peers }, peers)} {...handlers}/>)}
+      </main></div></MemoryRouter></IntlRoot>,
+    )
+    const labels = [...screen.container.querySelectorAll('.meta .peers')]
+    expect(labels).toHaveLength(counts.length)
+    const widths = labels.map((label) => label.getBoundingClientRect().width)
+    expect.soft(new Set(widths).size, `${language} widths ${widths.join(', ')}`).toBe(1)
+    await screen.unmount()
+  }
+}, 60_000)
+
 // A finger lands where the eye saw the button a moment before. On a phone 7 of 321 presses on Watch, made right after an add,
 // opened the details: "Queued" had become "Downloading", and the buttons had gone to the next line (2026-12-24).
 it('a row keeps its buttons where they are while its download starts and goes on, in every language and width', async () => {

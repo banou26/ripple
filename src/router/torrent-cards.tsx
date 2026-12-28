@@ -221,6 +221,8 @@ const MissingRow = ({
 export const WIDEST_SPEEDS = [999.9, 999.9e3, 999.9e6, 999.95e6, 9.99e9]
 const WIDEST_SIZES = [999.9, 999.9e3, 999.9e6, 999.99e9, 999.99e12]
 const WIDEST_TIMES = [59, 3599, 3_599_940]
+// The longest digit count for each plural form in the catalogues. In Arabic, one peer can be wider than 999.
+const WIDEST_PEERS = [0, 1, 2, 101, 103, 999]
 
 /** One per line, as data-room takes them. */
 export const room = (write: (figure: number) => string, figures: number[]) => figures.map(write).join('\n')
@@ -240,7 +242,7 @@ const rowFigures = (intl: IntlShape, size: number, chosen?: number) => {
       pair: room(pair, WIDEST_SIZES),
       down: room(down, WIDEST_SPEEDS),
       up: room(up, WIDEST_SPEEDS),
-      peers: peers(999),
+      peers: room(peers, WIDEST_PEERS),
       left: room((seconds) => left(fmtEta(seconds)), WIDEST_TIMES),
     },
   }
