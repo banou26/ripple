@@ -449,7 +449,8 @@ describe('the watch route', () => {
     const { showEnglish, showIn } = await import('../i18n/show-in')
     const catalogues = import.meta.glob<Record<string, string>>('../../src/locales/*.json', { import: 'default', eager: true })
     const languages = [['en', null], ...Object.entries(catalogues).map(([path, catalogue]) => [path.match(/([^/]+)\.json$/)![1]!, catalogue] as const)] as const
-    const { snapshot } = withSwarm(ORDINARY, 8054, 10_400_000)
+    const playing = withSwarm(ORDINARY, 8054, 10_400_000)
+    const { snapshot } = playing
     const states: Record<string, PlayerTorrent['snapshot']> = {
       downloading: snapshot!,
       seeding: { ...snapshot!, status: { ...snapshot!.status!, state: 5 } },
@@ -463,21 +464,23 @@ describe('the watch route', () => {
     const seen = new Set<string>()
     state.reachable = VPN_ON
     try {
-      for (const [language, catalogue] of languages) {
-        await (catalogue ? showIn(language, catalogue) : showEnglish())
-        for (const width of [360, 480, 560, 768, 960]) {
-          const screen = await mount({ width, height: 720 }, WITH_LINKS)
+      // Keep the player and its reader alive across language changes. Only the viewport needs a new layout.
+      for (const width of [360, 480, 560, 768, 960]) {
+        const screen = await mount({ width, height: 720 }, WITH_LINKS)
+        for (const [language, catalogue] of languages) {
+          await (catalogue ? showIn(language, catalogue) : showEnglish())
           for (const [name, played] of Object.entries(states)) {
-            state.current = torrent({ snapshot: played })
+            state.current = { ...playing, snapshot: played }
             await screen.rerender(await watching(WITH_LINKS))
             await expect.element(screen.getByTestId('peers')).toBeInTheDocument()
+            if (name === 'downloading') expect(screen.getByTestId('torrent-state').element().textContent).toBe(catalogue?.Downloading ?? 'Downloading')
             cut.push(...[...screen.container.querySelectorAll('.media-information .item > span')]
               .filter((span) => span.getClientRects().length && span.scrollWidth > span.clientWidth)
               .map((span) => `${language} at ${width}px, ${name}: ${span.textContent}`))
             if (language === 'en' && width === 960) seen.add(screen.getByTestId('media-information').element().textContent)
           }
-          await screen.unmount()
         }
+        await screen.unmount()
       }
     } finally { await showEnglish() }
     expect(languages).toHaveLength(27)
