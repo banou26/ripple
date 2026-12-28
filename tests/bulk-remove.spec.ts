@@ -256,33 +256,35 @@ test('a card paused under the pointer keeps its heading until the pointer leaves
   await expect(page.getByRole('heading', { name: 'Downloading 1' })).toBeVisible()
 })
 
-/*
- * libtorrent checks one torrent at a time and starts the next at most once a second, so the last of six made back to
- * back reads Checking for a few seconds before its check begins. Its Pause, pressed from the bar in the first frame it
- * reads Checking, lands then and stops the check where it is, and that torrent has to read Paused, with a Resume on its
- * row and in the bar, or nothing can ever start it again. Of four, the last was checked before the press in one run of
- * six in Firefox, which makes them more slowly (2026-12-23).
- */
+// Hold the first check at its first read. Making several files quickly cannot keep the last one queued on a busy runner.
 const pauseBeforeCheck = async (page: Page, prefix: string) => {
-  const names = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((n) => `${prefix}.${n}.bin`)
-  const name = names.at(-1)!
+  const first = `${prefix}.First.bin`
+  const name = `${prefix}.Waiting.bin`
   await prepare(page)
+  const worker = page.waitForEvent('worker', (w) => /\/assets\/worker-/.test(w.url()))
   await page.goto('/')
-  await make(page, await filesFor(names))
-
-  await tickOf(page)(name).check({ timeout: 120_000 })
-  await page.waitForFunction((name) => {
-    const row = [...document.querySelectorAll('.torrent')].find((r) => r.textContent?.includes(name))
-    const pause = document.querySelector<HTMLButtonElement>('.bulk-bar button[aria-label="Pause"]')
-    if (row?.querySelector('.badge')?.textContent !== 'Checking' || !pause || pause.disabled) return false
-    pause.click()
-    return true
-  }, name, { timeout: 60_000, polling: 'raf' })
+  const check = await (await worker).evaluateHandle((first) => {
+    const files = FileSystemFileHandle.prototype as FileSystemFileHandle & { createSyncAccessHandle: (this: FileSystemFileHandle) => Promise<unknown> }
+    const open = files.createSyncAccessHandle
+    const { promise, resolve } = Promise.withResolvers<void>()
+    let waiting = false
+    files.createSyncAccessHandle = async function () {
+      if (this.name === first) { waiting = true; await promise }
+      return open.call(this)
+    }
+    return { waiting: () => waiting, release: () => { files.createSyncAccessHandle = open; resolve() } }
+  }, first)
+  await make(page, await filesFor([first, name]))
+  await expect.poll(() => check.evaluate((file) => file.waiting()), { timeout: 30_000 }).toBe(true)
 
   const row = page.locator('.torrent', { hasText: name })
+  await tickOf(page)(name).check({ timeout: 120_000 })
+  await expect(badgeOf(page)(name)).toHaveText('Checking', { timeout: 30_000 })
+  await page.locator('.bulk-bar').getByRole('button', { name: 'Pause', exact: true }).click()
   await expect(badgeOf(page)(name)).toHaveText('Paused', { timeout: 30_000 })
   // the control: nothing of it checked yet, so the pause did land before the check ran
   await expect(row).toContainText('0 B /')
+  await check.evaluate((file) => file.release())
   return { name, row }
 }
 
