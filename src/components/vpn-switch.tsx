@@ -121,7 +121,7 @@ const warningStyle = css`
 
     .actions {
       flex-direction: row;
-      margin-top: 10px;
+      margin-top: 8px;
 
       button {
         width: auto;

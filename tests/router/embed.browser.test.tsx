@@ -1004,6 +1004,9 @@ describe('the VPN switch on /watch', () => {
         await expect.poll(() => warning(screen)).not.toBeNull()
         const card = warning(screen)!
         expect(card.querySelectorAll('p'), language).toHaveLength(2)
+        const [cancel, off] = [...card.querySelectorAll('.actions button')].map((button) => button.getBoundingClientRect())
+        expect(cancel!.top, language).toBe(off!.top)
+        expect(off!.bottom, language).toBeLessThanOrEqual(card.getBoundingClientRect().bottom)
         // drawn inside the player, which stays left to right, it reads in the page's direction
         expect(getComputedStyle(card).direction, language).toBe(['ar', 'he'].includes(language) ? 'rtl' : 'ltr')
         if (card.scrollHeight > card.clientHeight) scrolls.push(`${language}: ${card.scrollHeight}px in ${card.clientHeight}px`)
