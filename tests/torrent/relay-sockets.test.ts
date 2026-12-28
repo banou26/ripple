@@ -129,7 +129,6 @@ it('hands out nothing of the relay once it was closed, and what it hands out fai
   expect([...fkn.held]).toEqual([])
 })
 
-// with the VPN off: FKN Desktop gives the person's own connection, and every browser refuses it
 describe('over the person\'s own connection', () => {
   const PEER = { host: '198.51.100.20', port: 6881 }
   const refusal = (sockets: ReturnType<typeof ownSockets>) => new Promise<{ code?: string }>((resolve) => { sockets.net.connect(PEER).on('error', resolve) })
@@ -186,6 +185,28 @@ describe('over the person\'s own connection', () => {
     expect(sockets.open()).toBe(true)
     sockets.net.connect(PEER)
     expect(connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a pending retry when the engine closes, even if a bind is still in flight', async () => {
+    vi.useFakeTimers()
+    const fkn = relay({ refuse: true })
+    const sockets = ownSockets(fkn)
+    const refused = vi.fn()
+    const bind = () => {
+      const socket = sockets.dgram.createSocket('udp4')
+      socket.on('error', refused)
+      socket.bind(0)
+    }
+    bind()
+    await vi.advanceTimersByTimeAsync(10)
+    bind()
+    const closed = sockets.close()
+    await vi.advanceTimersByTimeAsync(5_100)
+    await closed
+    sockets.retryWhileSearching(Date.now())
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(refused).not.toHaveBeenCalled()
+    expect(fkn.held.size).toBe(0)
   })
 
   it('tells the engine at once of a socket it had and lost', async () => {

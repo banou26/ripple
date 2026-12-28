@@ -1,6 +1,4 @@
-// With the VPN off none of FKN's servers is behind the engine: in a browser every peer is a WebRTC peer the page connects,
-// found through trackers opened with the browser's own WebSocket, and in FKN Desktop the engine has the person's own
-// connection beside them.
+// With the VPN off the page connects WebRTC peers itself. FKN Desktop can also supply device sockets.
 import { expect, it, vi } from 'vitest'
 
 import { installWorkerGlobals } from '../utils/worker-rig'
@@ -23,7 +21,7 @@ const engine = vi.hoisted(() => ({
   own: [] as Record<string, unknown>[],
 }))
 
-// before the worker starts: 130 s pass in this file, on the worker's own timers
+// Install before the worker starts its own timers.
 vi.useFakeTimers()
 const rig = installWorkerGlobals({ estimate: async () => ({ usage: 0, quota: 10 * 1024 ** 3 }), name: 'direct' })
 
@@ -78,7 +76,7 @@ vi.mock('idb-keyval', () => {
 })
 
 type Given = {
-  dgram: { createSocket: (type: string) => { bind: (port: number) => void } }
+  dgram: { createSocket: (type: string) => { bind: (port: number) => void, on: (event: string, listener: () => void) => void } }
   dnsLookup: (name: string, options: object) => Promise<unknown>
   reserveListenPort: boolean
   storage: unknown
@@ -224,6 +222,62 @@ it('lists the WebSocket trackers of the inspected torrent after libtorrent\'s ow
 it('answers a page that waits for the resume data to be written', async () => {
   rig.send({ type: 'flush-resume', id: 41 })
   await vi.waitFor(() => expect(rig.of('answer')).toEqual([{ type: 'answer', id: 41 }]))
+})
+
+const refuseDevice = () => {
+  const { dgram } = engine.created[0] as Given
+  const socket = dgram.createSocket('udp4')
+  const heard = vi.fn()
+  socket.on('error', heard)
+  socket.bind(0)
+  for (const listener of engine.udp.get('error')!) listener()
+  return heard
+}
+
+it('retries a refused device socket early only while looking for peers', async () => {
+  engine.peers = 1
+  const waiting = refuseDevice()
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(waiting).not.toHaveBeenCalled()
+  engine.peers = 0
+  await vi.advanceTimersByTimeAsync(500)
+  expect(waiting).toHaveBeenCalledOnce()
+
+  const next = refuseDevice()
+  await vi.advanceTimersByTimeAsync(4_999)
+  expect(next).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(501)
+  expect(next).toHaveBeenCalledOnce()
+
+  engine.paused = true
+  const paused = refuseDevice()
+  await vi.advanceTimersByTimeAsync(59_999)
+  expect(paused).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(paused).toHaveBeenCalledOnce()
+  expect(waiting).toHaveBeenCalledOnce()
+  expect(next).toHaveBeenCalledOnce()
+  engine.paused = false
+})
+
+it('also checks for a device while reading a magnet before adding it', async () => {
+  engine.paused = true
+  const waiting = refuseDevice()
+  await vi.advanceTimersByTimeAsync(6_000)
+  expect(waiting).not.toHaveBeenCalled()
+  rig.send({ type: 'read-magnet', id: 91, magnet: `magnet:?xt=urn:btih:${'b'.repeat(40)}` })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(waiting).toHaveBeenCalledOnce()
+  expect(lastState().torrents).toHaveLength(1)
+
+  await vi.advanceTimersByTimeAsync(130_000)
+  expect(rig.of('answer')).toContainEqual(expect.objectContaining({ id: 91, error: expect.any(String) }))
+  const idle = refuseDevice()
+  await vi.advanceTimersByTimeAsync(6_000)
+  expect(idle).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(54_000)
+  expect(idle).toHaveBeenCalledOnce()
+  engine.paused = false
 })
 
 it('says it runs on the person\'s own connection once FKN Desktop gave it a socket, and then calls a download with nobody stalled', async () => {

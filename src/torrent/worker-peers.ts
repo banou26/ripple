@@ -6,7 +6,7 @@ import { NO_INBOUND, countInbound } from './inbound'
 import type { WebrtcPeers } from './webrtc-peers'
 import { WEBRTC_PEERS } from './vpn-config'
 import { directPeers, relayPeers } from './webrtc-peers'
-import { vpn, sockets, transport, session, plugins, handles, byHandle, recovery, post, ephemeralHandles, planByHandle, viewers } from './worker-state'
+import { vpn, sockets, deviceSockets, transport, session, plugins, handles, byHandle, recovery, post, ephemeralHandles, planByHandle, viewers } from './worker-state'
 import { isStoppedOnPurpose, run } from './worker-control'
 import { reading } from './worker-magnet'
 import { activeViewers } from './worker-viewing'
@@ -111,6 +111,7 @@ export const observeSwarms = (live: Session, now: number) => {
       }
     }
   }
+  if (reading.size || noPeersSince.size) deviceSockets?.retryWhileSearching(now)
   for (const { handle, reason } of recovery.due(now)) {
     // a stalled one is stopped first, as that makes libtorrent announce to its trackers again
     if (reason === 'stalled') live.pauseTorrent(handle)

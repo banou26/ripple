@@ -5,10 +5,11 @@ import { offlineHost } from 'libtorrent-wasm'
 
 const CLOSE_MS = 1_000
 const ASK_AGAIN_MS = 60_000
+const SEARCHING_MS = 5_000
 
 /** Any of FKN's servers. In FKN Desktop, a call that names none may leave over the person's own connection. */
 const FKN_SERVERS = { relay: {} }
-/** The person's own connection and none of FKN's servers. FKN Desktop gives it, and a browser refuses it. */
+/** The person's own connection, including a browser paired with FKN Desktop, and none of FKN's servers. */
 const OWN_CONNECTION = { relay: { id: 'device' } }
 
 type Host = { net: any, dgram: any, lookup: any }
@@ -82,14 +83,14 @@ export const relaySockets = ({ net, dgram, lookup }: Host = FKN, way: { relay: o
 export type RelaySockets = ReturnType<typeof relaySockets>
 
 /**
- * The same with the VPN off, over the person's own connection. Nothing says beforehand whether FKN gives it, so the
- * engine's UDP socket is the question. While it is refused, nothing else is asked for, and the engine hears of it a minute
- * later, when it asks again: in FKN Desktop the person can pick one of FKN's servers, and take their own connection back.
+ * With the VPN off, only a successful UDP bind tells us the device connection is available.
+ * Delay a refused bind before the engine tries again. Its retry also restarts peer discovery.
  */
 export const ownSockets = (host: Host = FKN) => {
   const sockets = relaySockets(host, OWN_CONNECTION)
   const nothing = offlineHost()
-  let refused = false, open = false
+  let refused = false, open = false, closed = false
+  const pending = new Map<() => void, { after: number, timer: ReturnType<typeof setTimeout> }>()
 
   const createSocket = (type: string | object) => {
     const socket = sockets.dgram.createSocket(type)
@@ -98,9 +99,16 @@ export const ownSockets = (host: Host = FKN) => {
     socket.on('close', () => { if (up) open = false })
     return {
       on: (event: string, listener: (...args: unknown[]) => void) => socket.on(event, event !== 'error' ? listener : (error: unknown) => {
+        if (closed) return
         if (up) { listener(error); return }
         refused = true
-        setTimeout(listener, ASK_AGAIN_MS, error)
+        const retry = () => {
+          clearTimeout(timer)
+          pending.delete(retry)
+          listener(error)
+        }
+        const timer = setTimeout(retry, ASK_AGAIN_MS)
+        pending.set(retry, { after: Date.now() + SEARCHING_MS, timer })
       }),
       bind: (...args: unknown[]) => socket.bind(...args),
       // each datagram sent on a socket that was refused would be a rejection nobody hears
@@ -120,6 +128,15 @@ export const ownSockets = (host: Host = FKN) => {
     },
     dgram: { createSocket },
     lookup: async (name: string, options?: object) => refused ? undefined : sockets.lookup(name, options),
-    close: sockets.close,
+    /** The person can pick This computer while a download or magnet is already waiting. */
+    retryWhileSearching: (now: number) => {
+      for (const [retry, { after }] of pending) if (now >= after) retry()
+    },
+    close: () => {
+      closed = true
+      for (const { timer } of pending.values()) clearTimeout(timer)
+      pending.clear()
+      return sockets.close()
+    },
   }
 }
