@@ -198,6 +198,36 @@ test('closing the tab asks first while a torrent of one\'s own downloads, and no
   expect(asked).toEqual(['beforeunload'])
 })
 
+test('the Android background check sees a temporary download, but closing its tab asks nothing', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'FKN on Android uses Chromium')
+  await page.addInitScript(probeEngine)
+  await openAtOffer(page)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 16)' })
+    Object.assign(document.documentElement.dataset, { fknExtension: 'true', fknExtensionAbi: '10', fknExtensionOps: 'backgroundRun' })
+  })
+  const row = await addSample(page)
+  await expect(row.locator('.temp')).toBeVisible()
+  await queueStarted(page)
+  const busy = () => page.evaluate(() => {
+    const event = document.createEvent('BeforeUnloadEvent')
+    event.initEvent('beforeunload', false, true)
+    window.dispatchEvent(event)
+    return event.defaultPrevented || event.returnValue !== ''
+  })
+  await expect.poll(busy).toBe(true)
+  await row.getByRole('button', { name: 'Pause' }).click()
+  await expect.poll(busy).toBe(false)
+  await row.getByRole('button', { name: 'Resume' }).click()
+  await expect.poll(busy).toBe(true)
+
+  const asked: string[] = []
+  page.on('dialog', (dialog) => { asked.push(dialog.type()); void dialog.accept() })
+  await page.close({ runBeforeUnload: true })
+  await expect.poll(() => page.isClosed()).toBe(true)
+  expect(asked).toEqual([])
+})
+
 test('closing the tab asks from another of its pages too, which the engine goes on downloading behind', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ripple:demo-seeded', '1'))
   await page.addInitScript(probeEngine)

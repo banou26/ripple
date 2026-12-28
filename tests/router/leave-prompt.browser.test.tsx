@@ -19,6 +19,9 @@ vi.mock('../../src/torrent/client', async (actual) => ({ ...await actual<object>
 const reload = { going: false }
 vi.mock('../../src/utils/reload', () => ({ reloadingPage: () => reload.going }))
 
+const background = vi.hoisted(() => vi.fn(() => ({ status: 'ok', operations: ['backgroundRun'] })))
+vi.mock('@fkn/lib/extension', async (actual) => ({ ...await actual<object>(), readExtensionHandshake: background }))
+
 const { useLeavePrompt } = await import('../../src/router/leave-prompt')
 
 /** A client that replays what it last said to each new listener, as the real one does. */
@@ -77,6 +80,7 @@ const holding = () => {
 }
 
 beforeEach(() => {
+  background.mockReset()
   framed.value = false
   running.client = null
   reload.going = false
@@ -178,6 +182,60 @@ describe('the prompt before the tab closes', () => {
     expect(holding()).toHaveLength(0)
     tab.list(entry('a'), entry('b'))
     await expect.poll(holding, { message: 'once added for good, it counts' }).toHaveLength(1)
+  })
+
+  it('tells FKN on Android about temporary downloads without asking on a real close', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16)')
+    const tab = engine()
+    running.client = tab.client
+    // The worker can report a temporary download before the library entry arrives.
+    tab.state(snap('a', {}, { ephemeral: true }))
+    await page()
+    const busy = () => {
+      const event = document.createEvent('BeforeUnloadEvent')
+      event.initEvent('beforeunload', false, true)
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    await expect.poll(busy).toBe(true)
+    const confirmsClose = () => {
+      const preventDefault = vi.fn()
+      holding()[0]?.({ isTrusted: true, preventDefault } as unknown as Event)
+      return preventDefault.mock.calls.length > 0
+    }
+    expect(confirmsClose()).toBe(false)
+    tab.list(entry('a', { ephemeral: true }))
+    tab.state(snap('a'), snap('b'))
+    await expect.poll(confirmsClose, { message: 'a regular download still needs confirmation' }).toBe(true)
+    tab.state(snap('a'))
+    await expect.poll(confirmsClose).toBe(false)
+    reload.going = true
+    expect(busy()).toBe(false)
+    reload.going = false
+
+    tab.state(snap('a', { paused: true, autoManaged: false }))
+    await expect.poll(busy, { message: 'the player left this temporary download parked' }).toBe(false)
+    tab.state(snap('a', { paused: true, autoManaged: false }, { waitsForWifi: true }))
+    await expect.poll(busy).toBe(true)
+    tab.state(snap('a', {}, { userPaused: true }))
+    await expect.poll(busy).toBe(false)
+    tab.state(snap('a', { paused: true, autoManaged: true }))
+    await expect.poll(busy, { message: 'the download will start when its turn comes' }).toBe(true)
+    tab.state(snap('a', { state: 5 }))
+    await expect.poll(holding).toHaveLength(0)
+  })
+
+  it('leaves a temporary download alone on Android without background support', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 16)')
+    background.mockReturnValue({ status: 'ok', operations: [] })
+    const tab = engine()
+    running.client = tab.client
+    tab.list(entry('a', { ephemeral: true }))
+    tab.state(snap('a'))
+    await page()
+    expect(holding()).toHaveLength(0)
+    tab.state(snap('a'), snap('b'))
+    await expect.poll(holding).toHaveLength(1)
   })
 
   it('asks only in the tab that runs the engine, whose closing stops it', async () => {

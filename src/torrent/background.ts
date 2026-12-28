@@ -8,15 +8,18 @@ import { hasWebLocks } from './engine-protocol'
 export const backgroundPage = ({ pathname, hash }: Pick<Location, 'pathname' | 'hash'>) =>
   pathname === '/background' && hash === '#fkn-background'
 
+export const supportsBackgroundRun = () => {
+  const host = readExtensionHandshake()
+  return hasWebLocks() && host.status === 'ok' && host.operations?.includes('backgroundRun') === true
+}
+
 /** The extension owns the choice. Null until an extension serving this operation has answered. */
 export const useBackgroundRun = () => {
   const [running, setRunning] = useState<boolean | null>(null)
   const latest = useRef(0)
   const refresh = useCallback(async () => {
     const read = ++latest.current
-    const host = readExtensionHandshake()
-    const available = hasWebLocks() && host.status === 'ok' && host.operations?.includes('backgroundRun')
-    const on = available ? await getBackgroundRun() : null
+    const on = supportsBackgroundRun() ? await getBackgroundRun() : null
     if (read === latest.current) setRunning(on)
   }, [])
 

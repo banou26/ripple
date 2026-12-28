@@ -4,23 +4,36 @@ import type { TorrentState } from '../torrent/types'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 
-import { onStandby } from '../torrent/background'
+import { onStandby, supportsBackgroundRun } from '../torrent/background'
 import { runningTorrentClient } from '../torrent/client'
 import { magnetInfoHash } from '../torrent/magnet'
+import { pauseLanded } from '../torrent/recovery'
 import { snapshotState } from '../torrent/use-torrents'
 import { askBeforeLeaving } from '../utils/ask-before-leaving'
 import { isFramed } from '../utils/framed'
 
 const TO_DOWNLOAD = new Set<TorrentState>(['downloading', 'retrying', 'queued', 'waiting'])
 
+const leaveMode = (rows: TorrentSnapshot[], temporary: Set<string>) => {
+  let activeTemporary = false
+  for (const row of rows) {
+    const state = snapshotState(row)
+    if (!TO_DOWNLOAD.has(state)) continue
+    // The first snapshot can beat the list to the page. A change from Keep to Temporary can arrive in the other order.
+    if (!row.ephemeral && !temporary.has(magnetInfoHash(row.magnet) ?? '')) return 'confirm'
+    // A cache parked after playback also reads Queued, but the engine will never start it on its own.
+    if (state !== 'queued' || !pauseLanded(row.status)) activeTemporary = true
+  }
+  return activeTemporary && navigator.userAgent.includes('Android') && supportsBackgroundRun() ? 'background' : null
+}
+
 /**
- * Has the browser ask before the tab closes while a torrent the person added still has to download, unless the engine runs
- * on in another tab. The listener is there only while that holds: one alone keeps a page out of some browsers'
- * back-forward cache. Never in a frame, whose closing is the page's around it.
+ * Only the tab that would stop a download answers beforeunload. A kept download may prompt on close. A temporary one
+ * only answers Android's background check. Remove the listener when idle so the browser can cache the page.
  */
 export const useLeavePrompt = () => {
   const { key } = useLocation()
-  const [ask, setAsk] = useState(false)
+  const [mode, setMode] = useState<ReturnType<typeof leaveMode>>(null)
   useEffect(() => {
     // a page makes the client as it renders, so it is looked for again after each navigation
     const client = runningTorrentClient()
@@ -29,7 +42,7 @@ export const useLeavePrompt = () => {
     let temporary = new Set<string>()
     let owned = false
     let standby = false
-    const look = () => setAsk(owned && !standby && rows.some((s) => TO_DOWNLOAD.has(snapshotState(s)) && !temporary.has(magnetInfoHash(s.magnet) ?? '')))
+    const look = () => setMode(owned && !standby ? leaveMode(rows, temporary) : null)
     const offs = [
       onStandby((ready) => { standby = ready; look() }),
       client.onState((snapshots) => { rows = snapshots; look() }),
@@ -41,5 +54,5 @@ export const useLeavePrompt = () => {
     return () => { for (const off of offs) off() }
   }, [key])
 
-  useEffect(() => (ask ? askBeforeLeaving() : undefined), [ask])
+  useEffect(() => (mode ? askBeforeLeaving(mode) : undefined), [mode])
 }
