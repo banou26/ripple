@@ -46,7 +46,7 @@ const played = (magnet: string | undefined, named: number | undefined) => ({
   handle: null as number | null,
   /** Set once the running engine knows the torrent's files, which is when it can be read from. */
   readable: null as number | null,
-  waiting: new Set<(handle: number) => void>(),
+  waiting: new Set<(handle: number | undefined) => void>(),
   /** How many engines it has been through. */
   engines: 0,
   /** How many reads playback asked for, so only the last one is asked again. */
@@ -139,6 +139,9 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     })
     return () => {
       own.reads.abort()
+      for (const answer of own.waiting) answer(undefined)
+      own.waiting.clear()
+      own.windows.clear()
       off()
       offReset()
       offUnavailable()
@@ -154,7 +157,11 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
   const fileIndex = playedFile(named, currentSnapshot)
 
   const held = () => own.readable ?? new Promise<number>((resolve, reject) => {
-    const listed = (handle: number) => { clearTimeout(timer); resolve(handle) }
+    const listed = (handle: number | undefined) => {
+      clearTimeout(timer)
+      if (handle === undefined) reject(own.reads.signal.reason)
+      else resolve(handle)
+    }
     const timer = setTimeout(() => { own.waiting.delete(listed); reject(new Error('torrent not ready')) }, ENGINE_CHANGE_MS)
     own.waiting.add(listed)
   })
@@ -173,9 +180,11 @@ export const usePlayerTorrent = (magnet: string | undefined, named: number | und
     for (;;) {
       own.reads.signal.throwIfAborted()
       const handle = await held()
+      own.reads.signal.throwIfAborted()
       const engine = own.engines
       try {
         const u8 = await client.read(handle, fileIndex, offset, clamped, prioritize, viewerRef.current, own.reads.signal, true)
+        own.reads.signal.throwIfAborted()
         const buf = u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength
           ? u8.buffer
           : u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)

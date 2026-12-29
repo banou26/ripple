@@ -225,6 +225,36 @@ describe('a read across a change of engine', () => {
 
   afterEach(() => { vi.useRealTimers() })
 
+  it('ends both readers waiting on the next engine as soon as the player closes', async () => {
+    listeners.read.mockReset()
+    const screen = await render(<Reader />)
+    listed(7)
+    listeners.reset()
+    const stopped: string[] = []
+    for (const read of [reader.read, reader.readQuiet]) {
+      void read(0, 20).catch((error: DOMException) => stopped.push(error.name))
+    }
+    await screen.unmount()
+    await expect.poll(() => stopped).toEqual(['AbortError', 'AbortError'])
+    expect(listeners.read).not.toHaveBeenCalled()
+  })
+
+  it('keeps preview and volume reads out of the playback window and drops cached bytes on close', async () => {
+    listeners.read.mockReset().mockImplementation(answer)
+    const screen = await render(<Reader />)
+    listed(7)
+    await reader.read(0, 20)
+    listeners.watch.mockClear()
+    for (const offset of [0, 100, 200, 300]) await reader.readQuiet(offset, 10)
+    expect(listeners.watch).not.toHaveBeenCalled()
+    expect(listeners.read.mock.calls.map((call) => call[4])).toEqual([true, false, false, false, false])
+    expect(new Uint8Array(await reader.read(4, 8))).toEqual(new Uint8Array(8).fill(7))
+    expect(listeners.read).toHaveBeenCalledTimes(5)
+    expect(listeners.watch).toHaveBeenCalledWith('player', 7, 0, 4, 8)
+    await screen.unmount()
+    await expect(reader.read(4, 8)).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('asks the next engine for a read the engine was replaced under, and for one asked in between', async () => {
     listeners.read.mockReset()
     const screen = await render(<Reader />)
