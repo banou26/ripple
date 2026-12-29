@@ -68,8 +68,8 @@ const requests: string[] = []
 // The site is built by a fixture, once per worker. Behind a beforeAll Playwright hands a file's tests out in one block per
 // worker, and the walks, the longest and the first here, all went to the same one.
 const test = offline.extend<object, { site: void }>({
-  site: [async ({}, use) => {
-    dir = mkdtempSync(join(tmpdir(), 'ripple-home-'))
+  site: [async ({ browserName }, use) => {
+    dir = mkdtempSync(join(tmpdir(), `ripple-home-${browserName}-`))
     await build({
       configFile: join(ROOT, 'vite.config.ts'),
       root: ROOT,
@@ -439,7 +439,7 @@ const walk = (page: Page, width: number, root = 'body') => {
   const languages = [PSEUDO, ...LANGUAGES, PSEUDO]
   const words: Record<string, string[]> = Object.fromEntries(languages.map(language => [language, []]))
   const cut: string[] = []
-  const read = async (surface: string, { shown = page as Shown, within = root, sentence = '' } = {}) => {
+  const read = async (surface: string, { shown = page, within = root, sentence = '' }: { shown?: Shown, within?: string, sentence?: string } = {}) => {
     const seen = await shown.evaluate(async ([languages, root, sentence]) => {
       const { showLanguage, wordsOf, cutOff } = window as unknown as Own
       const seen: { language: string, words: string[], cut: string[] }[] = []
@@ -1429,11 +1429,12 @@ test.describe('in every language', () => {
   })
 })
 
-// on Settings since RIPPLE-130, reached from the library's gear in the page, so the engine the library made runs on
+// Only Chromium exposes the network type with the test browsers' launch settings.
+const englishSettings = (browserName: string) =>
+  ['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Drive', 'Storage', 'Seeding', 'Auto-save']
+
 test.describe('the Language setting', () => {
   const select = (page: Page) => page.locator('main .folder').first().locator('select')
-  // Chromium names its network with the experimental features it is started with here, as only a phone's does otherwise
-  const labels = async (page: Page) => (await page.locator('main .folder > span').allTextContents()).slice(0, 3)
   /** The engine's workers, each with whether it was ended: a thumbnail's libav workers come and go on their own. */
   const engines = (page: Page) => page.evaluate(() => (window as unknown as { workers: () => { url: string, ended: boolean }[] }).workers()
     .filter(({ url }) => !url.includes('libav')))
@@ -1447,14 +1448,13 @@ test.describe('the Language setting', () => {
     return tags
   }
 
-  // of the browsers here, only Chromium names its network, which the line for mobile data needs
   test('in an English browser the page stays English, fetches no catalogue, and offers Automatic first', async ({ page, browserName }) => {
     const tags = fetched(page)
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
     await toSettings(page)
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    await expect.poll(() => labels(page)).toEqual(['Language', 'On add', browserName === 'chromium' ? 'Mobile data' : 'Storage'])
+    await expect(page.locator('main .folder > span')).toHaveText(englishSettings(browserName))
     await expect(select(page)).toHaveValue('')
     await expect(select(page).locator('option').first()).toHaveText('Automatic (English)')
     expect(tags).toEqual([])
@@ -1471,7 +1471,10 @@ test.describe('the Language setting', () => {
     await toSettings(page)
     await select(page).selectOption('fr')
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
-    await expect.poll(() => labels(page)).toEqual(['Langue', 'À l’ajout', browserName === 'chromium' ? 'Données mobiles' : 'Stockage'])
+    await expect(page.locator('main .folder > span')).toHaveText([
+      'Langue', 'À l’ajout', ...(browserName === 'chromium' ? ['Données mobiles'] : []), 'Drive', 'Stockage', 'Partage', 'Sauvegarde auto',
+    ])
+    await expect(page.getByRole('switch', { name: 'Enregistrer les téléchargements terminés dans Drive' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('ripple:language'))).toBe('fr')
     const words = await wordsOf(page)
     await toLibrary(page)
@@ -2690,12 +2693,16 @@ test.describe('the stats strip', () => {
 })
 
 test.describe('Settings', () => {
-  test('the gear opens it with Language, On add, Mobile data, Storage, Seeding and Auto-save, which the footer no longer has', async ({ page, browserName }) => {
+  test('the gear opens the settings with automatic Drive saves off and only Speed stays in the footer', async ({ page, browserName }) => {
     await page.goto(origin)
     await library(page, LIST, TORRENTS)
     await expect(page.locator('footer .folder > span')).toHaveText(['Speed'])
     await toSettings(page)
-    await expect(page.locator('main .folder > span')).toHaveText(['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Storage', 'Seeding', 'Auto-save'])
+    await expect(page.locator('main .folder > span')).toHaveText(englishSettings(browserName))
+    const drive = page.getByRole('switch', { name: 'Save finished downloads to Drive' })
+    await expect(drive).toBeVisible()
+    await expect(drive).toBeEnabled()
+    await expect(drive).toHaveAttribute('aria-checked', 'false')
     await expect(page.locator('main .folder', { hasText: 'Storage' }).getByRole('button')).toHaveText('Ask for more room')
   })
 
