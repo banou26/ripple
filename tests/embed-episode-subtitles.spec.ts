@@ -465,11 +465,10 @@ test('an embedder pushes external SRT and ASS subtitles, serves subtitleloadrequ
     await ripple.locator('button.subtitles').click()
     await expect(trackMenu(ripple)).toHaveCount(0)
 
-    // Drag and drop a .srt file onto /watch player: auto-selects External track
     const droppedSrt = [
       '1',
       '00:00:00,000 --> 00:00:30,000',
-      '<font color="#00ff00">HHHHHHHH</font>',
+      '<font color="#00ff00">Bonjour</font>',
       '',
     ].join('\n')
     const dropTransfer = await watchFrame.evaluateHandle((text) => {
@@ -481,11 +480,24 @@ test('an embedder pushes external SRT and ASS subtitles, serves subtitleloadrequ
     await expect(ripple.locator('.subtitle-drop-hint')).toBeVisible()
     await ripple.locator('.video').dispatchEvent('drop', { dataTransfer: dropTransfer })
     await expect(ripple.locator('.subtitle-drop-hint')).toHaveCount(0)
-    await expect.poll(() => colourOf(watchFrame), { timeout: 20_000, intervals: [250] }).toBe('green')
+    // The viewer's size and background put plain subtitles on the page even with Simple mode off.
+    const line = ripple.locator('.subtitle-cue-line')
+    await expect(line).toHaveText('Bonjour')
+    await expect(line).toBeVisible()
+    await expect(cueBox).toHaveCSS('--mp-sub-scale', '1.1')
+    await expect(line).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.5)')
+    await expect(ripple.locator('.subtitles canvas')).toBeHidden()
     await openSubtitles(page, ripple)
     await expect(trackRow(ripple, 'Dropped.French.fr')).toBeVisible()
     await expect(trackRow(ripple, 'Dropped.French.fr').locator('.track-kind--external')).toHaveText('External')
     await expect(trackRow(ripple, 'Dropped.French.fr')).toContainText('✓')
+
+    await ripple.locator('.subtitle-options-btn').click()
+    await settingsMenu.getByRole('button', { name: 'Text size -' }).click()
+    await settingsMenu.locator('.bg-row button.sub-pill', { hasText: '75%' }).click()
+    await expect(line).toHaveCount(0)
+    await expect(ripple.locator('.subtitles canvas')).toBeVisible()
+    await expect.poll(() => colourOf(watchFrame), { timeout: 20_000, intervals: [250] }).toBe('green')
 
     const violations = await watchFrame.evaluate(() => (window as unknown as { __violations: string[] }).__violations)
     expect(violations.filter((violation) => !violation.endsWith(' blob')), 'only the probe is refused').toEqual([])
