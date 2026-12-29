@@ -4,7 +4,7 @@
 // gives the machine beside loopback: a connection the relay makes to it leaves from that address, which is then
 // what a peer behind the relay says it is reached at, as a relay's public address is.
 //
-//   GET /seen  { names: { <name asked>: <times> }, tracker: { announces, offers, answers, sockets, connections, peers, candidates } }
+//   GET /seen  { names: { <name asked>: <times> }, tracker: { announces, starts, stops, offers, answers, sockets, connections, peers, candidates, descriptions } }
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 

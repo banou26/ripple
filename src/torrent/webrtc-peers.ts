@@ -1,5 +1,5 @@
-import type { Session, TrackerInfo } from 'libtorrent-wasm'
-import type { WebtorrentPeers } from 'libtorrent-wasm/webtorrent'
+import type { TrackerInfo } from 'libtorrent-wasm'
+import type { SwarmSession, WebtorrentPeers } from 'libtorrent-wasm/webtorrent'
 
 import type { Socket } from '@fkn/lib/dgram'
 import type { RelaySockets } from './relay-sockets'
@@ -39,7 +39,7 @@ const trackerRows = (peers: WebtorrentPeers | null, handle: number): TrackerInfo
  * WebRTC peers for a session with no relay. The page that owns the worker makes the connections, since a worker has no
  * RTCPeerConnection, and passes the STUN host. The trackers are opened from here.
  */
-export const directPeers = (session: Session, post: (message: unknown, transfer: Transferable[]) => void): WebrtcPeers => {
+export const directPeers = (session: SwarmSession, post: (message: unknown, transfer: Transferable[]) => void): WebrtcPeers => {
   const { port1, port2 } = new MessageChannel()
   post({ type: 'peer-links', port: port2 }, [port2])
   const peers = webtorrentPeers(session, { links: pageLinks(port1), WebSocket, trackers: TRACKERS })
@@ -58,7 +58,7 @@ const ADDRESS_TIMEOUT_MS = 10_000
  * address is the one candidate. The stack ends with its socket, so each time the relay goes away it is made again, with
  * the address read again: after a failover it is another relay's.
  */
-export const relayPeers = (session: Session, { net, dgram }: Pick<RelaySockets, 'net' | 'dgram'>): WebrtcPeers => {
+export const relayPeers = (session: SwarmSession, { net, dgram }: Pick<RelaySockets, 'net' | 'dgram'>): WebrtcPeers => {
   let peers: WebtorrentPeers | null = null
   let wasm: WebAssembly.Module | undefined
   let closed = false

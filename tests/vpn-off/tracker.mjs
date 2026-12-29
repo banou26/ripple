@@ -9,7 +9,7 @@ import { WebSocketServer } from 'ws'
  * @param {string} [host] the address it listens on
  * @returns {Promise<{
  *   port: number,
- *   seen: { announces: number, offers: number, answers: number, sockets: number, connections: Record<string, number> },
+ *   seen: { announces: number, starts: number, stops: number, offers: number, answers: number, sockets: number, connections: Record<string, number> },
  *   peers: () => number,
  *   candidates: () => string[],
  *   descriptions: () => { origin: string, candidates: string[] }[],
@@ -25,7 +25,7 @@ export const startTracker = async (port = 0, host = '127.0.0.1') => {
   await new Promise((resolve) => http.listen(port, host, resolve))
   /** info hash to peer id to the peer */
   const swarms = new Map()
-  const seen = { announces: 0, offers: 0, answers: 0, sockets: 0, connections: {} }
+  const seen = { announces: 0, starts: 0, stops: 0, offers: 0, answers: 0, sockets: 0, connections: {} }
   http.on('connection', (socket) => { seen.connections[socket.remoteAddress] = (seen.connections[socket.remoteAddress] ?? 0) + 1 })
   const candidates = new Set()
   const descriptions = []
@@ -53,6 +53,8 @@ export const startTracker = async (port = 0, host = '127.0.0.1') => {
         return
       }
       seen.announces++
+      if (message.event === 'started') seen.starts++
+      if (message.event === 'stopped') seen.stops++
       if (message.event === 'stopped') swarm.delete(id)
       else swarm.set(id, { socket, left: message.left })
       const peers = [...swarm.values()]

@@ -302,6 +302,8 @@ test('library seeding limits keep default Seeding after serving peers, stop at r
     // With default limits unchecked, library torrent keeps Seeding even after serving the full file
     await expect(libraryRow.locator('.badge')).toHaveText('Seeding')
     expect((await rowOf(seeder.page, infoHash))?.paused).toBe(false)
+    // Firefox can leave the other page's socket open after its context closes. Count what the seed tells the tracker.
+    const { sockets, starts, stops } = tracker.seen
 
     // Enable When ratio reaches 0.5 -> library torrent stops as Completed
     await seeder.page.getByRole('link', { name: 'Settings' }).click()
@@ -313,9 +315,12 @@ test('library seeding limits keep default Seeding after serving peers, stop at r
 
     await expect(libraryRow.locator('.badge')).toHaveText('Completed', { timeout: 30_000 })
     await expect.poll(async () => (await rowOf(seeder.page, infoHash))?.paused, { timeout: 15_000 }).toBe(true)
+    await expect.poll(() => tracker.seen.stops).toBeGreaterThan(stops)
+    expect(tracker.seen.sockets, 'the stopped seed reconnected before Start').toBe(sockets)
 
     // Manual Start overrides the satisfied limit and resumes Seeding across subsequent pumps
     await libraryRow.locator('button[aria-label^="Start"]').click()
+    await expect.poll(() => tracker.seen.starts).toBe(starts + 1)
     await expect(libraryRow.locator('.badge')).toHaveText('Seeding', { timeout: 30_000 })
     await seeder.page.waitForTimeout(2_000)
     await expect(libraryRow.locator('.badge')).toHaveText('Seeding')

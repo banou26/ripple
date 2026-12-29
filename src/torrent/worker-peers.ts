@@ -1,4 +1,5 @@
 import type { Session, TorrentStatus, TrackerInfo } from 'libtorrent-wasm'
+import type { SwarmSession } from 'libtorrent-wasm/webtorrent'
 import type { ObservedStatus } from './recovery'
 import { ACTIVE_STATES } from './recovery'
 import { hasMissingWantedPiece } from './missing-pieces'
@@ -58,10 +59,28 @@ export const closeSockets = async () => {
   await sockets.close()
 }
 
+// pauseTorrent closes the peers immediately, but status can still say running on the swarm's next
+// timer tick. Honor the worker's stop then, or the tracker gets another start before the next report.
+const swarmSession = (live: Session): SwarmSession => ({
+  status: (h) => {
+    const status = live.status(h)
+    return status && !status.paused && isStoppedOnPurpose(h) ? { ...status, paused: true } : status
+  },
+  torrents: () => live.torrents(),
+  infohash: (h) => live.infohash(h),
+  isPrivate: (h) => live.isPrivate(h),
+  webSocketTrackers: (h) => live.webSocketTrackers(h),
+  hasStreamWindow: (h) => live.hasStreamWindow(h),
+  hangUps: (h) => live.hangUps(h),
+  peers: (h, timeout) => live.peers(h, timeout),
+  addPeerStream: (h, socket) => live.addPeerStream(h, socket),
+})
+
 /** Only once a torrent is to run: behind the relay it takes a 1 MB file, a socket and a connection. */
 export const findWebrtcPeers = () => {
   if (!WEBRTC_PEERS || webrtc || closing || !session || !(reading.size || handles.some((h) => !isStoppedOnPurpose(h)))) return
-  webrtc = vpn ? relayPeers(session, sockets) : directPeers(session, post)
+  const swarm = swarmSession(session)
+  webrtc = vpn ? relayPeers(swarm, sockets) : directPeers(swarm, post)
 }
 
 // libtorrent keeps auto_managed through an error and Ripple's own pause clears it, so paused, autoManaged and no error
