@@ -19,6 +19,7 @@ const NAMED = 'e'.repeat(40)
 const OTHER = 'f'.repeat(40)
 const LATE = '1'.repeat(40)
 const SEQUENTIAL = 4
+const STAY = 8
 
 // what the engine was told, by handle
 const log = vi.hoisted(() => [] as string[])
@@ -54,7 +55,7 @@ vi.mock('libtorrent-wasm', async () => {
       moveInQueue: (handle: number, where: string) => { log.push(`${handle} queue ${where}`) },
     }),
     PRIORITY: { skip: 0, normal: 4, top: 7 },
-    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL },
+    TORRENT_FLAG: { uploadMode: 1, sequentialDownload: SEQUENTIAL, stayConnected: STAY },
   }
 })
 vi.mock('idb-keyval', () => ({
@@ -86,7 +87,7 @@ it('skips the files left out, in order, paused and first in the queue, as stored
   expect(told(1)[0]).toBe('flags 1 1')
   await vi.waitFor(() => expect(told(1)).toContain('flags 0 1'))
   expect(told(1).indexOf('flags 0 1')).toBeGreaterThan(told(1).findIndex((line) => line.startsWith('pieces')))
-  expect(told(3).slice(0, 3)).toEqual(['flags 1 1', 'flags 0 1', 'pause'])
+  expect(told(3).slice(0, 4)).toEqual(['flags 1 1', `flags 0 ${STAY}`, 'flags 0 1', 'pause'])
   expect(entry(STOPPED)).toMatchObject({ paused: true })
   expect(entry(STOPPED)?.wantedFiles).toBeUndefined()
   expect(told(2)).not.toContain('flags 1 1')
