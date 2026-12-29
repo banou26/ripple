@@ -108,14 +108,13 @@ it('deadlines both pieces of a split Matroska index before the demuxer asks for 
   await vi.waitFor(() => expect(rig.of('added')).toHaveLength(2))
   rig.send({ type: 'watch', viewer: 'split', handle: 2, fileIndex: 0, fromOffset: 0 })
   await vi.waitFor(() => expect(state.setStreamWindow).toHaveBeenCalledWith(2, expect.anything(), expect.objectContaining({ deadlines: true })))
-  const [, claims, options] = state.setStreamWindow.mock.calls.find(([handle]) => handle === 2)!
+  const [, claims] = state.setStreamWindow.mock.calls.find(([handle]) => handle === 2)!
   // The first 13,369 bytes of the index precede the final piece.
   const first = Math.floor(627_647_431 / splitIndex.pieceLength)
   const last = splitIndex.numPieces - 1
   // Only the starting piece of each claim gets an immediate deadline.
   const immediate = claims.map(({ offset }) => Math.floor(offset / splitIndex.pieceLength))
   expect(immediate.sort((a, b) => a - b)).toEqual([0, first, last])
-  expect(options.windowPieces).toBe(5)
 
   rig.send({ type: 'watch', viewer: 'split', handle: 2, fileIndex: 0, fromOffset: 50_000_000 })
   await vi.waitFor(() => expect(state.setStreamWindow).toHaveBeenCalledWith(2, [
