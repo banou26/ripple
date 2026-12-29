@@ -359,6 +359,7 @@ export default defineConfig((env) => ({
       'libtorrent-wasm/webtorrent', 'libtorrent-wasm/webrtc',
       // opt-in Cadence video layer
       '@banou/media-player/cadence',
+      '@banou/media-player/embed', '@banou/media-player/remote', '@banou/ponyfill/fullscreen',
       // And again with no build/ (CI, a fresh clone): the player's GET /build/libav-worker.js falls
       // back to index.html, vite pre-transforms its /src/index.tsx, and that reaches the only
       // `react-router` import. A tree with a build never shows it.

@@ -3,6 +3,8 @@ import type { EmbedderAsk } from '../../src/router/embedder'
 import type { TrackLanguages } from '../../src/router/track-languages'
 import type { PlayerTorrent } from '../../src/torrent/use-player-torrent'
 
+import './local-player'
+
 import { LANGUAGE_KEY } from '../../src/i18n/languages'
 import { AUDIO_LANGUAGE_KEY, SUBTITLE_LANGUAGE_KEY } from '../../src/router/track-languages'
 

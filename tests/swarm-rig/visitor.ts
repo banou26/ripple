@@ -51,6 +51,7 @@ export type Told = {
 const install = ({ key, infoHash, vpn }: { key: string, infoHash: string, vpn: 'on' | 'off' }) => {
   try {
     localStorage.setItem(key, '1')
+    localStorage.setItem('ripple:player', 'ripple')
     if (!localStorage.getItem('ripple:rig-visited')) {
       localStorage.setItem('ripple:rig-visited', '1')
       if (vpn === 'off') localStorage.setItem('ripple:vpn', 'off')

@@ -29,6 +29,7 @@ import { isFramed } from '../utils/framed'
 import { setupHandlers } from '../utils/pwa'
 import { BackgroundSetting } from './background'
 import { DriveSetting } from './drive'
+import { choosePlayer, prefersBuiltInPlayer } from './player-choice'
 import { getRoutePath, Route } from './path'
 
 const style = css`
@@ -224,6 +225,8 @@ const style = css`
   }
 `
 
+const players = { 'media-player': 'Media Player', ripple: 'Ripple (FlyHigh)' }
+
 const Settings = () => {
   const intl = useIntl()
   const seedingHeadingId = useId()
@@ -341,6 +344,12 @@ const Settings = () => {
           </div>
         )}
         {!isFramed() && <BackgroundSetting/>}
+        <label className="folder">
+          <span>{intl.formatMessage({ id: 'Player', defaultMessage: 'Player' })}</span>
+          <select defaultValue={prefersBuiltInPlayer() ? 'ripple' : 'media-player'} onChange={(event) => choosePlayer(event.target.value === 'ripple')}>
+            {Object.entries(players).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
         <DriveSetting/>
         <PersistControl persist={persistence} onAsk={() => void persistence.request()}/>
         <div className="folder">

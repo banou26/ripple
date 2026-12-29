@@ -188,26 +188,30 @@ const stalls = (page: Page): Promise<unknown[]> =>
  * currentTime plus video.buffered is measured at the only place that decides the outcome, the media
  * element, so it is immune to the request-pipeline depth that defeated every piece-level metric.
  */
-const readPlayback = (page: Page) => page.evaluate(() => {
-  const video = document.querySelector('video')
-  if (!video) return null
-  const ct = video.currentTime
-  let runway = 0
-  for (let i = 0; i < video.buffered.length; i++) {
-    // the range holding the playhead, with slack for audio priming at the very start
-    if (video.buffered.start(i) <= ct + 0.25 && ct < video.buffered.end(i)) {
-      runway = video.buffered.end(i) - ct
-      break
+const readPlayback = async (page: Page) => {
+  const widget = page.locator('main[data-widget] iframe[title=Video]')
+  const scope = await widget.count() ? widget.contentFrame() : page
+  return scope.locator('video').evaluateAll((videos) => {
+    const video = videos[0] as HTMLVideoElement | undefined
+    if (!video) return null
+    const ct = video.currentTime
+    let runway = 0
+    for (let i = 0; i < video.buffered.length; i++) {
+      // the range holding the playhead, with slack for audio priming at the very start
+      if (video.buffered.start(i) <= ct + 0.25 && ct < video.buffered.end(i)) {
+        runway = video.buffered.end(i) - ct
+        break
+      }
     }
-  }
-  return {
-    currentTime: ct,
-    runwaySeconds: runway,
-    paused: video.paused,
-    readyState: video.readyState,
-    bufferedRanges: video.buffered.length,
-  }
-})
+    return {
+      currentTime: ct,
+      runwaySeconds: runway,
+      paused: video.paused,
+      readyState: video.readyState,
+      bufferedRanges: video.buffered.length,
+    }
+  })
+}
 
 type Attempt = {
   index: number

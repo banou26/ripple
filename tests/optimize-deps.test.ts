@@ -29,6 +29,9 @@ const isFknLib = (specifier: string) => specifier === '@fkn/lib' || specifier.st
 
 /** The late entries that are not `@fkn/lib`, each with the one module that brings it in. */
 const lateEntries: Record<string, string> = {
+  '@banou/media-player/embed': '../src/router/own-player.tsx',
+  '@banou/media-player/remote': '../src/router/own-player.tsx',
+  '@banou/ponyfill/fullscreen': '../src/router/own-player.tsx',
   '@banou/ponyfill': '../src/torrent/save-file.ts',
   '@banou/ponyfill/canvas': '../src/torrent/thumbnail-store.ts',
   // the engine worker writes through it

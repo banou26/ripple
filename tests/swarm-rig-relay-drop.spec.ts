@@ -65,6 +65,7 @@ type Event = { t: number, what: string }
 /** The torrent's numbers, its peers and the listener health, read off the engine worker's state messages. */
 const instrument = (page: Page, fixture: Fixture) => page.addInitScript(({ key, infoHash }) => {
   localStorage.setItem(key, '1')
+  localStorage.setItem('ripple:player', 'ripple')
   const r = { states: 0, lastStateAt: 0, done: 0, rate: 0, peers: 0, reachable: null as unknown, changes: [] as unknown[], inspected: false, peerList: [] as unknown[], peerChanges: [] as unknown[] }
   Object.assign(window, { __r67: r })
   let lastKey = ''

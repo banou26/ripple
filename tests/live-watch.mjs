@@ -78,7 +78,10 @@ for (let i = 0; i < 12; i++) {
 const sample = async () => {
   const frame = embedFrame()
   if (!frame) return { embed: false }
-  return frame.evaluate(() => {
+  const player = frame.locator('main[data-widget] iframe[title=Video]')
+  const media = await player.count() ? await player.elementHandle({ timeout: 2000 }).then(el => el?.contentFrame()).catch(() => null) : frame
+  if (!media) return { embed: true }
+  return media.evaluate(() => {
     const video = document.querySelector('video')
     let buffered = 0
     if (video) {

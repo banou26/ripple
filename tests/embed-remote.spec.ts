@@ -28,7 +28,7 @@ test('the embed serves its player to the page that frames it', async ({ page, ba
     const frame = document.createElement('iframe')
     frame.id = 'embed'
     frame.src = src
-    frame.allow = 'autoplay'
+    frame.allow = 'autoplay; fullscreen'
     Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', border: 'none' })
     document.body.append(frame)
     const w = window as unknown as { player: ReturnType<Window['mediaPlayer']>, events: string[] }
@@ -68,7 +68,10 @@ test('the embed serves its player to the page that frames it', async ({ page, ba
 
   // the element itself, read from inside the frame, agrees with the mirror
   const embed = page.frames().find(frame => frame.url().includes('/watch?'))!
-  const inFrame = await embed.evaluate(() => { const v = document.querySelector('video')!; return { paused: v.paused, time: v.currentTime } })
+  const watch = page.frameLocator('#embed')
+  const widget = watch.locator('main[data-widget] iframe[title=Video]')
+  const controls = await widget.count() ? widget.contentFrame() : watch
+  const inFrame = await controls.locator('video').evaluate((v: HTMLVideoElement) => ({ paused: v.paused, time: v.currentTime }))
   expect(inFrame.paused).toBe(false)
   expect(inFrame.time).toBeGreaterThan(target)
 
@@ -84,7 +87,7 @@ test('the embed serves its player to the page that frames it', async ({ page, ba
     await w.holder.ready
     w.holder.fullscreen = true
   })
-  const fullscreen = page.frameLocator('#embed').locator('button.full-screen')
+  const fullscreen = controls.locator('button.full-screen')
   await expect(fullscreen, 'the player shows the state the mirror set').toHaveAttribute('aria-pressed', 'true')
   const inEmbed = () => embed.evaluate(() => Boolean(document.fullscreenElement))
   await fullscreen.click()

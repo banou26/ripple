@@ -46,6 +46,8 @@ type ReadSample = { id: number, offset: number, len: number, at: number, end?: n
  */
 const instrument = async (page: import('@playwright/test').Page) => {
   await page.addInitScript(() => {
+    // The engine's and video's timestamps need the same document and clock.
+    if (location.pathname === '/watch') localStorage.setItem('ripple:player', 'ripple')
     const root = window as any
     const marks: Mark[] = []
     const reads: ReadSample[] = []

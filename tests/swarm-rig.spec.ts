@@ -65,6 +65,7 @@ const assertDelivered = (arm: Arm, fixture: Fixture) => {
 const instrument = (page: Page, fixture: Fixture) => page.addInitScript(({ key, infoHash, size }) => {
   // the first-run demo is a public torrent; with it suppressed, the fixture is the only one
   localStorage.setItem(key, '1')
+  localStorage.setItem('ripple:player', 'ripple')
   const marks: Record<string, number> = {}
   const rig = { marks, bytes: 0, peers: 0 }
   Object.assign(window, { __rig: rig })

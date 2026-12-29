@@ -93,6 +93,12 @@ with `fkn-sign`.
 `/watch` and `/download` are the pages another site puts in an iframe. Both take a magnet and the
 same parameters; the path chooses which one renders. `/watch` plays a file, `/download` delivers files.
 
+By default `/watch` opens the viewer's Media Player through FKN. Its saved preferences take priority over
+language and sound hints. Ripple keeps the file controls, passes reads for the selected file and serves
+the same [remote player](https://www.npmjs.com/package/@banou/media-player) to the framing page across
+episodes. The built-in player takes over if the widget cannot open. **Settings > Player > Ripple (FlyHigh)**
+keeps the built-in player on this device. The download page opens neither player.
+
 The parameters go after `#`, which a browser never sends, so the server is not told which torrent a
 visit is about. A link with them in the query (`?`) still works.
 
@@ -108,7 +114,8 @@ visit is about. A link with them in the query (`?`) still works.
 | `alwaysSubtitles` | `1` or `0` | `0` starts subtitles off when the audio plays in their language |
 | `anime` | `1` or `0` | optional per-play title hint for `/watch` (`1`: anime, `0`: not anime; omitted if unknown) |
 
-Each audio or subtitle language picked in the player is posted to the framing window as
+Only the built-in player reports a viewer's language picks to the framing window. Media Player keeps
+these preferences in its own account. The messages from the built-in player are
 `{ ripple: 'picked', audio }`, `{ ripple: 'picked', subtitles }` (null for off) or
 `{ ripple: 'picked', alwaysSubtitles: true }`, for the page to start its next media in it.
 

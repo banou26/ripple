@@ -128,6 +128,10 @@ export const test = base.extend<{ onlyLocal: void }>({
       if (offline && !VPN_ON.includes(basename(base.info().file))) {
         await context.addInitScript(() => { try { localStorage.setItem('ripple:vpn', 'off') } catch { /* a frame with no storage */ } })
       }
+      // The offline journeys exercise Ripple's bundled player. The widget tests supply a local Media Player package.
+      if (offline && basename(base.info().file) !== 'own-player.spec.ts') {
+        await context.addInitScript(() => { try { localStorage.setItem('ripple:player', 'ripple') } catch { /* a frame with no storage */ } })
+      }
       return context
     }
     try {

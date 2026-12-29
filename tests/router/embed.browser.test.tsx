@@ -1,5 +1,7 @@
 import type { PlayerTorrent } from '../../src/torrent/use-player-torrent'
 
+import './local-player'
+
 import { NORMALIZE_VOLUME_KEY } from '../../src/router/normalize-volume'
 import { PLAYER_VOLUME_KEY } from '../../src/router/player-volume'
 import { decodeMagnetParam } from '../../src/router/magnet-codec'

@@ -1,8 +1,9 @@
-import type { MediaPlayerSource } from '@banou/media-player'
+import type { MediaPlayerLocalOptions, MediaPlayerSource } from '@banou/media-player'
+import type { ReactNode } from 'react'
 import type { LinkLanguages } from './embed-link'
 import type { EmbedMode } from './file-selection'
 
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { css } from '@emotion/react'
 import { defineMessage, useIntl } from 'react-intl'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -37,6 +38,8 @@ import { tellPicked, useEmbedder } from './embedder'
 import { parseFileSelection } from './file-selection'
 import { decodeMagnetParam, encodeMagnetParam } from './magnet-codec'
 import { normalizeVolumeSaved } from './normalize-volume'
+import { OwnPlayer } from './own-player'
+import { prefersBuiltInPlayer } from './player-choice'
 import { keepPlayerVolume } from './player-volume'
 import { usePlayingTitle } from './playing-title'
 import { OFF, savedLanguages, startLanguages, type TrackLanguages } from './track-languages'
@@ -46,6 +49,7 @@ import { useRippleCadence } from '../cadence'
 import { STATE_LABEL } from './torrent-format'
 
 const playerStyle = css`
+  &[data-widget] { position: relative; }
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -324,13 +328,18 @@ const useLinkParams = () => {
   return useMemo(() => linkParams({ search, hash }), [search, hash])
 }
 
+const LocalPlayer = ({ anime, ...options }: MediaPlayerLocalOptions & { anime?: boolean, children: ReactNode }) => {
+  const videoLayer = useRippleCadence(anime)
+  return <MediaPlayer {...options} videoLayer={videoLayer}/>
+}
+
 const Player = ({ linked }: { linked: LinkLanguages }) => {
   const intl = useIntl()
   const params = useLinkParams()
   const _fileIndex = params.get('fileIndex')
   const magnet = useMemo(() => decodeMagnetParam(params), [params])
   const anime = useMemo(() => linkAnime(params), [params])
-  const videoLayer = useRippleCadence(anime)
+  const [local, setLocal] = useState(() => prefersBuiltInPlayer() || !navigator.onLine)
   // parsed as /download parses it, so the two routes agree on what a link names
   const named = useMemo(() => {
     const selection = parseFileSelection(null, _fileIndex)
@@ -353,7 +362,6 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     prepare(undefined)
     void navigate(path, { replace: true })
   })
-  // a player of its own for each file, so nothing of the last one's state reaches the next
   const played = `${magnet}#${named ?? ''}`
   const [normalizeVolume, setNormalizeVolume] = useState(() => normalizeVolumeSaved((k) => localStorage.getItem(k)))
   const chooseNormalizeVolume = (on: boolean) => {
@@ -362,6 +370,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   }
   const [languages, setLanguages] = useState(() => startLanguages(linked, savedLanguages((k) => localStorage.getItem(k))))
   useEffect(() => {
+    if (!local) return
     const offNorm = onSettingApplied('normalizeVolume', setNormalizeVolume)
     const syncLangs = () => setLanguages((current) => ({
       ...startLanguages(linked, savedLanguages((k) => localStorage.getItem(k))),
@@ -370,7 +379,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
     const offAudio = onSettingApplied('audioLanguage', syncLangs)
     const offSub = onSettingApplied('subtitleLanguage', syncLangs)
     return () => { offNorm(); offAudio(); offSub() }
-  }, [linked])
+  }, [linked, local])
   const chooseLanguage = (picked: TrackLanguages) => {
     setLanguages((current) => ({ ...current, ...picked }))
     if (picked.audio !== undefined) void setSetting('audioLanguage', picked.audio || null)
@@ -380,11 +389,16 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   // The player writes its volume onto its <video>, which local mode renders on the first commit. Kept rather than looked up
   // again: a Document Picture-in-Picture window takes the node out of the box.
   const box = useRef<HTMLDivElement>(null)
-  const video = useRef<HTMLVideoElement | null>(null)
+  const video = useRef<Pick<HTMLMediaElement, 'currentTime'> | null>(null)
+  const setClock = useCallback((media: Pick<HTMLMediaElement, 'currentTime'> | null) => { video.current = media }, [])
   useEffect(() => {
-    video.current = box.current?.querySelector('video') ?? null
-    return video.current ? keepPlayerVolume(video.current) : undefined
-  }, [played])
+    if (!local) return
+    const element = box.current?.querySelector('video')
+    if (!element) return
+    video.current = element
+    const release = keepPlayerVolume(element)
+    return () => { release(); video.current = null }
+  }, [local, played])
   const transport = useEngineTransport()
   const vpn = useVpnSwitch(useReachability(), transport, useQuota(vpnOffAvailable()))
   const vpnAnchor = useId()
@@ -701,47 +715,63 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   )
 
   const playerLanguage = linked.language ?? readPickedLanguage() ?? browserLanguage()
+  const shared = {
+    ...source,
+    autoplay: true,
+    normalizeVolume,
+    preferredAudioLanguage: languages.audio,
+    preferredSubtitleLanguage: languages.subtitles,
+    alwaysShowSubtitles: languages.alwaysSubtitles,
+    language: playerLanguage && latinDigits(playerLanguage),
+    downloadedRanges,
+    // Previews and volume analysis must never move the torrent's urgent read window.
+    thumbnailRead: source.read ? readQuiet : undefined,
+  }
+  const panels = (
+    <>
+      {vpn.answer && <div dir={dir} style={{ display: 'contents' }}><VpnWarning inline onAnswer={vpn.answer}/></div>}
+      <div dir={dir} ref={setPluginBox} style={{ display: 'contents' }}/>
+    </>
+  )
   return (
-    <main css={playerStyle} ref={box} dir="ltr" data-anime={anime === undefined ? undefined : anime ? '1' : '0'}>
-      <MediaPlayer
-        key={played}
-        videoLayer={videoLayer}
-        {...source}
-        // served to whoever frames this page, through @banou/media-player/remote: a watch-together host's followers match
-        // this player through it
-        expose
-
-        // no `title`: the overlay row carries the filename
-        publicPath={publicPath}
-        libavWorkerUrl={libavWorkerUrl}
-        jassubWorkerUrl={jassubWorkerUrl}
-        jassubWasmUrl={jassubWasmUrl}
-        jassubWasmWorkerUrl={jassubWasmWorkerUrl}
-        jassubLegacyWasmUrl={jassubLegacyWasmUrl}
-        jassubLegacyWasmWorkerUrl={jassubLegacyWasmWorkerUrl}
-        defaultFontUrl={defaultFontUrl}
-        cjkFontUrl={cjkFontUrl}
-        normalizerWorkletUrl={normalizerWorkletUrl}
-        normalizeVolume={normalizeVolume}
-        onNormalizeVolumeChange={chooseNormalizeVolume}
-        preferredAudioLanguage={languages.audio}
-        preferredSubtitleLanguage={languages.subtitles}
-        alwaysShowSubtitles={languages.alwaysSubtitles}
-        onPreferredAudioLanguageChange={(audio) => chooseLanguage({ audio })}
-        onPreferredSubtitleLanguageChange={(subtitles) => chooseLanguage({ subtitles })}
-        onAlwaysShowSubtitlesChange={(alwaysSubtitles) => chooseLanguage({ alwaysSubtitles })}
-        language={playerLanguage && latinDigits(playerLanguage)}
-        autoplay={true}
-        overlay={overlay}
-        downloadedRanges={downloadedRanges}
-        // Fail-fast and never prioritising: previews walk the whole file, and through playback's reader they would take the
-        // download order from the bytes playback is blocked on
-        thumbnailRead={readQuiet}
-      >
-        {/* inside the player, which in fullscreen shows nothing outside itself */}
-        {vpn.answer && <div dir={dir} style={{ display: 'contents' }}><VpnWarning inline onAnswer={vpn.answer}/></div>}
-        <div dir={dir} ref={setPluginBox} style={{ display: 'contents' }}/>
-      </MediaPlayer>
+    <main css={playerStyle} ref={box} dir="ltr" data-widget={local ? undefined : ''} data-anime={anime === undefined ? undefined : anime ? '1' : '0'}>
+      {local ? (
+        <LocalPlayer
+          key={played}
+          {...shared}
+          anime={anime}
+          expose
+          publicPath={publicPath}
+          libavWorkerUrl={libavWorkerUrl}
+          jassubWorkerUrl={jassubWorkerUrl}
+          jassubWasmUrl={jassubWasmUrl}
+          jassubWasmWorkerUrl={jassubWasmWorkerUrl}
+          jassubLegacyWasmUrl={jassubLegacyWasmUrl}
+          jassubLegacyWasmWorkerUrl={jassubLegacyWasmWorkerUrl}
+          defaultFontUrl={defaultFontUrl}
+          cjkFontUrl={cjkFontUrl}
+          normalizerWorkletUrl={normalizerWorkletUrl}
+          onNormalizeVolumeChange={chooseNormalizeVolume}
+          onPreferredAudioLanguageChange={(audio) => chooseLanguage({ audio })}
+          onPreferredSubtitleLanguageChange={(subtitles) => chooseLanguage({ subtitles })}
+          onAlwaysShowSubtitlesChange={(alwaysSubtitles) => chooseLanguage({ alwaysSubtitles })}
+          overlay={overlay}
+        >
+          {panels}
+        </LocalPlayer>
+      ) : (
+        <OwnPlayer
+          stage={box}
+          setClock={setClock}
+          identity={played}
+          options={{ ...shared, anime }}
+          overlay={overlay}
+          keepVisible={!!(ask || vpn.offer || vpn.answer || engineError || storageFull || removed || unreadable)}
+          fallback={() => setLocal(true)}
+        >
+          {panels}
+        </OwnPlayer>
+      )}
     </main>
   )
 }

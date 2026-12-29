@@ -1431,7 +1431,7 @@ test.describe('in every language', () => {
 
 // Only Chromium exposes the network type with the test browsers' launch settings.
 const englishSettings = (browserName: string) =>
-  ['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Drive', 'Storage', 'Seeding', 'Auto-save']
+  ['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Player', 'Drive', 'Storage', 'Seeding', 'Auto-save']
 
 test.describe('the Language setting', () => {
   const select = (page: Page) => page.locator('main .folder').first().locator('select')
@@ -1472,7 +1472,7 @@ test.describe('the Language setting', () => {
     await select(page).selectOption('fr')
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
     await expect(page.locator('main .folder > span')).toHaveText([
-      'Langue', 'À l’ajout', ...(browserName === 'chromium' ? ['Données mobiles'] : []), 'Drive', 'Stockage', 'Partage', 'Sauvegarde auto',
+      'Langue', 'À l’ajout', ...(browserName === 'chromium' ? ['Données mobiles'] : []), 'Lecteur', 'Drive', 'Stockage', 'Partage', 'Sauvegarde auto',
     ])
     await expect(page.getByRole('switch', { name: 'Enregistrer les téléchargements terminés dans Drive' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('ripple:language'))).toBe('fr')

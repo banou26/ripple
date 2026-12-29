@@ -3,6 +3,8 @@
 import type { Button, ClickContext } from '../../src/plugins/contract'
 import type { Torrent } from '../../src/torrent/types'
 
+import '../router/local-player'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from '@vitest/browser/context'

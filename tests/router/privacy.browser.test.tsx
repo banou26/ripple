@@ -17,6 +17,16 @@ const privacy = async () => {
 /** Every host name a text holds: labels joined by dots, ending in letters. */
 const hostsIn = (text: string) => text.match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/g) ?? []
 
+it('names the player download hosts and what the player receives', async () => {
+  const screen = await privacy()
+  const heading = screen.getByRole('heading', { name: 'Video playback' }).element()
+  const text = heading.nextElementSibling?.textContent ?? ''
+  expect(hostsIn(text)).toEqual(['registry.npmjs.org', 'unpkg.com'])
+  expect(text).toContain('which see your IP address')
+  expect(text).toContain('parts of the video it reads, its size, downloaded ranges and playback preferences')
+  expect(text).toContain('built-in player in Settings')
+})
+
 describe('the privacy page, with the VPN off', () => {
   it('names every host the browser reaches by itself, and no host besides', async () => {
     const screen = await privacy()

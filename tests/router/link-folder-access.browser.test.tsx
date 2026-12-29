@@ -6,6 +6,8 @@ import type { Persisted } from '../../src/torrent/library'
 import type { MeasurableStorage } from '../../src/torrent/opfs-storage'
 import type { TorrentSnapshot } from '../../src/torrent/client'
 
+import './local-player'
+
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { delMany, set } from 'idb-keyval'

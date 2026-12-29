@@ -58,6 +58,15 @@ const Privacy = () => (
       torrents you have. Without an account connected, nothing is synced.
     </p>
 
+    <h2>Video playback</h2>
+    <p>
+      By default, Ripple opens videos in Media Player, another FKN app. Your browser loads it
+      from registry.npmjs.org and unpkg.com, which see your IP address. Media Player gets the
+      parts of the video it reads, its size, downloaded ranges and playback preferences.
+      It keeps your player settings in your FKN account when you sign in.
+      You can choose Ripple&rsquo;s built-in player in Settings on this device.
+    </p>
+
     <h2>Group links</h2>
     <p>
       A group&rsquo;s link holds the group&rsquo;s name and, for each of its torrents, its magnet

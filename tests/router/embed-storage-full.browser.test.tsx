@@ -2,6 +2,8 @@ import type { MediaPlayerLocalOptions } from '@banou/media-player'
 import type { TorrentSnapshot } from '../../src/torrent/client'
 import type { StorageFull } from '../../src/torrent/storage-budget'
 
+import './local-player'
+
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'

@@ -31,6 +31,10 @@ test('an open from the embedder keeps the document, the engine and the history',
   await ripple().evaluate(() => { (window as any).__marker = 'first' })
   const history = await page.evaluate(() => history.length)
 
+  await page.evaluate(magnet => {
+    document.querySelector<HTMLIFrameElement>('#ripple')!.contentWindow!.postMessage({ ripple: 'prepare', magnet, fileIndex: 2 }, location.origin)
+  }, NEXT)
+  expect(linkParams(new URL(ripple().url())).get('fileIndex')).toBeNull()
   const answered = page.evaluate(() => new Promise(resolve => {
     addEventListener('message', event => { if (event.data?.ripple === 'opened') resolve(event.source === (document.getElementById('ripple') as HTMLIFrameElement).contentWindow) })
   }))

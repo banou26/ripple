@@ -1,6 +1,8 @@
 import type { DownloadTorrent } from '../../src/torrent/use-download-torrent'
 import type { SaveEntry } from '../../src/torrent/save-file'
 
+import './local-player'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from '@vitest/browser/context'
@@ -222,7 +224,7 @@ describe('the download route', () => {
     const screen = await mount()
     await expect.element(screen.getByRole('button', { name: /Download 4 files/ })).toBeInTheDocument()
     // the player must not be mounted behind it: it would claim its own viewer and read for nothing
-    expect(screen.container.querySelector('video')).toBeNull()
+    expect(screen.container.querySelector('video, main[data-widget] iframe')).toBeNull()
   })
 
   /**
@@ -232,7 +234,7 @@ describe('the download route', () => {
   it('ignores a stale mode=watch that rides along in the query', async () => {
     const screen = await mount('&mode=watch')
     await expect.element(screen.getByRole('button', { name: /Download 4 files/ })).toBeInTheDocument()
-    expect(screen.container.querySelector('video')).toBeNull()
+    expect(screen.container.querySelector('video, main[data-widget] iframe')).toBeNull()
   })
 
   it('names a single file and offers it directly rather than as a zip of one', async () => {
