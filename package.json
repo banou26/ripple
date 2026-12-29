@@ -89,7 +89,7 @@
     "fflate": "^0.8.3",
     "idb-keyval": "^6.2.1",
     "libav-wasm": "^0.8.22",
-    "libtorrent-wasm": "^0.3.37",
+    "libtorrent-wasm": "^0.3.38",
     "lucide-react": "^0.536.0",
     "osra": "^0.6.19",
     "react": "^19.0.0",
