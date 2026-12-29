@@ -88,6 +88,8 @@ for (const mode of ['refuse', 'silent', 'offline'] as const) {
     expect(await page.evaluate(() => (window as unknown as Host).mounts ?? 0)).toBe(mode === 'offline' ? 0 : 1)
     await expect(page.locator(widget)).toHaveCount(0)
     await expect(page.locator('main video')).toHaveCount(1)
+    await page.keyboard.press('k')
+    await expect(page.locator('main video')).toHaveJSProperty('paused', true, { timeout: 2_000 })
   })
 }
 
@@ -149,10 +151,12 @@ test('the parent keeps its channel, fullscreen, subtitle replies and episode con
   await expect(outer.locator(widget)).toHaveCount(1)
   await expect(outer.locator('main video')).toHaveCount(0)
   expect((await state()).duration).toBe(20)
-  await page.evaluate(() => {
-    const { handle } = window as unknown as Host
-    handle.pause()
-  })
+  await outer.locator(widget).focus()
+  await page.keyboard.press('k')
+  await expect.poll(async () => (await state()).paused).toBe(true)
+  await page.keyboard.press('k')
+  await expect.poll(async () => (await state()).paused).toBe(false)
+  await page.evaluate(() => { (window as unknown as Host).handle.pause() })
   await expect.poll(async () => (await state()).paused).toBe(true)
   await page.evaluate(() => { (window as unknown as Host).handle.currentTime = 8 })
   await expect.poll(async () => (await state()).events).toContain('seeked')
@@ -181,8 +185,20 @@ test('the parent keeps its channel, fullscreen, subtitle replies and episode con
   expect((await state()).duration).toBe(20)
   await send('open', second.magnet)
   await expect.poll(async () => (await state()).replies).toEqual(['opened'])
+  const focusRipple = () => page.locator('#ripple').evaluate((frame) => {
+    frame.blur()
+    frame.focus()
+  })
+  await focusRipple()
   await expect.poll(async () => (await state()).duration, { timeout: 30_000 }).toBe(14)
   await expect.poll(async () => (await state()).time, { timeout: 20_000 }).toBeGreaterThan(0.25)
+  const pauseWithK = async () => {
+    await expect.poll(() => video.evaluate(() => document.hasFocus())).toBe(true)
+    await page.keyboard.press('k')
+    await expect.poll(async () => (await state()).paused, { timeout: 3_000 }).toBe(true)
+    await expect(video).toHaveJSProperty('paused', true)
+  }
+  await pauseWithK()
   await expect(outer.locator(widget)).toHaveCount(1)
   await expect(outer.locator('main video')).toHaveCount(0)
   await expect(frame.locator('body')).toHaveAttribute('data-first', 'yes')
@@ -201,6 +217,57 @@ test('the parent keeps its channel, fullscreen, subtitle replies and episode con
     expect(after.events.filter(e => e === 'fullscreenrequest')).toHaveLength(1)
     await fullscreen.click()
     await expect.poll(async () => (await state()).fullscreen).toBe(false)
+  }
+  // An episode chosen from the host can get its focus much later than the opened reply.
+  await page.evaluate((magnet) => {
+    const button = document.createElement('button')
+    button.textContent = 'Host Previous'
+    button.style.cssText = 'position:fixed;top:0;left:0;z-index:1000'
+    button.onclick = () => {
+      button.focus()
+      document.querySelector<HTMLIFrameElement>('#ripple')!.contentWindow!.postMessage({ ripple: 'open', magnet, fileIndex: 0 }, location.origin)
+    }
+    document.body.appendChild(button)
+  }, first.magnet)
+  const previous = page.getByRole('button', { name: 'Host Previous' })
+  await previous.click()
+  await expect.poll(async () => (await state()).duration, { timeout: 30_000 }).toBe(20)
+  await expect.poll(async () => (await state()).time).toBeGreaterThan(0.25)
+  await expect(previous).toBeFocused()
+  await focusRipple()
+  await pauseWithK()
+  await expect(frame.locator('body')).toHaveAttribute('data-first', 'yes')
+
+  // The viewer can already be typing in an overlay when the next episode starts.
+  const body = outer.locator('body')
+  await body.evaluate(body => {
+    const field = document.createElement('input')
+    field.id = 'filter'
+    body.appendChild(field)
+    field.focus()
+  })
+  await send('open', second.magnet)
+  await expect.poll(async () => (await state()).duration, { timeout: 30_000 }).toBe(14)
+  await expect.poll(async () => (await state()).time).toBeGreaterThan(0.25)
+  await page.keyboard.press('k')
+  await expect(outer.locator('#filter')).toHaveValue('k')
+  expect((await state()).paused).toBe(false)
+  await outer.locator('#filter').evaluate(field => field.remove())
+
+  // A panel can lose its focused item while it replaces its contents.
+  for (const role of ['menu', 'dialog']) {
+    await previous.focus()
+    await body.evaluate((body, role) => {
+      const panel = document.createElement('div')
+      panel.id = 'panel'
+      panel.setAttribute('role', role)
+      body.appendChild(panel)
+    }, role)
+    await focusRipple()
+    await body.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    expect(await body.evaluate(() => document.hasFocus())).toBe(true)
+    expect(await video.evaluate(() => document.hasFocus())).toBe(false)
+    await outer.locator('#panel').evaluate(panel => panel.remove())
   }
   await page.evaluate(() => {
     const { handle } = window as unknown as Host
