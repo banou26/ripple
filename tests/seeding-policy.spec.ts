@@ -4,7 +4,10 @@
  */
 import type { BrowserContext, Page } from '@playwright/test'
 
+import { readFileSync } from 'node:fs'
+
 import { expect, grantLoopbackPeers, test } from './offline'
+import { ensureFixture } from './swarm-rig/fixture'
 import { startTracker } from './vpn-off/tracker.mjs'
 
 test.use({
@@ -14,7 +17,6 @@ test.use({
   },
 })
 
-const FILE = { name: 'film.mkv', bytes: 1_500_000 }
 const PIECE = 64 * 1024
 
 type Row = {
@@ -28,12 +30,11 @@ type Row = {
 }
 type Seen = { rows: Row[], fatal: string[], pausedChanges: boolean[] }
 
-const install = (file: typeof FILE) => {
+const install = () => {
   const w = window as unknown as {
     __seen: Seen
     __engine?: Worker
     __readSample?: (handle: number, offset: number, len: number) => Promise<number[]>
-    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>
   }
   const seen: Seen = w.__seen = { rows: [], fatal: [], pausedChanges: [] }
   try { localStorage.setItem('ripple:demo-seeded', '1') } catch {}
@@ -93,28 +94,12 @@ const install = (file: typeof FILE) => {
     w.__engine!.postMessage({ type: 'read', id, handle, fileIndex: 0, offset, len, prioritize: true, viewer: 'spec-opfs' })
   })
 
-  w.showDirectoryPicker = async () => {
-    const bytes = new Uint8Array(file.bytes)
-    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 131 + 17) & 0xff
-    const root = await navigator.storage.getDirectory()
-    const dir = await root.getDirectoryHandle('ripple-seeding-policy', { create: true })
-    const handle = await dir.getFileHandle(file.name, { create: true })
-    const writable = await (handle as unknown as { createWritable: () => Promise<{ write: (b: Uint8Array) => Promise<void>, close: () => Promise<void> }> }).createWritable()
-    await writable.write(bytes)
-    await writable.close()
-    return dir
-  }
-}
-
-const expectedSlice = (offset: number, len: number) => {
-  const out = new Array<number>(len)
-  for (let i = 0; i < len; i++) out[i] = (((offset + i) * 131) + 17) & 0xff
-  return out
+  Reflect.deleteProperty(window, 'showDirectoryPicker')
 }
 
 const openVisitor = async (context: BrowserContext, url: string) => {
   await grantLoopbackPeers(context, new URL(url).origin)
-  await context.addInitScript(install, FILE)
+  await context.addInitScript(install)
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(`pageerror ${error.message}`))
@@ -221,26 +206,34 @@ test('Settings Seeding limits default unchecked, persist ratio & time across rel
   expect(errors).toEqual([])
 })
 
+const shareFilm = async (page: Page, trackerUrl: string) => {
+  const { file, dir, size } = ensureFixture({ root: test.info().outputPath(), seconds: 6, pieceLength: PIECE })
+  await page.getByRole('button', { name: 'Create a torrent' }).click()
+  const dialog = page.getByRole('dialog')
+  const choose = page.waitForEvent('filechooser')
+  await dialog.getByRole('button', { name: 'Choose a folder', exact: true }).click()
+  await (await choose).setFiles(dir)
+  await expect(dialog.getByLabel('Piece size')).toBeVisible({ timeout: 30_000 })
+  await dialog.getByLabel('Piece size').selectOption(String(PIECE))
+  await dialog.getByLabel('Trackers, one per line').fill(trackerUrl)
+  await dialog.getByRole('button', { name: 'Create and start sharing' }).click()
+  await expect(dialog.getByText('is being shared')).toBeVisible({ timeout: 120_000 })
+  const infoHash = (await dialog.locator('code').first().textContent())!
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect.poll(async () => (await rowOf(page, infoHash))?.state, { timeout: 60_000 }).toBe(5)
+  return { infoHash, file, size }
+}
+
 const WEBKIT_NO_TRACKER_RIG = 'WebKit has no --host-resolver-rules for ripple-tracker.test and rejects grantPermissions([microphone]) needed for loopback WebRTC ICE candidates (measured WebKit 26.5)'
 
-test('ephemeral /watch playback keeps seeding by default on completion and stops only when viewing closes', async ({ browser, baseURL, browserName }) => {
+test('ephemeral /watch playback keeps seeding by default on completion', async ({ browser, baseURL, browserName }) => {
   test.skip(browserName === 'webkit', WEBKIT_NO_TRACKER_RIG)
   test.setTimeout(240_000)
   const trackerUrl = `ws://ripple-tracker.test:${tracker.port}`
   const seeder = await openVisitor(await browser.newContext(), `${baseURL}/`)
 
   try {
-    await seeder.page.getByRole('button', { name: 'Create a torrent' }).click()
-    await seeder.page.getByRole('button', { name: 'Choose a folder', exact: true }).click()
-    const dialog = seeder.page.getByRole('dialog')
-    await expect(dialog.getByLabel('Piece size')).toBeVisible({ timeout: 30_000 })
-    await dialog.getByLabel('Piece size').selectOption(String(PIECE))
-    await dialog.getByLabel('Trackers, one per line').fill(trackerUrl)
-    await dialog.getByRole('button', { name: 'Create and start sharing' }).click()
-    await expect(dialog.getByText('is being shared')).toBeVisible({ timeout: 120_000 })
-    const infoHash = (await dialog.locator('code').first().textContent())!
-    await dialog.getByRole('button', { name: 'Close' }).click()
-    await expect.poll(async () => (await rowOf(seeder.page, infoHash))?.state, { timeout: 60_000 }).toBe(5)
+    const { infoHash, file } = await shareFilm(seeder.page, trackerUrl)
 
     const magnet = `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(trackerUrl)}`
     const watchPath = `/watch?${new URLSearchParams({ magnet: Buffer.from(magnet).toString('base64') })}`
@@ -254,6 +247,7 @@ test('ephemeral /watch playback keeps seeding by default on completion and stops
       expect(completedRow.state === 4 || completedRow.state === 5, `state ${completedRow.state}`).toBe(true)
       expect(completedRow.paused).toBe(false)
 
+      await viewer.page.waitForFunction(() => (document.querySelector<HTMLVideoElement>('main video')?.currentTime ?? 0) > 0.25)
       await viewer.page.waitForTimeout(2_000)
       expect((await rowOf(viewer.page, infoHash))?.paused).toBe(false)
 
@@ -264,11 +258,12 @@ test('ephemeral /watch playback keeps seeding by default on completion and stops
         ({ handle, offset, len }) => (window as unknown as { __readSample: (h: number, o: number, l: number) => Promise<number[]> }).__readSample(handle, offset, len),
         { handle: completedRow.handle, offset: sampleOffset, len: sampleLen },
       )
-      expect(sample).toEqual(expectedSlice(sampleOffset, sampleLen))
+      const expected = readFileSync(file).subarray(sampleOffset, sampleOffset + sampleLen)
+      expect(expected).toHaveLength(sampleLen)
+      expect(Buffer.from(sample).equals(expected)).toBe(true)
 
       expect(seeder.errors).toEqual([])
-      // the bytes are no film, which the player says; Firefox gives of an error its name alone
-      expect(viewer.errors.filter((e) => !/Could not open input: Invalid data found when processing input|playback failed Error$/.test(e))).toEqual([])
+      expect(viewer.errors).toEqual([])
       expect((await seen(seeder.page)).fatal).toEqual([])
       expect((await seen(viewer.page)).fatal).toEqual([])
     } finally {
@@ -286,29 +281,18 @@ test('library seeding limits keep default Seeding after serving peers, stop at r
   const seeder = await openVisitor(await browser.newContext(), `${baseURL}/`)
 
   try {
-    await seeder.page.getByRole('button', { name: 'Create a torrent' }).click()
-    await seeder.page.getByRole('button', { name: 'Choose a folder', exact: true }).click()
-    const dialog = seeder.page.getByRole('dialog')
-    await expect(dialog.getByLabel('Piece size')).toBeVisible({ timeout: 30_000 })
-    await dialog.getByLabel('Piece size').selectOption(String(PIECE))
-    await dialog.getByLabel('Trackers, one per line').fill(trackerUrl)
-    await dialog.getByRole('button', { name: 'Create and start sharing' }).click()
-    await expect(dialog.getByText('is being shared')).toBeVisible({ timeout: 120_000 })
-    const infoHash = (await dialog.locator('code').first().textContent())!
-    await dialog.getByRole('button', { name: 'Close' }).click()
-    await expect.poll(async () => (await rowOf(seeder.page, infoHash))?.state, { timeout: 60_000 }).toBe(5)
+    const { infoHash, size } = await shareFilm(seeder.page, trackerUrl)
 
     const libraryRow = seeder.page.locator('.torrent').first()
     await expect(libraryRow.locator('.badge')).toHaveText('Seeding', { timeout: 30_000 })
 
-    // Serve real bytes to a peer so seeder.allTimeUpload crosses ratio >= 0.5 against 1.5 MB
     const magnet = `magnet:?xt=urn:btih:${infoHash}&tr=${encodeURIComponent(trackerUrl)}`
     const peer = await openVisitor(await browser.newContext(), `${baseURL}/`)
     try {
       await peer.page.getByPlaceholder('Add a magnet link').fill(magnet)
       await peer.page.getByRole('button', { name: 'Add', exact: true }).click()
       await expect.poll(async () => (await rowOf(peer.page, infoHash))?.progress, { timeout: 120_000 }).toBe(1)
-      await expect.poll(async () => (await rowOf(seeder.page, infoHash))?.upload ?? 0, { timeout: 60_000 }).toBeGreaterThanOrEqual(FILE.bytes)
+      await expect.poll(async () => (await rowOf(seeder.page, infoHash))?.upload ?? 0, { timeout: 60_000 }).toBeGreaterThanOrEqual(size)
       expect(peer.errors).toEqual([])
       expect((await seen(peer.page)).fatal).toEqual([])
     } finally {
