@@ -1,11 +1,13 @@
 import type { Persisted } from '../../src/torrent/library'
 import type { TorrentSnapshot } from '../../src/torrent/client'
 
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from '@vitest/browser/context'
 import { render } from 'vitest-browser-react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { IntlRoot } from '../../src/i18n'
+import { driveBackup } from '../../src/torrent/drive-backup'
 
 /** What Save writes for a pack in the library, on a made-up engine. A read of a file left out would download it. */
 
@@ -54,6 +56,12 @@ vi.mock('../../src/torrent/use-thumbnails', () => ({ useThumbnail: () => null, u
 
 const { default: Home } = await import('../../src/router/home')
 
+afterEach(async () => {
+  vi.restoreAllMocks()
+  localStorage.removeItem('ripple:list-view')
+  await page.viewport(1280, 720)
+})
+
 const press = async (selector: string, text = '') => {
   const found = () => [...document.querySelectorAll<HTMLElement>(selector)].find((element) => element.textContent?.startsWith(text))
   await expect.poll(found, { message: `${selector} ${text}` }).toBeTruthy()
@@ -79,4 +87,55 @@ it.each([
   await press('button[aria-label="Options for Pack"]')
   await press('[role="dialog"] button', option)
   await expect.poll(() => written).toEqual([file, file])
+})
+
+it.each(['cards', 'table'])('offers the checked files in the %s view, the selection and the file list', async (mode) => {
+  chosen = [0, 3]
+  localStorage.setItem('ripple:list-view', mode)
+  const save = vi.spyOn(driveBackup, 'save').mockResolvedValue()
+  const screen = await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
+  await press('button[aria-label="Options for Pack"]')
+  await press('[role="dialog"] button', 'Save to Drive')
+  const savedIndices = () => save.mock.calls.map(([, selections]) => selections.map(({ files }) => files.map(({ index }) => index)))
+  await expect.poll(savedIndices).toEqual([[[0, 3]]])
+  await press('[aria-label="Select Pack"]')
+  await press('.bulk-bar button[aria-label="Save to Drive"]')
+  expect(savedIndices()).toEqual([[[0, 3]], [[0, 3]]])
+  await press('.bulk-bar button[aria-label="Clear selection"]')
+  await press(mode === 'table' ? 'td.name .title' : '.torrent strong', 'Pack')
+  await press('button', 'Content')
+  const buttons = () => document.querySelectorAll<HTMLElement>('.file button[aria-label="Save to Drive"]')
+  await expect.poll(() => buttons().length).toBe(2)
+  buttons()[1]?.click()
+  expect(savedIndices().at(-1)).toEqual([[3]])
+  expect(screen.container.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
+})
+
+it('leaves the saving notice and percentage off while Drive asks for permission', async () => {
+  chosen = [2]
+  const state = { ...driveBackup.current(), jobs: { [HASH]: { fraction: undefined, automatic: false } } }
+  vi.spyOn(driveBackup, 'current').mockReturnValue(state)
+  const screen = await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
+  const pending = screen.getByRole('button', { name: 'Stop saving to Drive' })
+  await expect.element(pending).toBeVisible()
+  expect(pending.element().textContent).not.toContain('%')
+  expect(screen.container.textContent).not.toContain('Saving to Drive.')
+})
+
+it('fits a running Drive copy on a phone and shows which button stops the copy', async () => {
+  chosen = [2]
+  const stop = vi.spyOn(driveBackup, 'stop').mockImplementation(() => {})
+  const state = { ...driveBackup.current(), jobs: { [HASH]: { fraction: 0.56, automatic: false } } }
+  vi.spyOn(driveBackup, 'current').mockReturnValue(state)
+  await page.viewport(320, 700)
+  const screen = await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
+  const job = screen.getByRole('button', { name: 'Stop saving to Drive' })
+  await expect.element(job).toHaveTextContent('56%')
+  await expect.element(screen.getByText('Saving to Drive. Keep this tab open.')).toBeVisible()
+  const rect = job.element().getBoundingClientRect()
+  expect(rect.left).toBeGreaterThanOrEqual(0)
+  expect(rect.right).toBeLessThanOrEqual(320)
+  await job.click()
+  expect(stop).toHaveBeenCalledWith(HASH)
+  expect(document.querySelector('section[aria-label^="Details for"]')).toBeNull()
 })

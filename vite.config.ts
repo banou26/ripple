@@ -58,6 +58,7 @@ if (process.env.VITEST && !withWebkit && !process.argv.includes('unit')) console
 
 const ACROSS_ENGINES = [
   'tests/router/bulk-selection.browser.test.tsx',
+  'tests/torrent/drive-backup.browser.test.ts',
   'tests/torrent/stream-download.browser.test.ts',
   'tests/torrent/thumbnail-images.browser.test.ts',
   'tests/torrent/synced-store.browser.test.ts',

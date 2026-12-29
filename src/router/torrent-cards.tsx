@@ -15,6 +15,7 @@ import { noPeersLine } from '../torrent/no-peers'
 import { unavailableLine } from '../torrent/unavailable'
 import type { MenuPosition } from '../components/menu'
 import { FileGlyph } from './file-glyph'
+import { DriveMark } from './drive'
 import { STATE_LABEL, chosenBytes, retryLine, speed, withWhole } from './torrent-format'
 import { ROW_HISTORY } from './use-rates'
 import { rowDragAttrs, type DragPayload, type DropPlace, type RowDragActions } from './list-drag'
@@ -338,6 +339,7 @@ export const TorrentRow = memo(({
               <Name name={t.name}/>
             </div>
             <div className="meta">
+              <DriveMark t={t}/>
               {/* first, since it changes what the numbers mean, and a button, so a touch device reaches the options */}
               {t.ephemeral === true && (
                 <button

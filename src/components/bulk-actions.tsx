@@ -1,7 +1,7 @@
 import type { MouseEvent as ReactMouseEvent } from 'react'
 
 import { css } from '@emotion/react'
-import { Check, Download, Layers, Magnet, Pause, Play, Square, Trash2, X } from 'lucide-react'
+import { Check, CloudUpload, Download, Layers, Magnet, Pause, Play, Square, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 
@@ -219,6 +219,7 @@ export type BulkBarProps = {
   finished?: boolean
   canDownload?: boolean
   onDownload?: () => void
+  drive?: { label: string, run: () => void }
   /** Absent while the magnets are being read, which disables it. */
   onCopyMagnets?: () => void
   /** `holds` when every ticked torrent is in the group. */
@@ -232,7 +233,7 @@ export type BulkBarProps = {
 }
 
 export const BulkBar = ({
-  count, infoHashes = [], canPause, canResume, finished, canDownload, onDownload, onCopyMagnets, groups, onGroup, onNewGroup, onPause, onResume, onRemove, onClear,
+  count, infoHashes = [], canPause, canResume, finished, canDownload, onDownload, drive, onCopyMagnets, groups, onGroup, onNewGroup, onPause, onResume, onRemove, onClear,
 }: BulkBarProps) => {
   const intl = useIntl()
   useBack(onClear)
@@ -265,6 +266,11 @@ export const BulkBar = ({
         <button type="button" className="icon" disabled={!canResume} onClick={onResume} aria-label={resume} {...hint(resume)}>
           <Play aria-hidden="true"/>
         </button>
+        {drive && (
+          <button type="button" className="icon" onClick={drive.run} aria-label={drive.label} {...hint(drive.label)}>
+            <CloudUpload aria-hidden="true"/>
+          </button>
+        )}
         <button type="button" className="icon" disabled={!onCopyMagnets} onClick={onCopyMagnets} aria-label={copyMagnets} {...hint(copyMagnets)}>
           <Magnet aria-hidden="true"/>
         </button>

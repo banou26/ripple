@@ -137,10 +137,10 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  * A save's torrent, under the number that the engine of the moment has for it. The next engine may give that number to
  * another torrent, whose bytes would then finish the file, so the torrent is found again by its info hash.
  */
-const followTorrent = (client: TorrentClient, handle: number) => {
+const followTorrent = (client: TorrentClient, handle: number | string) => {
   // null from the end of an engine until the next one has listed the torrent with its files
-  let current: number | null = handle
-  let infoHash: string | null = null
+  let current = typeof handle === 'number' ? handle : null
+  let infoHash = typeof handle === 'string' ? handle : null
   const offReset = client.onEngineReset(() => { current = null })
   // called at once with what the engine listed last
   const offState = client.onState((torrents) => {
@@ -174,6 +174,7 @@ const readChunk = async (
   offset: number,
   len: number,
   { viewer, signal }: SaveOptions,
+  prioritize = true,
 ): Promise<Uint8Array> => {
   let last: unknown
   for (let failed = 0; failed < READ_ATTEMPTS;) {
@@ -182,7 +183,7 @@ const readChunk = async (
     const handle = await torrent.number(signal)
     try {
       // the signal goes into the read: a read only abandoned here is retried in the worker, and claims the file again
-      const read = client.read(handle, fileIndex, offset, len, true, viewer, signal)
+      const read = client.read(handle, fileIndex, offset, len, prioritize, viewer, signal)
       // it may lose the race below, and its rejection must not go unhandled
       read.catch(() => {})
       const settled = new AbortController()
@@ -210,7 +211,7 @@ const readChunk = async (
 /** The browser asks before the tab closes meanwhile, but not in a frame, whose closing is up to the page around it. */
 const saveOf = (
   client: TorrentClient,
-  handle: number,
+  handle: number | string,
   options: SaveOptions,
   save: (options: SaveOptions, torrent: FollowedTorrent, end: (reason: Error) => void) => Promise<void>,
 ) =>
@@ -221,6 +222,15 @@ const saveOf = (
     const stopAsking = isFramed() ? () => {} : askBeforeLeaving()
     try { await save({ ...options, signal }, torrent, (reason) => ended.abort(reason)) } finally { torrent.stop(); stopAsking() }
   })
+
+/** Permission can outlast an engine. Resolve the hash at read time and never fetch a piece for a backup. */
+export const withSavedFiles = (
+  client: TorrentClient,
+  hash: string,
+  signal: AbortSignal,
+  save: (read: (index: number, offset: number, length: number) => Promise<Uint8Array>) => Promise<void>,
+) => saveOf(client, hash, { signal }, (options, torrent) =>
+  save((index, offset, length) => readChunk(client, torrent, index, offset, length, options, false)))
 
 export type SaveEntry = {
   /** The engine's file index, never a position in a filtered list: that would save the wrong files. */

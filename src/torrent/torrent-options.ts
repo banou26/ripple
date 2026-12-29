@@ -100,6 +100,7 @@ export interface TorrentOptionActions {
   limitRate: (direction: 'down' | 'up') => void
   watch: () => void
   save: () => void
+  drive?: { label: string, run: () => void }
   embed: () => void
   copyMagnet: () => void
   copyName: () => void
@@ -185,6 +186,7 @@ export const buildTorrentOptions = (
       run: a.save,
     })
   }
+  if (a.drive) actions.push({ kind: 'action', id: 'drive', label: a.drive.label, run: a.drive.run })
   if (t.magnet) {
     actions.push({
       kind: 'action',

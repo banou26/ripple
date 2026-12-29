@@ -16,6 +16,7 @@ import { PEER_FLAG, PEER_SOURCE } from 'libtorrent-wasm'
 import { isInbound, peerTransport } from '../torrent/inbound'
 
 import { getTorrentClient } from '../torrent/client'
+import { DriveFileButton } from './drive'
 import { isGrantedSavePath } from '../torrent/hybrid-storage'
 import {
   DEFAULT_DOCK_HEIGHT, DOCK_HEIGHT_KEY, MAX_DOCK_HEIGHT, MIN_DOCK_HEIGHT, clampDockHeight,
@@ -283,6 +284,7 @@ const Files = ({
             )}
             <span className="num size">{bytes(f.size)}</span>
             {t.infoHash && <FileButtons infoHash={t.infoHash} file={f.index}/>}
+            {onSave && on && share === 1 && <DriveFileButton t={t} index={f.index}/>}
             {onSave && (
               <button type="button" onClick={() => onSave(f.index)} disabled={s != null}>
                 {s != null ? writePercent(Math.round(s * 100) / 100) : intl.formatMessage({ id: 'Save', defaultMessage: 'Save' })}

@@ -22,6 +22,7 @@ import { noPeersLine } from '../torrent/no-peers'
 import { unavailableLine } from '../torrent/unavailable'
 import { GroupMiniIcon } from '../components/group-icon'
 import { badgeRules, stateHues } from './badge-style'
+import { DriveMark } from './drive'
 import { pickable } from './bulk-selection'
 import { STATE_LABEL, chosenBytes, relativeDay, speed, withWhole } from './torrent-format'
 import { getHumanReadableByteString, writePercent } from '../utils/bytes'
@@ -397,6 +398,7 @@ export const TorrentTable = ({
       </td>
       <td className="name" {...typedHint(t.name)}>
         <div className="cell-name">
+          <DriveMark t={t} compact/>
           {/* a span, unlike the card view: a button would add one tab stop in front of every row */}
           {t.ephemeral === true && (
             <span

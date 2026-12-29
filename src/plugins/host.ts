@@ -10,6 +10,7 @@ import { useSyncExternalStore } from 'react'
 import { isRightToLeft, onLanguageShown, shownLanguage } from '../i18n'
 import { toBase64Url } from '../router/magnet-codec'
 import { getTorrentClient, runningTorrentClient } from '../torrent/client'
+import { DRIVE_PACKAGE } from '../torrent/constants'
 import { storedFolder } from '../torrent/use-folder'
 import { onVpnChange, vpnOn } from '../torrent/vpn-setting'
 import { isFramed } from '../utils/framed'
@@ -259,7 +260,7 @@ const within = <T>(work: Promise<T>, ms: number): Promise<T | undefined> =>
   Promise.race([work, new Promise<undefined>((resolve) => setTimeout(resolve, ms))]).catch(() => undefined)
 
 export const listPlugins = async (): Promise<InstalledPackage[] | undefined> => {
-  const held = await within(packages.list(), LIST_MS)
+  const held = (await within(packages.list(), LIST_MS))?.filter((pkg) => pkg.uri !== DRIVE_PACKAGE)
   if (held) { installed = held; notify() }
   return held
 }

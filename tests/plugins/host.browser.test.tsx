@@ -36,7 +36,7 @@ vi.mock('../../src/torrent/client', async (importOriginal) => {
   return { ...real, getTorrentClient: () => engine.double.client, runningTorrentClient: () => (engine.double.running ? engine.double.client : null) }
 })
 
-const { CONNECT_MS, PLUGIN_PROTOCOL, RECONNECT_MS, RECONNECTS, addByAddress, connectPlugin, pluginsHere, removePlugin, updatePlugin } = await import('../../src/plugins/host')
+const { CONNECT_MS, PLUGIN_PROTOCOL, RECONNECT_MS, RECONNECTS, addByAddress, connectPlugin, listPlugins, pluginsHere, removePlugin, updatePlugin } = await import('../../src/plugins/host')
 const { PluginHost } = await import('../../src/plugins/plugin-host')
 const { PluginsSection } = await import('../../src/plugins/plugins-section')
 const { answer, answersOf, keepButtons, keptButtons, storeKey } = await import('../../src/plugins/switches')
@@ -67,6 +67,14 @@ afterEach(async () => {
   for (const uri of [...fkn.plugins.keys()]) await removePlugin(uri)
   try { localStorage.removeItem('ripple:vpn') } catch {}
   await showEnglish()
+})
+
+it('keeps Drive out of the plugins that Ripple starts and shows in Settings', async () => {
+  const uri = plugin(['files'])
+  install(uri)
+  fkn.installed.push({ uri: 'npm:@banou/drive', name: 'Drive', version: '0.1.3', installedAt: 2 })
+  expect((await listPlugins())?.map((entry) => entry.uri)).toEqual([uri])
+  expect(fkn.installed).toHaveLength(2)
 })
 
 describe('adding a plugin by its address', () => {

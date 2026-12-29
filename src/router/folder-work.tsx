@@ -18,6 +18,7 @@ import { copyKey, FilesTaken, holdsChosen, syncTorrentToDirectory } from '../tor
 import { chosenFiles, finished, leavesFilesOut } from '../torrent/types'
 import { keepFolders, useFolder } from '../torrent/use-folder'
 import { useTorrents } from '../torrent/use-torrents'
+import { useDriveWork } from './drive'
 
 // A torrent found whole in the folder
 const DONE = Number.POSITIVE_INFINITY
@@ -99,6 +100,7 @@ export const movedNews = (intl: IntlShape, name: string, to: SaveLocation, folde
 export const FolderTasks = () => {
   const intl = useIntl()
   const { torrents, list, client } = useTorrents()
+  useDriveWork(client, torrents)
   const { folder, permitted, folders, waiting } = useFolder()
 
   /*

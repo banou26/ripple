@@ -82,6 +82,7 @@ import { useRemoval } from './use-removal'
 import { useRowDrag } from './use-row-drag'
 import { shareSubjectOf, useShareDialog } from './use-share-dialog'
 import { useTorrentFiles } from './use-torrent-files'
+import { DriveContext, DriveNotice, useDriveActions } from './drive'
 
 /** The search and the place in the list, kept for the visit: who comes back from a film or the settings finds the list as it was. */
 const left = { input: '', top: 0 }
@@ -153,6 +154,7 @@ const Home = () => {
   const {
     saving, onSave, onSaveZip, folderSupported, folder, permitted, asks, pickFolder, allowFolder, onFindFiles, locationOf, onSetLocation, inFolder,
   } = useTorrentFiles({ client, torrents, defaultLocation, showToast })
+  const drive = useDriveActions(client)
   const { removeRow, onRemove, onDeleteFile, onDeleteLocalFiles, onRemoveKeepingFiles, onSetKept } = useRemoval({ client, torrents, inFolder, confirm, showToast })
 
   // Shared by the window and the magnet field, which stops the drop, so only one of the two handlers runs. While the share
@@ -303,6 +305,7 @@ const Home = () => {
     limitRate: (direction) => setRateEdit({ scope: { torrent: rowKey(t) }, direction }),
     watch: () => { const href = watchHref(t); if (href) void navigate(href) },
     save: () => { const only = onlyChosenFile(t); if (only) onSave(t, only.index); else onSaveZip(t) },
+    drive: drive.action(t),
     embed: () => { void shareSubjectOf(t).then(openEmbed) },
     retryNow: () => retry(Number(t.id)),
     start: () => { if (t.infoHash) start(t.infoHash) },
@@ -636,7 +639,7 @@ const Home = () => {
     shareOpen: embedOpen && !shareSubject,
   })
 
-  return (
+  const library = (
     <div css={style} data-drag={target === 'page' || undefined}>
       {/* here rather than beside the row that asks: it portals to the body, and one instance serves every caller */}
       {confirmElement}
@@ -784,6 +787,7 @@ const Home = () => {
         />
       )}
 
+      <DriveNotice/>
       {asksForWifi && (
         <div className="storage-warning surface question" role="status">
           <strong>{intl.formatMessage({ id: 'Download only over Wi-Fi?', defaultMessage: 'Download only over Wi-Fi?' })}</strong>
@@ -949,6 +953,7 @@ const Home = () => {
           finished={bulk.rows.every(finished)}
           canDownload={toStart(bulk.rows).length > 0}
           onDownload={startPicked}
+          drive={drive.picked(bulk.rows)}
           onCopyMagnets={pickedMagnets ? () => copyPicked(pickedMagnets) : undefined}
           groups={holding(bulk.rows.map((t) => t.infoHash))}
           onGroup={(id, put) => { const g = groups?.find((one) => one.id === id); if (g) putIn(g, pickedHashes(), put) }}
@@ -1040,6 +1045,7 @@ const Home = () => {
       {toast && createPortal(<div role="status" className="toast" css={toastStyle}>{toast}</div>, document.body)}
     </div>
   )
+  return <DriveContext.Provider value={drive}>{library}</DriveContext.Provider>
 }
 
 export default Home

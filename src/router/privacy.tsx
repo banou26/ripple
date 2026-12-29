@@ -4,7 +4,7 @@ import { STUN_HOST, TRACKER_HOSTS } from '../torrent/vpn-config'
 const Privacy = () => (
   <LegalDoc>
     <h1>Privacy</h1>
-    <div className="updated">Last updated 27 December 2026</div>
+    <div className="updated">Last updated 29 December 2026</div>
 
     <p>
       Ripple needs no account and runs no analytics. Used without an account, it keeps
@@ -23,7 +23,12 @@ const Privacy = () => (
       belong to.
     </p>
     <p>
-      Ripple never stores your files on FKN or on any server. Like any BitTorrent app, while a
+      If you allow Ripple to save to <a href="https://drive.fkn.app/privacy" target="_blank" rel="noreferrer">Drive</a>,
+      Drive receives the files you choose or, with automatic saving on, your finished downloads.
+      Drive encrypts them before uploading them to FKN. Ripple remembers their Drive IDs on this device.
+    </p>
+    <p>
+      Like any BitTorrent app, while a
       torrent is active it shares the pieces it has with the other peers of that torrent.
     </p>
 
@@ -45,7 +50,7 @@ const Privacy = () => (
       group&rsquo;s name, and which torrents were put in it or taken out and when), one
       thumbnail picture per torrent, plus your group icons, custom list order and settings (such as
       language, speed and seeding limits, list view and whether the VPN is on). Each torrent&rsquo;s
-      .torrent file syncs too, with its tracker addresses. It never syncs the downloaded files themselves.
+      .torrent file syncs too, with its tracker addresses. Library sync leaves out the downloaded files themselves.
     </p>
     <p>
       All of it is encrypted in your browser before it is uploaded, so FKN stores it without
@@ -130,8 +135,8 @@ const Privacy = () => (
 
     <h2>Your control</h2>
     <p>
-      Removing a torrent deletes its data from your browser&rsquo;s storage. Files in a folder
-      on your disk, and the files you made a torrent from, stay where they are. Clearing this
+      Removing a torrent deletes its downloaded files from your browser&rsquo;s storage. Copies in
+      Drive, files in a folder on your disk and the files you made a torrent from stay where they are. Clearing this
       site&rsquo;s data in your browser removes everything Ripple stored in your browser. The
       plugins you added are kept by FKN on this device, so remove them in Settings first.
     </p>

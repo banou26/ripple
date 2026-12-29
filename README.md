@@ -174,7 +174,9 @@ plugins of its own. [Writing a plugin](docs/plugins.md) has the contract, `rippl
 
 Ripple needs no account and runs no analytics. Your list, its groups and your files stay in your
 browser, or in a folder you choose. Signed in to FKN, your list, its groups, thumbnails and .torrent
-files sync to your FKN account, encrypted in your browser first. A group's link carries its torrents
+files sync to your FKN account, encrypted in your browser first. With your permission, **Save to Drive**
+copies selected files to Drive. **Save finished downloads to Drive** in Settings does this automatically
+on this device. A group's link carries its torrents
 after the `#`, which no server receives.
 Peers and trackers see the FKN relay's address, not yours, unless
 you turn the VPN off: they then see your own, and so does the STUN server that tells your browser

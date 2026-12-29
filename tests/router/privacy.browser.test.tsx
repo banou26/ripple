@@ -154,5 +154,13 @@ it('says what still runs after closing the tab, where the choice is kept and how
   expect(text).toContain('downloading and sharing while your browser runs')
   expect(text).toContain('remembers your permission in this browser for the time you choose')
   expect(text).toContain('Stop it in Ripple’s settings or in the extension')
-  expect(container.querySelector('.updated')).toHaveTextContent('Last updated 27 December 2026')
+})
+
+it('distinguishes the optional Drive copy from ordinary library sync', async () => {
+  const { container } = await privacy()
+  expect(container.querySelector('.updated')).toHaveTextContent('Last updated 29 December 2026')
+  expect(container.querySelector('a[href="https://drive.fkn.app/privacy"]')).toHaveTextContent('Drive')
+  expect(container).toHaveTextContent('Drive receives the files you choose or, with automatic saving on, your finished downloads.')
+  expect(container).toHaveTextContent('Library sync leaves out the downloaded files themselves.')
+  expect(container).not.toHaveTextContent('Ripple never stores your files on FKN')
 })

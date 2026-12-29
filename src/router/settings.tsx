@@ -28,6 +28,7 @@ import {
 import { isFramed } from '../utils/framed'
 import { setupHandlers } from '../utils/pwa'
 import { BackgroundSetting } from './background'
+import { DriveSetting } from './drive'
 import { getRoutePath, Route } from './path'
 
 const style = css`
@@ -340,6 +341,7 @@ const Settings = () => {
           </div>
         )}
         {!isFramed() && <BackgroundSetting/>}
+        <DriveSetting/>
         <PersistControl persist={persistence} onAsk={() => void persistence.request()}/>
         <div className="folder">
           <span id={seedingHeadingId}>{seedingLabel}</span>
