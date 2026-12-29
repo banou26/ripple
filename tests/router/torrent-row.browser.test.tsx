@@ -191,6 +191,31 @@ describe('a library row', () => {
     expect(poster.bottom).toBeLessThanOrEqual(card.bottom + 1)
   })
 
+  it.each([1280, 360])('keeps a row the same height when its preview is upright at %i px', async (width) => {
+    await page.viewport(width, 720)
+    const picture = (w: number, h: number) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      return canvas.toDataURL()
+    }
+    thumbnail.current = picture(355, 200)
+    const screen = await mount(torrent({ name: 'Clip.ts', progress: 1, state: 'seeding', down: 0, up: 0 }))
+    screen.container.style.width = '100%'
+    const poster = screen.container.querySelector<HTMLImageElement>('img.poster')
+    const row = screen.container.querySelector('.torrent')
+    if (!poster || !row) throw new Error('no row with a preview')
+    await expect.poll(() => poster.naturalWidth).toBe(355)
+    const before = row.getBoundingClientRect()
+    expect(before.width).toBeLessThanOrEqual(width)
+    const size = poster.getBoundingClientRect()
+    expect(size.height).toBeGreaterThanOrEqual(64)
+    poster.src = picture(112, 200)
+    await expect.poll(() => poster.naturalWidth).toBe(112)
+    expect(row.getBoundingClientRect().height).toBeCloseTo(before.height, 1)
+    expect(poster.getBoundingClientRect().height).toBeCloseTo(size.height, 1)
+  })
+
   it('shows the bar while there is progress to watch', async () => {
     thumbnail.current = null
     const screen = await mount(torrent({ progress: 0.5 }))
