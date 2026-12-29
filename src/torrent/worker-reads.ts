@@ -128,10 +128,9 @@ export const read = async (session: Session, m: Message) => {
           downloadRate: session.status(m.handle)?.downloadRate ?? null,
           numPeers: session.status(m.handle)?.numPeers ?? null,
         })
-        // Nothing else takes the blocking pieces back from their peers. libtorrent's rescue of a late piece waits
-        // for `m_average_piece_time > 0`, so for one deadlined piece to complete, and is inert for a file's first
-        // ones. `cancel_non_critical` skips pieces with a deadline, and the sequential walk skips `top_priority`
-        // ones, which a deadline makes them. Only outstanding requests are dropped, never a received block.
+        // The engine asks a second peer for a late piece of a player's read. A save's pieces have no deadline, so a
+        // late one would be waited for until its peer times out. Only what is outstanding is dropped, never a block
+        // that is here.
         for (const piece of missing.slice(0, CANCEL_PER_STALL)) {
           session.cancelPieceRequests(m.handle, piece)
         }
