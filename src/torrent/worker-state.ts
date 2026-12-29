@@ -13,9 +13,9 @@ import { forPage } from '../i18n/said'
 
 /** The page names the worker `direct` when the VPN is off. */
 export const vpn = !(WEBRTC_PEERS && self.name === 'direct')
-const own = vpn ? null : ownSockets()
-export const sockets = own ?? relaySockets()
-export const transport = (): EngineTransport => !own ? 'relay' : own.open() ? 'device' : 'direct'
+export const deviceSockets = vpn ? null : ownSockets()
+export const sockets = deviceSockets ?? relaySockets()
+export const transport = (): EngineTransport => !deviceSockets ? 'relay' : deviceSockets.open() ? 'device' : 'direct'
 
 export let session: Session | null = null
 export const setSession = (live: Session) => { session = live }
