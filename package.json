@@ -82,7 +82,7 @@
   },
   "dependencies": {
     "@banou/media-player": "^0.10.86",
-    "@banou/ponyfill": "^0.0.23",
+    "@banou/ponyfill": "^0.0.24",
     "@emotion/react": "^11.14.0",
     "@fkn/lib": "^0.9.119",
     "@formatjs/icu-messageformat-parser": "^3.5.22",
