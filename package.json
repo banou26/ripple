@@ -88,7 +88,7 @@
     "@formatjs/icu-messageformat-parser": "^3.5.22",
     "fflate": "^0.8.3",
     "idb-keyval": "^6.2.1",
-    "libav-wasm": "^0.8.22",
+    "libav-wasm": "^0.8.23",
     "libtorrent-wasm": "^0.3.38",
     "lucide-react": "^0.536.0",
     "osra": "^0.6.19",

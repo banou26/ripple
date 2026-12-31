@@ -85,8 +85,17 @@ describe('the lock agrees with the manifest', () => {
     expect(installed(/(^|\/)node_modules\/@banou\/ponyfill$/).map(([path]) => path)).toEqual(['node_modules/@banou/ponyfill'])
   })
 
-  it('asks for the libav-wasm media-player does, so one copy serves both', () => {
-    expect(entry('node_modules/@banou/media-player').dependencies?.['libav-wasm']).toBe(declared.dependencies?.['libav-wasm'])
+  // A caret on 0.x.y allows patch bumps within the same minor release.
+  it('shares one libav-wasm that satisfies what media-player needs', () => {
+    const version = entry('node_modules/libav-wasm').version
+    const player = entry('node_modules/@banou/media-player').dependencies?.['libav-wasm']
+    if (!player || !/^\^0\.[1-9]\d*\.\d+$/.test(player)) throw new Error(`unexpected player libav-wasm pin: ${player}`)
+    const [haveMajor, haveMinor, havePatch] = parse(version)
+    const [needMajor, needMinor, needPatch] = parse(player.slice(1))
+    expect(declared.dependencies?.['libav-wasm']).toBe('^' + version)
+    expect(haveMajor).toBe(needMajor)
+    expect(haveMinor).toBe(needMinor)
+    expect(havePatch).toBeGreaterThanOrEqual(needPatch ?? 0)
     expect(installed(/(^|\/)node_modules\/libav-wasm$/).map(([path]) => path)).toEqual(['node_modules/libav-wasm'])
   })
 })
