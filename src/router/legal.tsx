@@ -6,7 +6,7 @@ import LegalDoc from '../components/legal-doc'
 const Legal = () => (
   <LegalDoc>
     <h1>Legal &amp; Terms</h1>
-    <div className="updated">Last updated 21 November 2026</div>
+    <div className="updated">Last updated 1 January 2027</div>
 
     <p>
       Ripple is a torrent client that runs in your browser, built on the{' '}
@@ -47,7 +47,9 @@ const Legal = () => (
       what users transfer exists only in the torrent swarms they join and on their own
       devices. With the VPN on, peer traffic is forwarded through the FKN relay, which does
       not store content and does not keep logs that could link a transfer to a user
-      afterwards (see the <Link to={getRoutePath(Route.PRIVACY)}>Privacy page</Link>). With
+      afterwards (see the <Link to={getRoutePath(Route.PRIVACY)}>Privacy page</Link>). If you
+      chose This computer in FKN&rsquo;s Server card with FKN Desktop beside your browser, peer
+      traffic goes over your own connection instead. With
       the VPN off, peer traffic goes straight between your browser and the other peers and
       does not pass through FKN at all. A plugin that finds or adds torrents is published by its
       own publisher and runs in your browser, apart from Ripple. A concern about a plugin goes to

@@ -4,7 +4,7 @@ import { STUN_HOST, TRACKER_HOSTS } from '../torrent/vpn-config'
 const Privacy = () => (
   <LegalDoc>
     <h1>Privacy</h1>
-    <div className="updated">Last updated 29 December 2026</div>
+    <div className="updated">Last updated 1 January 2027</div>
 
     <p>
       Ripple needs no account and runs no analytics. Used without an account, it keeps
@@ -81,7 +81,8 @@ const Privacy = () => (
     <p>
       With the VPN on, which is how Ripple starts, connections to peers and to trackers are
       tunneled through the FKN relay rather than opened directly, so the other peers in a
-      swarm and its trackers see the relay&rsquo;s IP address, not yours. The relay also looks
+      swarm and its trackers see the relay&rsquo;s IP address, not yours, unless you chose
+      This computer in FKN&rsquo;s Server card. The relay also looks
       up the names of trackers. It forwards traffic without storing it. Usage metering for the
       free and premium tiers is anonymized with daily-rotating keys and purged within about a
       day, so past transfers cannot be mapped back to a person, by us or anyone else. The full
@@ -89,6 +90,12 @@ const Privacy = () => (
       <a href="https://fkn.app/privacy" target="_blank" rel="noreferrer noopener">
         FKN platform privacy policy
       </a>.
+    </p>
+    <p>
+      If you run FKN Desktop beside your browser and choose This computer in FKN&rsquo;s Server
+      card, Ripple&rsquo;s connections and name lookups go through your own connection even with
+      the VPN on, so peers, every tracker a torrent names, its web seeds, the computers of the
+      DHT, and your device&rsquo;s name server see your IP address instead of the relay&rsquo;s.
     </p>
     <p>
       With the VPN off, Ripple connects to peers straight from your browser, and nothing

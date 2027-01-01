@@ -56,14 +56,18 @@ describe('the privacy page, with the VPN off', () => {
     expect(screen.container.textContent).toContain('With the VPN off, Ripple connects to peers straight from your browser, and nothing passes through the FKN relay. Your IP address is then seen by:')
   })
 
-  it('says the relay hides the address only with the VPN on, and where the setting is kept', async () => {
+  it('says the relay hides the address only with the VPN on, notes This computer routing, and says where the setting is kept', async () => {
     const screen = await privacy()
     const text = screen.container.textContent
     // the one paragraph that claims it starts by saying when it is true
     const claims = [...screen.container.querySelectorAll('p')].map((paragraph) => paragraph.textContent).filter((paragraph) => paragraph.includes('not yours'))
     expect(claims).toHaveLength(1)
-    expect(claims[0]).toMatch(/^With the VPN on, which is how Ripple starts, connections to peers and to trackers are tunneled through the FKN relay rather than opened directly, so the other peers in a swarm and its trackers see the relay’s IP address, not yours\./)
+    expect(claims[0]).toMatch(/^With the VPN on, which is how Ripple starts, connections to peers and to trackers are tunneled through the FKN relay rather than opened directly, so the other peers in a swarm and its trackers see the relay’s IP address, not yours, unless you chose This computer in FKN’s Server card\./)
     expect(text).toContain('The relay also looks up the names of trackers.')
+    const ownConnection = [...screen.container.querySelectorAll('p')].find((paragraph) => paragraph.textContent.startsWith('If you run FKN Desktop beside your browser'))
+    expect(ownConnection?.textContent).toContain('FKN Desktop beside your browser')
+    expect(ownConnection?.textContent).toContain('even with the VPN on')
+    expect(ownConnection?.textContent).toContain('peers, every tracker a torrent names, its web seeds, the computers of the DHT, and your device’s name server see your IP address')
     expect(text).toContain('whether the VPN is on')
     expect(text).toContain('The VPN setting is kept in your browser’s storage. Without an FKN account, a player embedded in another site keeps its own. With an FKN account connected, the VPN setting syncs across Ripple and embedded players through that account’s encrypted FKN cloud storage.')
   })
@@ -108,6 +112,7 @@ describe('the legal page', () => {
     const { default: Legal } = await import('../../src/router/legal')
     const { container } = await render(<MemoryRouter><Legal/></MemoryRouter>)
     expect(container.textContent).toContain('With the VPN on, peer traffic is forwarded through the FKN relay, which does not store content')
+    expect(container.textContent).toContain('If you chose This computer in FKN’s Server card with FKN Desktop beside your browser, peer traffic goes over your own connection instead.')
     expect(container.textContent).toContain('With the VPN off, peer traffic goes straight between your browser and the other peers and does not pass through FKN at all.')
     // no sentence is left that says it of every transfer
     expect(container.textContent).not.toMatch(/\. Peer traffic is forwarded through the FKN relay/)
@@ -138,7 +143,7 @@ describe('the legal page, on plugins', () => {
     ])
     expect(sectionOf(container, 'Rights holders')[0]).toContain('does not pass through FKN at all. A plugin that finds or adds torrents is published by its own publisher and runs in your browser, apart from Ripple. A concern about a plugin goes to its publisher. If you have a concern about the relay itself, contact admin@horionsoftware.com.')
     expect(container.textContent, 'the optional sentence the owner left out').not.toContain('switch a plugin off')
-    expect(container.querySelector('.updated')).toHaveTextContent('Last updated 21 November 2026')
+    expect(container.querySelector('.updated')).toHaveTextContent('Last updated 1 January 2027')
   })
 })
 
@@ -168,7 +173,7 @@ it('says what still runs after closing the tab, where the choice is kept and how
 
 it('distinguishes the optional Drive copy from ordinary library sync', async () => {
   const { container } = await privacy()
-  expect(container.querySelector('.updated')).toHaveTextContent('Last updated 29 December 2026')
+  expect(container.querySelector('.updated')).toHaveTextContent('Last updated 1 January 2027')
   expect(container.querySelector('a[href="https://drive.fkn.app/privacy"]')).toHaveTextContent('Drive')
   expect(container).toHaveTextContent('Drive receives the files you choose or, with automatic saving on, your finished downloads.')
   expect(container).toHaveTextContent('Library sync leaves out the downloaded files themselves.')
