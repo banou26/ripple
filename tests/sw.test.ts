@@ -1,14 +1,28 @@
 // The service worker sits in front of every request, so what it does NOT do is what matters
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 // Text rather than fs: node's fs is shimmed away in this browser-targeted vitest environment
 import source from '../src/sw.js?raw'
 import buildScript from '../scripts/build-sw.mjs?raw'
+import { bundleSw } from '../scripts/build-sw.mjs'
 
 const ORIGIN = 'https://torrent.fkn.app'
 
 type Handler = (event: any) => void
+
+const bundles = new Map<string, Promise<string>>()
+const bundled = (opts?: { mode: string, build: string, manifest: [string, string][] }): Promise<string> => {
+  const key = opts ? JSON.stringify(opts) : 'dev'
+  const existing = bundles.get(key)
+  if (existing) return existing
+  const job: Promise<string> = bundleSw(opts)
+  bundles.set(key, job)
+  return job
+}
+
+let devBundle = ''
+beforeAll(async () => { devBundle = await bundled() })
 
 const boot = () => {
   const on: Record<string, Handler> = {}
@@ -18,7 +32,7 @@ const boot = () => {
     skipWaiting: () => {},
     clients: { claim: () => Promise.resolve() },
   }
-  new Function('self', source)(self)
+  new Function('self', devBundle)(self)
   return on
 }
 
@@ -235,27 +249,19 @@ describe('service worker', () => {
 })
 
 /**
- * The caching half, booted from the STAMPED worker rather than the source.
+ * The caching half, booted from the BUNDLED worker rather than the source.
  *
- * That distinction is the whole value of these tests. `src/sw.js` ships three placeholder lines that
- * the build replaces, and a stamp that silently failed to match would produce a worker with an empty
- * manifest and a BUILD that never changes: it would cache nothing and announce no updates, while
- * every test against the raw source still passed. So these run `stamp()` first, exactly as the build
- * does, and boot the result.
+ * `scripts/build-sw.mjs` bundles `src/sw.js` with `__SW_MODE__`, `__SW_BUILD__`, and `__SW_MANIFEST__`
+ * defined, matching the exact IIFE emitted to `build/sw.js` and served in dev.
  */
 type Fetch = (path: string) => Promise<Response>
 
-const bootStamped = (
+const bootStamped = async (
   opts: { mode: string, build: string, manifest: [string, string][] },
   caches: any,
   { fetch = () => Promise.reject(new Error('no fetch')), active = null }: { fetch?: Fetch, active?: unknown } = {},
 ) => {
-  const src = source
-    .replace(/^const MODE = .*\/\/ @stamp:mode$/m, `const MODE = ${JSON.stringify(opts.mode)}    // @stamp:mode`)
-    .replace(/^const BUILD = .*\/\/ @stamp:build$/m, `const BUILD = ${JSON.stringify(opts.build)}   // @stamp:build`)
-    .replace(/^const MANIFEST = .*\/\/ @stamp:manifest$/m, `const MANIFEST = ${JSON.stringify(opts.manifest)} // @stamp:manifest`)
-  // the marker must have MATCHED, or every assertion below would be measuring the dev defaults
-  if (src.includes("= 'dev'")) throw new Error('the stamp did not replace the placeholders')
+  const src = await bundled(opts)
   const on: Record<string, Handler> = {}
   const skipped: boolean[] = []
   const claimed: boolean[] = []
@@ -271,26 +277,43 @@ const bootStamped = (
   return { on, skipped, claimed }
 }
 
-const fakeCaches = () => {
+const rawUrl = (k: RequestInfo | URL) => k instanceof Request ? k.url : String(k)
+const keyOf = (k: RequestInfo | URL) => new URL(rawUrl(k), ORIGIN).href.split('#')[0]!
+const pathOf = (k: string) => new URL(k, ORIGIN).pathname
+
+const fakeCaches = (interceptPut?: (store: Map<string, Response>, key: string, response: Response) => Promise<boolean>) => {
   const stores = new Map<string, Map<string, Response>>()
+  const matchedUrls: string[] = []
   const api = {
     open: async (name: string) => {
       if (!stores.has(name)) stores.set(name, new Map())
       const store = stores.get(name)!
       return {
-        // a copy per match, as the Cache API gives, so a body can be read on every match
-        match: async (k: string) => store.get(k)?.clone(),
-        put: async (k: string, v: Response) => { store.set(k, v) },
-        addAll: async (keys: string[]) => { for (const k of keys) store.set(k, new Response('x')) },
+        // Cache Storage ignores URL fragments and returns a fresh copy on each match.
+        match: async (k: RequestInfo | URL) => {
+          matchedUrls.push(rawUrl(k))
+          return store.get(keyOf(k))?.clone()
+        },
+        put: async (k: RequestInfo | URL, v: Response) => {
+          const key = keyOf(k)
+          if (interceptPut && await interceptPut(store, key, v)) return
+          store.set(key, v)
+        },
+        delete: async (k: RequestInfo | URL) => store.delete(keyOf(k)),
+        keys: async () => [...store.keys()].map((url) => new Request(url)),
+        addAll: async (keys: string[]) => { for (const k of keys) store.set(keyOf(k), new Response('x')) },
       }
     },
-    match: async (k: string) => {
-      for (const store of stores.values()) if (store.has(k)) return store.get(k)!.clone()
+    match: async (k: RequestInfo | URL) => {
+      matchedUrls.push(rawUrl(k))
+      const key = keyOf(k)
+      for (const store of stores.values()) if (store.has(key)) return store.get(key)!.clone()
       return undefined
     },
     keys: async () => [...stores.keys()],
     delete: async (name: string) => stores.delete(name),
     _stores: stores,
+    _matchedUrls: matchedUrls,
   }
   return api
 }
@@ -309,16 +332,16 @@ const brokenCaches = () => {
 describe('the caching half of the worker', () => {
   const MANIFEST: [string, string][] = [['/assets/worker-AAAA1111.js', 'h1'], ['/assets/libtorrent-BBBB2222.js', 'h2']]
 
-  it('does not take over on install, so an open page keeps the build it loaded with', () => {
+  it('does not take over on install, so an open page keeps the build it loaded with', async () => {
     const caches = fakeCaches()
-    const { on, skipped } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
+    const { on, skipped } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
     on.install?.({ waitUntil: () => {} })
     expect(skipped).toHaveLength(0)
   })
 
-  it('takes over when a page asks, which is what moves every tab onto the new build', () => {
+  it('takes over when a page asks, which is what moves every tab onto the new build', async () => {
     const caches = fakeCaches()
-    const { on, skipped } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
+    const { on, skipped } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
     on.message?.({ data: { type: 'take-over' } })
     expect(skipped).toHaveLength(1)
   })
@@ -326,7 +349,7 @@ describe('the caching half of the worker', () => {
   /** the kill switch: one committed word, and the next deploy's worker stands aside at once */
   it('takes over immediately and caches nothing in purge mode', async () => {
     const caches = fakeCaches()
-    const { on, skipped } = bootStamped({ mode: 'purge', build: 'b1', manifest: MANIFEST }, caches)
+    const { on, skipped } = await bootStamped({ mode: 'purge', build: 'b1', manifest: MANIFEST }, caches)
     on.install?.({ waitUntil: () => {} })
     expect(skipped).toHaveLength(1)
     const taken = requestFor(`${ORIGIN}/assets/worker-AAAA1111.js`)
@@ -334,9 +357,9 @@ describe('the caching half of the worker', () => {
     expect(taken.taken(), 'purge mode must answer nothing from cache').toBeNull()
   })
 
-  it('leaves everything that is not a hashed chunk on the network', () => {
+  it('leaves everything that is not a hashed chunk on the network', async () => {
     const caches = fakeCaches()
-    const { on } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
     // `/jassub/...` is where jassub's own build pass puts its worker and data files. They are
     // unhashed and outside `assets/`, so the service worker must leave every one of them alone; the
     // path here used to be `/jassub-worker.js`, which stopped existing when they moved.
@@ -359,7 +382,7 @@ describe('the caching half of the worker', () => {
     const caches = fakeCaches()
     const typed = (type: string) => new Response('bytes', { headers: { 'content-type': type } })
     const fetch = async (request: unknown) => String((request as { url: string }).url).endsWith('.wasm') ? typed('application/wasm') : typed('application/javascript')
-    const { on } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches, { fetch })
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches, { fetch })
     for (const path of ['/index-Bx33zPvJ.js', '/assets/libtorrent-CQ_rL18u.wasm']) {
       const r = requestFor(ORIGIN + path)
       on.fetch?.({ ...r.event, request: { url: ORIGIN + path, method: 'GET' } })
@@ -367,31 +390,128 @@ describe('the caching half of the worker', () => {
       // respondWith was handed the route's promise
       await (r.taken() as unknown as Promise<Response>)
     }
-    expect([...caches._stores.get('ripple-assets-b1')!.keys()].sort()).toEqual(['/assets/libtorrent-CQ_rL18u.wasm', '/index-Bx33zPvJ.js'])
+    expect([...caches._stores.get('ripple-assets-b1')!.keys()].map(pathOf).sort()).toEqual(['/assets/libtorrent-CQ_rL18u.wasm', '/index-Bx33zPvJ.js'])
   })
 
   it('precaches the engine wasm, which answers as wasm rather than as a script', async () => {
     const caches = fakeCaches()
     const fetch = async (path: string) => new Response('bytes', { headers: { 'content-type': path.endsWith('.wasm') ? 'application/wasm' : 'application/javascript' } })
     const manifest: [string, string][] = [...MANIFEST, ['/index-Bx33zPvJ.js', 'h3'], ['/assets/libtorrent-CQ_rL18u.wasm', 'h4']]
-    const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest }, caches, { fetch, active: {} })
+    const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest }, caches, { fetch, active: {} })
     let done: Promise<unknown> = Promise.resolve()
     on.install!({ waitUntil: (p: Promise<unknown>) => { done = p } })
     await expect(done).resolves.toBeUndefined()
-    expect(caches._stores.get('ripple-assets-b2')?.has('/assets/libtorrent-CQ_rL18u.wasm')).toBe(true)
+    expect(caches._stores.get('ripple-assets-b2')?.has(ORIGIN + '/assets/libtorrent-CQ_rL18u.wasm')).toBe(true)
   })
 
   // THE REGRESSION: after a release, whoever's storage was full saw an empty page on every visit (2026-12-26)
   it.each([['with a full storage, keeps nothing', fullCaches], ['with a cache that cannot be read', brokenCaches]])('%s and serves the script all the same', async (_, cachesOf) => {
-    const { on } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, cachesOf(), { fetch: async () => new Response('bytes', { headers: { 'content-type': 'application/javascript' } }) })
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, cachesOf(), { fetch: async () => new Response('bytes', { headers: { 'content-type': 'application/javascript' } }) })
     const r = requestFor(ORIGIN + '/index-Bx33zPvJ.js')
     on.fetch?.({ ...r.event, request: { url: ORIGIN + '/index-Bx33zPvJ.js', method: 'GET' } })
     expect(await (await (r.taken() as unknown as Promise<Response>)).text()).toBe('bytes')
   })
 
+  it('looks up cached entries with a # fragment through @banou/ponyfill/cache', async () => {
+    const caches = fakeCaches()
+    await (await caches.open('ripple-assets-b1')).put(ORIGIN + '/index-Bx33zPvJ.js', new Response('ok', { headers: { 'content-type': 'application/javascript' } }))
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
+    const r = requestFor(ORIGIN + '/index-Bx33zPvJ.js')
+    on.fetch?.({ ...r.event, request: { url: ORIGIN + '/index-Bx33zPvJ.js', method: 'GET' } })
+    expect(await (await (r.taken() as unknown as Promise<Response>)).text()).toBe('ok')
+    expect(caches._matchedUrls).toContain(ORIGIN + '/index-Bx33zPvJ.js#')
+  })
+
+  it('deletes a 0-byte entry when Firefox resolves cache.put without room and serves fresh bytes next time', async () => {
+    const script = 'export const real = 1'
+    let full = true
+    const caches = fakeCaches(async (store, key, response) => {
+      if (!full) return false
+      store.set(key, new Response(new Uint8Array(0), { headers: response.headers }))
+      return true
+    })
+    let calls = 0
+    const fetch = async () => { calls++; return new Response(script, { headers: { 'content-type': 'application/javascript' } }) }
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches, { fetch })
+
+    const ask = async () => {
+      const r = requestFor(ORIGIN + '/index-Bx33zPvJ.js')
+      on.fetch?.({ ...r.event, request: { url: ORIGIN + '/index-Bx33zPvJ.js', method: 'GET' } })
+      return await (await (r.taken() as unknown as Promise<Response>)).text()
+    }
+
+    expect(await ask()).toBe(script)
+    expect(caches._stores.get('ripple-assets-b1')?.has(ORIGIN + '/index-Bx33zPvJ.js')).toBe(false)
+    full = false
+    expect(await ask()).toBe(script)
+    expect(calls).toBe(2)
+    expect(await caches._stores.get('ripple-assets-b1')?.get(ORIGIN + '/index-Bx33zPvJ.js')?.text()).toBe(script)
+  })
+
+  it('deletes a truncated entry when Firefox stores only the first 65536 bytes', async () => {
+    const fullBody = 'a'.repeat(130_000)
+    const caches = fakeCaches(async (store, key, response) => {
+      store.set(key, new Response('a'.repeat(65_536), { headers: response.headers }))
+      return true
+    })
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches, {
+      fetch: async () => new Response(fullBody, { headers: { 'content-type': 'application/javascript' } }),
+    })
+    const r = requestFor(ORIGIN + '/index-Bx33zPvJ.js')
+    on.fetch?.({ ...r.event, request: { url: ORIGIN + '/index-Bx33zPvJ.js', method: 'GET' } })
+    expect(await (await (r.taken() as unknown as Promise<Response>)).text()).toBe(fullBody)
+    expect(caches._stores.get('ripple-assets-b1')?.has(ORIGIN + '/index-Bx33zPvJ.js')).toBe(false)
+  })
+
+  it('treats a pre-existing 0-byte cached chunk as a miss, deletes it, and fetches fresh', async () => {
+    const caches = fakeCaches()
+    const url = ORIGIN + '/index-Bx33zPvJ.js'
+    await (await caches.open('ripple-assets-b1')).put(url, new Response(new Uint8Array(0), { headers: { 'content-type': 'application/javascript' } }))
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches, {
+      fetch: async () => new Response('fresh chunk', { headers: { 'content-type': 'application/javascript' } }),
+    })
+    const r = requestFor(url)
+    on.fetch?.({ ...r.event, request: { url, method: 'GET' } })
+    expect(await (await (r.taken() as unknown as Promise<Response>)).text()).toBe('fresh chunk')
+    expect(await caches._stores.get('ripple-assets-b1')?.get(url)?.text()).toBe('fresh chunk')
+  })
+
+  it('skips a chunk while a put is still verifying it, then serves it once finished', async () => {
+    const releasePut = Promise.withResolvers<void>()
+    let enteredPut = false
+    const putStarted = Promise.withResolvers<void>()
+    const caches = fakeCaches(async (store, key, response) => {
+      if (!enteredPut) {
+        enteredPut = true
+        store.set(key, new Response(new Uint8Array(0), { headers: response.headers }))
+        putStarted.resolve()
+        await releasePut.promise
+        store.set(key, response)
+        return true
+      }
+      return false
+    })
+    let fetches = 0
+    const url = ORIGIN + '/index-Bx33zPvJ.js'
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches, {
+      fetch: async () => { fetches++; return new Response('good', { headers: { 'content-type': 'application/javascript' } }) },
+    })
+    const r1 = requestFor(url)
+    on.fetch?.({ ...r1.event, request: { url, method: 'GET' } })
+    const p1 = r1.taken() as unknown as Promise<Response>
+    await putStarted.promise
+    const r2 = requestFor(url)
+    on.fetch?.({ ...r2.event, request: { url, method: 'GET' } })
+    const p2 = r2.taken() as unknown as Promise<Response>
+    releasePut.resolve()
+    expect(await (await p1).text()).toBe('good')
+    expect(await (await p2).text()).toBe('good')
+    expect(fetches).toBe(2)
+  })
+
   it('still serves a streamed download, which shares this worker', async () => {
     const caches = fakeCaches()
-    const { on } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
+    const { on } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, caches)
     openStream(on, 'abc', 'file.mkv', 10)
     const r = requestFor(`${ORIGIN}/__ripple-stream/abc`)
     on.fetch?.({ ...r.event, request: { url: `${ORIGIN}/__ripple-stream/abc`, method: 'GET' } })
@@ -411,12 +531,12 @@ describe('the caching half of the worker', () => {
       return done
     }
     const stored = async (caches: ReturnType<typeof fakeCaches>) =>
-      [...(caches._stores.get('ripple-assets-b2')?.keys() ?? [])].sort()
+      [...(caches._stores.get('ripple-assets-b2')?.keys() ?? [])].map(pathOf).sort()
 
     it('fails an update whose chunks did not all arrive', async () => {
       const caches = fakeCaches()
       const fetch = async (path: string) => path.includes('worker-') ? new Response('', { status: 503 }) : script()
-      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
+      const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
       await expect(install(on)).rejects.toThrow()
     })
 
@@ -424,7 +544,7 @@ describe('the caching half of the worker', () => {
       const caches = fakeCaches()
       const html = () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })
       const fetch = async (path: string) => path.includes('worker-') ? html() : script()
-      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
+      const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
       await expect(install(on)).rejects.toThrow()
       expect(await stored(caches)).toEqual(['/assets/libtorrent-BBBB2222.js'])
     })
@@ -432,13 +552,13 @@ describe('the caching half of the worker', () => {
     it('fails an update with a chunk that broke off on its way', async () => {
       const broken = () => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array(3)) }, pull: (c) => { c.error(new TypeError('network')) } }), { headers: { 'content-type': 'application/javascript' } })
       const fetch = async (path: string) => path.includes('worker-') ? broken() : script()
-      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, fakeCaches(), { fetch, active: {} })
+      const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, fakeCaches(), { fetch, active: {} })
       await expect(install(on)).rejects.toThrow()
     })
 
     // else the worker before it stays for good, and only a new one can bring a repair
     it.each([['full', fullCaches], ['broken', brokenCaches]])('installs an update whose chunks all arrived where the storage is %s', async (_, cachesOf) => {
-      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, cachesOf(), { fetch: async () => script(), active: {} })
+      const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, cachesOf(), { fetch: async () => script(), active: {} })
       await expect(install(on)).resolves.toBeUndefined()
     })
 
@@ -450,7 +570,7 @@ describe('the caching half of the worker', () => {
         if (path.includes('worker-') && asked.filter((p) => p === path).length === 1) throw new TypeError('network')
         return script()
       }
-      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
+      const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch, active: {} })
       await expect(install(on)).resolves.toBeUndefined()
       expect(await stored(caches)).toEqual(['/assets/libtorrent-BBBB2222.js', '/assets/worker-AAAA1111.js'])
       expect(asked.filter((p) => p.includes('libtorrent-')), 'a chunk already stored was asked for again').toHaveLength(1)
@@ -460,7 +580,7 @@ describe('the caching half of the worker', () => {
     it('installs the first worker even when chunks are missing', async () => {
       const caches = fakeCaches()
       const fetch = async (path: string) => path.includes('worker-') ? new Response('', { status: 503 }) : script()
-      const { on } = bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch })
+      const { on } = await bootStamped({ mode: 'cache', build: 'b2', manifest: MANIFEST }, caches, { fetch })
       await expect(install(on)).resolves.toBeUndefined()
     })
   })
@@ -475,7 +595,7 @@ describe('the caching half of the worker', () => {
     /** installs `build` (its cache exists from then on) and activates it */
     const activate = async (caches: ReturnType<typeof fakeCaches>, build: string) => {
       await caches.open('ripple-assets-' + build)
-      const { on } = bootStamped({ mode: 'cache', build, manifest: MANIFEST }, caches, { fetch: async () => fallback() })
+      const { on } = await bootStamped({ mode: 'cache', build, manifest: MANIFEST }, caches, { fetch: async () => fallback() })
       let done: Promise<unknown> = Promise.resolve()
       on.activate!({ waitUntil: (p: Promise<unknown>) => { done = p } })
       await done
@@ -493,7 +613,7 @@ describe('the caching half of the worker', () => {
     it('serves a page still on the previous build its own chunks', async () => {
       const caches = fakeCaches()
       await activate(caches, 'b1')
-      await (await caches.open('ripple-assets-b1')).put('/assets/worker-OLDOLD11.js', script('old engine'))
+      await (await caches.open('ripple-assets-b1')).put(ORIGIN + '/assets/worker-OLDOLD11.js', script('old engine'))
       const on = await activate(caches, 'b2')
       const response = await ask(on, '/assets/worker-OLDOLD11.js')
       expect(response.headers.get('content-type')).toContain('javascript')
@@ -510,9 +630,28 @@ describe('the caching half of the worker', () => {
       expect(generations(caches)).toEqual(['ripple-assets-b2', 'ripple-assets-b4'])
     })
 
+    it('sweeps pre-existing 0-byte chunk entries on activate and keeps non-empty ones', async () => {
+      const caches = fakeCaches()
+      const store = await caches.open('ripple-assets-b1')
+      await store.put(ORIGIN + '/assets/worker-EMPTY111.js', new Response(new Uint8Array(0), { headers: { 'content-type': 'application/javascript' } }))
+      await store.put(ORIGIN + '/assets/worker-GOOD1111.js', script('good engine'))
+      await activate(caches, 'b2')
+      expect(caches._stores.get('ripple-assets-b1')?.has(ORIGIN + '/assets/worker-EMPTY111.js')).toBe(false)
+      expect(await caches._stores.get('ripple-assets-b1')?.get(ORIGIN + '/assets/worker-GOOD1111.js')?.text()).toBe('good engine')
+    })
+
+    it('treats an empty ripple-active record as missing and deletes no generation', async () => {
+      const caches = fakeCaches()
+      await caches.open('ripple-assets-a1')
+      await (await caches.open('ripple-active')).put(ORIGIN + '/', new Response(new Uint8Array(0)))
+      await activate(caches, 'b1')
+      expect(generations(caches)).toEqual(['ripple-assets-a1', 'ripple-assets-b1'])
+      expect(await caches._stores.get('ripple-active')?.get(ORIGIN + '/')?.text()).toBe('ripple-assets-b1')
+    })
+
     // a page is claimed or its downloads have no worker to go through until its next load
     it.each([['full', fullCaches], ['broken', brokenCaches]])('claims the page where the storage is %s and takes no record', async (_, cachesOf) => {
-      const { on, claimed } = bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, cachesOf())
+      const { on, claimed } = await bootStamped({ mode: 'cache', build: 'b1', manifest: MANIFEST }, cachesOf())
       let done: Promise<unknown> = Promise.resolve()
       on.activate!({ waitUntil: (p: Promise<unknown>) => { done = p } })
       await done
@@ -527,9 +666,9 @@ describe('the caching half of the worker', () => {
     })
   })
 
-  it('names its cache after the build, so generations cannot collide', () => {
+  it('names its cache after the build, so generations cannot collide', async () => {
     const caches = fakeCaches()
-    const { on } = bootStamped({ mode: 'cache', build: 'deadbeef', manifest: MANIFEST }, caches)
+    const { on } = await bootStamped({ mode: 'cache', build: 'deadbeef', manifest: MANIFEST }, caches)
     on.install?.({ waitUntil: (p: Promise<unknown>) => p })
     expect(source).toContain("'ripple-assets-' + BUILD")
   })
@@ -537,8 +676,7 @@ describe('the caching half of the worker', () => {
 
 /**
  * The build decides what is precached and the worker what is served from cache, so the two rules
- * must be the same rule. Compared as text: build-sw.mjs does its work at import, so it cannot be
- * imported.
+ * must be the same rule. Compared as text so the literal regexes stay identical.
  */
 it('precaches exactly what the worker serves from cache', () => {
   const rule = (text: string) => text.match(/^(?:export )?const HASHED = (.+)$/m)?.[1]

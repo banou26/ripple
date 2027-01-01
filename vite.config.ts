@@ -3,10 +3,11 @@ import { defineConfig, lazyPlugins } from 'vite-plus'
 import react from '@vitejs/plugin-react'
 import { playwright } from 'vite-plus/test/browser-playwright'
 import { execFileSync, execSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import jassubOwnAssets from './vite-plugin-jassub-own-assets.mjs'
+import { bundleSw } from './scripts/build-sw.mjs'
 import { MESSAGE_RULES } from './scripts/i18n-check.mjs'
 
 // Node reads its default locale (Intl's, navigator.languages) from the environment once, as a worker starts, so the
@@ -98,23 +99,30 @@ const commitHash =
   })()
 
 /**
- * Serve `/sw.js` from `src/` while developing.
+ * Bundle and serve `/sw.js` while developing.
  *
- * The service worker is copied into `build/` by the `copy-html` script, which only runs for a real
- * build, so under `vp dev` the request falls through to the SPA fallback and comes back as
+ * The service worker is bundled into `build/sw.js` by `scripts/build-sw.mjs`, which only runs for
+ * a real build, so under `vp dev` the request falls through to the SPA fallback and comes back as
  * index.html. The browser then logs "The script has an unsupported MIME type ('text/html')" on every
  * dev session, and the streamed download, which is entirely a service worker, cannot work at all.
  *
- * Read from disk per request rather than cached, so editing the worker and reloading is enough.
+ * Re-bundled whenever `src/sw.js` changes on disk, so editing the worker and reloading is enough.
  */
+const swSourcePath = fileURLToPath(new URL('./src/sw.js', import.meta.url))
+let cachedDevSw: { mtimeMs: number, body: string } | null = null
 const serveServiceWorkerInDev = () => ({
   name: 'ripple-serve-sw-in-dev',
   apply: 'serve' as const,
   configureServer (server: { middlewares: { use: (fn: (req: { url?: string }, res: ServerResponseLike, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       if ((req.url ?? '').split('?')[0] !== '/sw.js') return next()
-      readFile(new URL('./src/sw.js', import.meta.url), 'utf8')
-        .then(body => {
+      let mtimeMs: number
+      try { mtimeMs = statSync(swSourcePath).mtimeMs } catch { next(); return }
+      const bodyPromise = cachedDevSw?.mtimeMs === mtimeMs
+        ? Promise.resolve(cachedDevSw.body)
+        : bundleSw().then((body: string) => { cachedDevSw = { mtimeMs, body }; return body })
+      bodyPromise
+        .then((body: string) => {
           res.setHeader('content-type', 'text/javascript')
           // the worker must never be the stale thing deciding what the page gets
           res.setHeader('cache-control', 'no-store')

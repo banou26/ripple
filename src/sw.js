@@ -1,17 +1,23 @@
-// Copied by the build rather than bundled, so it cannot import. `scripts/build-sw.mjs` replaces the
-// three @stamp lines below and refuses to ship a worker where any of them is still a placeholder.
+/* global __SW_MODE__, __SW_BUILD__, __SW_MANIFEST__ */
+// Bundled into a self-contained classic IIFE script by `scripts/build-sw.mjs`, which bakes in the
+// three build constants below and refuses to ship a worker where any placeholder survives.
+
+import { match, put } from '@banou/ponyfill/cache'
 
 const PREFIX = new URL('/__ripple-stream/', self.location.href).href
 
 const live = new Map()
+const writing = new Set()
 
-// The dev defaults: a worker whose BUILD never changes is never reinstalled.
-const MODE = 'dev'    // @stamp:mode
-const BUILD = 'dev'   // @stamp:build
-const MANIFEST = []   // @stamp:manifest
+// The dev defaults keep BUILD fixed during development so the worker does not churn.
+const MODE = __SW_MODE__
+const BUILD = __SW_BUILD__
+const MANIFEST = __SW_MANIFEST__
 
 const CACHE = 'ripple-assets-' + BUILD
 const ACTIVE = 'ripple-active'
+
+const urlOf = (path) => new URL(path, self.location.href).href
 
 /*
  * All this worker may answer from its cache: hash-named chunks and the engine's wasm, not the WebRTC stack's 3 MB. Such a
@@ -24,13 +30,62 @@ const HASHED = /^\/(?:(?:assets\/)?[A-Za-z0-9_.$-]+-[A-Za-z0-9_-]{8}\.js|assets\
 // an HTML answer is that fallback for a chunk that is gone, which must never be stored
 const isChunk = (response) => response.ok && /javascript|wasm/.test(response.headers.get('content-type') || '')
 
-// A chunk is served whether or not it can be kept: with a full storage every put is refused, and a worker that answered
-// with that error left the page empty after each release (2026-12-26).
-const keep = async (path, response) => {
-  try { await (await caches.open(CACHE)).put(path, response) } catch {}
+const hasBytes = async (response) => {
+  const reader = response.body?.getReader()
+  if (!reader) return false
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return false
+    if (value && value.byteLength > 0) {
+      // Do not await cancel(): on a cloned Response, tee()'s cancel waits for the other branch to settle too.
+      void reader.cancel().catch(() => {})
+      return true
+    }
+  }
 }
+
+// A chunk is served whether or not it can be kept: with a full storage every put is refused, and a worker that answered
+// with that error left the page empty after each release (2026-12-26). `@banou/ponyfill/cache` `put` also reads back what
+// Firefox stored and deletes short or empty entries before throwing QuotaExceededError.
+const keep = async (path, response) => {
+  writing.add(path)
+  try {
+    await put(await caches.open(CACHE), urlOf(path), response)
+  } catch {}
+  finally {
+    writing.delete(path)
+  }
+}
+
 const kept = async (path) => {
-  try { return await caches.match(path) } catch {}
+  // Never serve an entry while `put` is still verifying it: Firefox can expose a short or empty body before deleting it.
+  if (writing.has(path)) return undefined
+  const url = urlOf(path)
+  try {
+    const names = (await caches.keys()).filter((key) => key.startsWith('ripple-assets-'))
+    const ordered = names.includes(CACHE) ? [CACHE, ...names.filter((key) => key !== CACHE)] : names
+    for (const name of ordered) {
+      const cache = await caches.open(name)
+      const found = await match(cache, url)
+      if (!found) continue
+      // A browser closed between `cache.put` and `put`'s read-back delete can still leave a 0-byte entry behind.
+      if (await hasBytes(found.clone()).catch(() => false)) return found
+      await cache.delete(url).catch(() => {})
+    }
+  } catch {}
+  return undefined
+}
+
+const dropEmptyFiles = async () => {
+  for (const name of await caches.keys()) {
+    if (!name.startsWith('ripple-assets-')) continue
+    const cache = await caches.open(name)
+    for (const request of await cache.keys()) {
+      const found = await match(cache, request)
+      if (!found) continue
+      if (!(await hasBytes(found).catch(() => false))) await cache.delete(request).catch(() => {})
+    }
+  }
 }
 
 const PRECACHE_ATTEMPTS = 3
@@ -77,17 +132,22 @@ self.addEventListener('activate', (event) => {
     }
     /*
      * Every generation but this one and the one active before it: a page the update gate leaves on the previous build
-     * still loads its lazy chunks, the torrent engine's included, through this worker. With no record yet, nothing goes.
+     * still loads its lazy chunks, the torrent engine's included, through this worker. With no record yet (or an empty
+     * one left by a pre-fix Firefox write), nothing goes.
      */
     try {
       const record = await caches.open(ACTIVE)
-      const previous = await (await record.match('/'))?.text()
-      if (previous !== undefined) {
+      const activeUrl = urlOf('/')
+      const previous = await (await match(record, activeUrl))?.text()
+      if (previous) {
         for (const key of await caches.keys()) {
           if (key.startsWith('ripple-assets-') && key !== CACHE && key !== previous) await caches.delete(key)
         }
       }
-      await record.put('/', new Response(CACHE))
+      await put(record, activeUrl, new Response(CACHE))
+    } catch {}
+    try {
+      await dropEmptyFiles()
     } catch {}
     await self.clients.claim()
   })())

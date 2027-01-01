@@ -1,5 +1,5 @@
 /*
- * Stamp the service worker with the build it belongs to, and the list of chunks it may cache.
+ * Bundle and stamp the service worker with the build it belongs to, and the list of chunks it may cache.
  *
  * Runs at the END of `copy-html`, which is the last step of `build`, so `build/` is complete and
  * every hashed filename is known. Not a vite plugin: `copy-html` runs after `vp build` and would
@@ -12,17 +12,20 @@
  * unavailable, which would freeze the id for every build after that. So the id is a hash of the
  * built output, which is the thing the update is actually about.
  *
- * Every assertion below exits non-zero with its reason. A stamp that silently no-ops would ship a
- * worker that never changes, on a feature whose whole job is noticing that something changed.
+ * Every assertion below exits non-zero with its reason. A bundle that silently drops a stamp would
+ * ship a worker that never changes, on a feature whose whole job is noticing that something changed.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { build as viteBuild } from 'vite-plus'
 
 import { entryIn } from './write-npm-manifest.mjs'
 
 const BUILD_DIR = 'build'
-const SOURCE = 'src/sw.js'
+const SOURCE = fileURLToPath(new URL('../src/sw.js', import.meta.url))
 const OUT = join(BUILD_DIR, 'sw.js')
 const MODE_FILE = 'src/sw.mode'
 
@@ -47,69 +50,87 @@ const walk = (dir) => {
 const sha = (buf) => createHash('sha256').update(buf).digest('hex')
 
 /**
- * Replace three whole marker lines. Exported so the test can stamp a worker and boot the RESULT,
- * rather than only asserting that a placeholder exists in the source.
+ * Bundle `src/sw.js` into a self-contained classic IIFE script with its build values baked in.
+ * Exported so the dev server and unit tests execute the exact same bundled worker the build ships.
+ *
+ * @param {{ mode?: string, build?: string, manifest?: [string, string][] }} [opts]
+ * @returns {Promise<string>}
  */
-export const stamp = (source, { mode, build, manifest }) => {
-  const marks = [
-    [/^const MODE = .*\/\/ @stamp:mode$/m, `const MODE = ${JSON.stringify(mode)}    // @stamp:mode`],
-    [/^const BUILD = .*\/\/ @stamp:build$/m, `const BUILD = ${JSON.stringify(build)}   // @stamp:build`],
-    [/^const MANIFEST = .*\/\/ @stamp:manifest$/m, `const MANIFEST = ${JSON.stringify(manifest)} // @stamp:manifest`],
-  ]
-  let out = source
-  for (const [re, replacement] of marks) {
-    const before = out
-    out = out.replace(re, replacement)
-    if (out === before) throw new Error(`marker not found or matched nothing: ${re}`)
-  }
-  return out
+export const bundleSw = async ({ mode = 'dev', build = 'dev', manifest = [] } = {}) => {
+  const result = await viteBuild({
+    configFile: false,
+    logLevel: 'silent',
+    define: {
+      __SW_MODE__: JSON.stringify(mode),
+      __SW_BUILD__: JSON.stringify(build),
+      __SW_MANIFEST__: JSON.stringify(manifest),
+    },
+    build: {
+      target: 'esnext',
+      write: false,
+      minify: mode !== 'dev',
+      rolldownOptions: {
+        input: SOURCE,
+        output: { format: 'iife', codeSplitting: false },
+      },
+    },
+  })
+  const output = Array.isArray(result) ? result[0] : result
+  if (!output || !('output' in output)) throw new Error('sw bundle produced no output')
+  const chunk = output.output.find((item) => item.type === 'chunk')
+  if (!chunk) throw new Error('sw bundle produced no JavaScript chunk')
+  const code = chunk.code
+  if (/__SW_(?:MODE|BUILD|MANIFEST)__/.test(code)) throw new Error('a build placeholder survived bundling')
+  if (mode !== 'dev' && !code.includes(build)) throw new Error('the build id is missing from the bundled worker')
+  return code
 }
 
 const die = (why) => { console.error(`[build-sw] ${why}`); process.exit(1) }
 
-// A dashboard variable is invisible in a diff and stays set across the next ten deploys, which would
-// silently disable the streamed download path for everyone. The lever lives in git.
-if (process.env.CF_PAGES && process.env.RIPPLE_SW_MODE) {
-  die('RIPPLE_SW_MODE is set in a Pages build. The kill switch is src/sw.mode, committed, not an environment variable.')
+const isMain = process.argv[1]?.endsWith('build-sw.mjs')
+if (isMain) {
+  // A dashboard variable is invisible in a diff and stays set across the next ten deploys, which would
+  // silently disable the streamed download path for everyone. The lever lives in git.
+  if (process.env.CF_PAGES && process.env.RIPPLE_SW_MODE) {
+    die('RIPPLE_SW_MODE is set in a Pages build. The kill switch is src/sw.mode, committed, not an environment variable.')
+  }
+
+  const mode = (process.env.RIPPLE_SW_MODE ?? readFileSync(MODE_FILE, 'utf8')).trim()
+  if (mode !== 'cache' && mode !== 'purge') die(`src/sw.mode must be "cache" or "purge", found ${JSON.stringify(mode)}`)
+
+  const files = walk(BUILD_DIR)
+    .map((f) => relative(BUILD_DIR, f).split('\\').join('/'))
+    .filter((f) => f !== 'sw.js' && f !== '_headers')
+    .sort()
+
+  const hashes = new Map(files.map((f) => [f, sha(readFileSync(join(BUILD_DIR, f)))]))
+  const build = sha(files.map((f) => `${f}:${hashes.get(f)}`).join('\n')).slice(0, 16)
+
+  const manifest = files
+    .filter((f) => HASHED.test('/' + f))
+    .map((f) => ['/' + f, hashes.get(f).slice(0, 16)])
+
+  const total = manifest.reduce((n, [f]) => n + statSync(join(BUILD_DIR, f.slice(1))).size, 0)
+
+  if (manifest.length < 3) die(`only ${manifest.length} hashed chunks matched; the manifest would fix nothing`)
+  const workers = manifest.filter(([f]) => /\/assets\/worker-[^/]+\.js$/.test(f))
+  if (workers.length !== 1) die(`expected exactly one engine worker chunk, found ${workers.length}: ${workers.map(([f]) => f).join(', ')}`)
+  if (!manifest.some(([f]) => f.endsWith('.wasm'))) die('the manifest leaves out the engine wasm, which a page on this build fetches after the next deploy')
+  // manifest and entry point must come from the same build, or the cache names a chunk nothing loads
+  let entryName
+  try {
+    entryName = entryIn(readFileSync(join(BUILD_DIR, 'index.html'), 'utf8'))
+  } catch (e) { die(`build/${String(e.message)}`) }
+  if (!manifest.some(([f]) => f === '/' + entryName)) die(`the manifest leaves out the entry, /${entryName}`)
+  const entry = readFileSync(join(BUILD_DIR, entryName), 'utf8')
+  if (!entry.includes(workers[0][0].slice(1))) die(`build/${entryName} does not reference ${workers[0][0]}; manifest and entry are from different builds`)
+  if (total > MAX_CACHE_BYTES) die(`manifest is ${(total / 1e6).toFixed(1)} MB, over the ${MAX_CACHE_BYTES / 1e6} MB ceiling`)
+
+  let out
+  try {
+    out = await bundleSw({ mode, build, manifest })
+  } catch (e) { die(String(e)) }
+
+  writeFileSync(OUT, out)
+  console.log(`[build-sw] stamp: build=${build} mode=${mode} manifest=${manifest.length} bytes=${total}`)
 }
-
-const mode = (process.env.RIPPLE_SW_MODE ?? readFileSync(MODE_FILE, 'utf8')).trim()
-if (mode !== 'cache' && mode !== 'purge') die(`src/sw.mode must be "cache" or "purge", found ${JSON.stringify(mode)}`)
-
-const files = walk(BUILD_DIR)
-  .map((f) => relative(BUILD_DIR, f).split('\\').join('/'))
-  .filter((f) => f !== 'sw.js' && f !== '_headers')
-  .sort()
-
-const hashes = new Map(files.map((f) => [f, sha(readFileSync(join(BUILD_DIR, f)))]))
-const build = sha(files.map((f) => `${f}:${hashes.get(f)}`).join('\n')).slice(0, 16)
-
-const manifest = files
-  .filter((f) => HASHED.test('/' + f))
-  .map((f) => ['/' + f, hashes.get(f).slice(0, 16)])
-
-const total = manifest.reduce((n, [f]) => n + statSync(join(BUILD_DIR, f.slice(1))).size, 0)
-
-if (manifest.length < 3) die(`only ${manifest.length} hashed chunks matched; the manifest would fix nothing`)
-const workers = manifest.filter(([f]) => /\/assets\/worker-[^/]+\.js$/.test(f))
-if (workers.length !== 1) die(`expected exactly one engine worker chunk, found ${workers.length}: ${workers.map(([f]) => f).join(', ')}`)
-if (!manifest.some(([f]) => f.endsWith('.wasm'))) die('the manifest leaves out the engine wasm, which a page on this build fetches after the next deploy')
-// manifest and entry point must come from the same build, or the cache names a chunk nothing loads
-let entryName
-try {
-  entryName = entryIn(readFileSync(join(BUILD_DIR, 'index.html'), 'utf8'))
-} catch (e) { die(`build/${String(e.message)}`) }
-if (!manifest.some(([f]) => f === '/' + entryName)) die(`the manifest leaves out the entry, /${entryName}`)
-const entry = readFileSync(join(BUILD_DIR, entryName), 'utf8')
-if (!entry.includes(workers[0][0].slice(1))) die(`build/${entryName} does not reference ${workers[0][0]}; manifest and entry are from different builds`)
-if (total > MAX_CACHE_BYTES) die(`manifest is ${(total / 1e6).toFixed(1)} MB, over the ${MAX_CACHE_BYTES / 1e6} MB ceiling`)
-
-let out
-try {
-  out = stamp(readFileSync(SOURCE, 'utf8'), { mode, build, manifest })
-} catch (e) { die(String(e.message)) }
-
-if (out.includes("= 'dev'")) die('a dev placeholder survived the stamp; the worker would never change between builds')
-
-writeFileSync(OUT, out)
-console.log(`[build-sw] stamp: build=${build} mode=${mode} manifest=${manifest.length} bytes=${total}`)
