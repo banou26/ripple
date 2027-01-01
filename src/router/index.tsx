@@ -1,7 +1,8 @@
 import type { RouteObject } from 'react-router-dom'
 
+import { useEffect, useRef } from 'react'
 import { RouterProvider } from 'react-router'
-import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom'
+import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import Add from './add'
 import Embed from './embed'
@@ -14,7 +15,9 @@ import { StorageRefused } from '../components/storage-refused'
 import { shownLanguage, startLanguage, uiLanguage } from '../i18n'
 import { PluginHost } from '../plugins/plugin-host'
 import { SettingsCloudSync } from '../components/settings-cloud-sync'
+import { isFramed } from '../utils/framed'
 import { FolderWork } from './folder-work'
+import { registerLaunchNavigator } from './launch-queue'
 import { useLeavePrompt } from './leave-prompt'
 import { getRoutePath, getRouterRoutePath, Route } from './path'
 
@@ -54,10 +57,28 @@ const routes: RouteObject[] = [
   }
 ]
 
+/** Keeps the page-level launchQueue consumer attached across routes and sends incoming launches to Home. */
+export const LaunchBridge = () => {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const pathRef = useRef(pathname)
+  useEffect(() => {
+    pathRef.current = pathname
+  }, [pathname])
+  useEffect(() => {
+    if (isFramed()) return
+    return registerLaunchNavigator(() => {
+      if (pathRef.current !== getRoutePath(Route.HOME)) void navigate(getRoutePath(Route.HOME))
+    })
+  }, [navigate])
+  return null
+}
+
 const Pages = () => {
   useLeavePrompt()
   return (
     <>
+      <LaunchBridge/>
       <Outlet/>
       <SettingsCloudSync/>
       <FolderWork/>

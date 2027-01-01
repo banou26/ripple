@@ -3,6 +3,7 @@ import { matchPath } from 'react-router-dom'
 
 import { isFramed } from '../utils/framed'
 import { namedMagnet, referringSite } from './add-request'
+import { attachLaunchQueue, registerLaunchHandler } from './launch-queue'
 import { Route, getRouterRoutePath } from './path'
 
 type Launch = {
@@ -17,6 +18,8 @@ type Launch = {
 
 /** What opened the page: a magnet in its address, and each link or file the system hands to the installed app. */
 export const useLaunch = ({ listed, commitMagnet, addTorrentFiles, askAboutLink, receive }: Launch) => {
+  useEffect(() => { attachLaunchQueue() }, [])
+
   useEffect(() => {
     if (!listed) return
     // a launch's address is read as the router reads a path, so /Add and /add/ are /add, as they are in a tab
@@ -54,16 +57,12 @@ export const useLaunch = ({ listed, commitMagnet, addTorrentFiles, askAboutLink,
       window.history.replaceState(null, '', window.location.pathname + window.location.hash)
     }
 
-    const queue = window.launchQueue
-    if (!queue) return
-    try {
-      queue.setConsumer(async (params: LaunchParams) => {
-        if (!askAboutLaunchedLink(params.targetURL)) addFromLaunchUrl(params.targetURL)
-        if (params.files?.length) {
-          const files = await Promise.all(params.files.map((handle) => handle.getFile()))
-          await addTorrentFiles(files)
-        }
-      })
-    } catch {}
+    return registerLaunchHandler(async (params: LaunchParams) => {
+      if (!askAboutLaunchedLink(params.targetURL)) addFromLaunchUrl(params.targetURL)
+      if (params.files?.length) {
+        const files = await Promise.all(params.files.map((handle) => handle.getFile()))
+        await addTorrentFiles(files)
+      }
+    })
   }, [listed, addTorrentFiles, askAboutLink, commitMagnet, receive])
 }
