@@ -306,7 +306,7 @@ it('gives up a torrent made from a file the person deleted, or cut short, whatev
 it('goes on with everything else during a long search, and finds a film in a folder allowed meanwhile', async () => {
   let end = () => {}
   const next = () => new Promise((resolve) => { end = () => { resolve({ done: true, value: undefined }) } })
-  const long = Object.assign(personFolder().handle, { values: () => ({ [Symbol.asyncIterator]: () => ({ next }) }) })
+  const long = Object.assign(personFolder().handle, { entries: () => ({ [Symbol.asyncIterator]: () => ({ next }) }) })
   rig.send({ type: 'set-folders', folders: [long, movies.handle], waiting: false })
   before.rename('Ran.mkv', 'Kurosawa/Ran.mkv')
   expect(await read(older)).toBe('refused')
