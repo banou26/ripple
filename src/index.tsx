@@ -8,6 +8,7 @@ import { startClientHost } from './client-api/host'
 import Mount from './components/mount'
 import { IntlRoot, startLanguage } from './i18n'
 import { Background } from './router/background'
+import { preparePlayerWidget } from './router/prepare-player'
 import { backgroundPage } from './torrent/background'
 import { CLIENT_ROUTE } from './sdk/protocol'
 import { PAGE_BG, TEXT } from './theme'
@@ -98,6 +99,9 @@ if (backgroundPage(window.location)) {
       <Mount/>
     </IntlRoot>
   ))
+
+  void preparePlayerWidget()
+  window.addEventListener('online', () => { void preparePlayerWidget() })
 
   // Every download is written through the worker: `openStreamSink` needs a controller on this page. `updateViaCache`
   // rather than a `_headers` rule, since Cloudflare Pages can override cache-control on worker paths.

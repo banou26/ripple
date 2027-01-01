@@ -30,6 +30,7 @@ import { setupHandlers } from '../utils/pwa'
 import { BackgroundSetting } from './background'
 import { DriveSetting } from './drive'
 import { choosePlayer, prefersBuiltInPlayer } from './player-choice'
+import { preparePlayerWidget } from './prepare-player'
 import { getRoutePath, Route } from './path'
 
 const style = css`
@@ -346,7 +347,14 @@ const Settings = () => {
         {!isFramed() && <BackgroundSetting/>}
         <label className="folder">
           <span>{intl.formatMessage({ id: 'Player', defaultMessage: 'Player' })}</span>
-          <select defaultValue={prefersBuiltInPlayer() ? 'ripple' : 'media-player'} onChange={(event) => choosePlayer(event.target.value === 'ripple')}>
+          <select
+            defaultValue={prefersBuiltInPlayer() ? 'ripple' : 'media-player'}
+            onChange={(event) => {
+              const builtIn = event.target.value === 'ripple'
+              choosePlayer(builtIn)
+              if (!builtIn) void preparePlayerWidget()
+            }}
+          >
             {Object.entries(players).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>

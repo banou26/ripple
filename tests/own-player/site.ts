@@ -50,7 +50,7 @@ export const playerSite = async () => {
       plugins: [{
         name: 'local-player-mount', enforce: 'pre',
         resolveId(id, importer) {
-          return id === '@fkn/lib/packages' && importer === resolve('src/router/own-player.tsx')
+          return id === '@fkn/lib/packages' && (importer === resolve('src/router/own-player.tsx') || importer === resolve('src/router/prepare-player.ts'))
             ? resolve('tests/own-player/mount.ts') : undefined
         },
       }],

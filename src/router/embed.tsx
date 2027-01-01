@@ -339,7 +339,7 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   const _fileIndex = params.get('fileIndex')
   const magnet = useMemo(() => decodeMagnetParam(params), [params])
   const anime = useMemo(() => linkAnime(params), [params])
-  const [local, setLocal] = useState(() => prefersBuiltInPlayer() || !navigator.onLine)
+  const [local, setLocal] = useState(() => prefersBuiltInPlayer())
   // parsed as /download parses it, so the two routes agree on what a link names
   const named = useMemo(() => {
     const selection = parseFileSelection(null, _fileIndex)

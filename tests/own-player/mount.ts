@@ -8,6 +8,13 @@ type Fixture = {
   disconnected?: number
   metadata?: unknown[]
   reads?: string[]
+  prepares?: [string, { widget: string, protocol: string }][]
+}
+
+export const prepareWidget = async (uri: string, options: { widget: string, protocol: string }): Promise<{ version: string }> => {
+  const test = window as Fixture
+  ;(test.prepares ??= []).push([uri, { widget: options.widget, protocol: options.protocol }])
+  return { version: '0.10.86' }
 }
 
 /** The local host gives the installed package its own origin and a port, with no account or live broker. */

@@ -177,3 +177,5 @@ export const mount = async (uri: string, options: { iframe: HTMLIFrameElement, p
   }
   return { remote, closed, port: channel.port1, frame: options.iframe, unmount }
 }
+
+export const prepareWidget = async () => ({ version: '0.10.86' })

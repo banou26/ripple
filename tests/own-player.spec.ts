@@ -14,18 +14,19 @@ test.afterAll(async () => { await site?.close() })
 
 type Host = Window & {
   mounts?: number, opened?: number, disconnected?: number, reads?: string[], metadata?: unknown[],
+  prepares?: [string, { widget: string, protocol: string }][],
   handle: ReturnType<Window['mediaPlayer']>, events: string[], replies: string[],
 }
 
 const widget = 'main[data-widget] iframe[title=Video]'
-const start = async (page: Page, mode: 'widget' | 'refuse' | 'silent' | 'offline' = 'widget') => {
+const start = async (page: Page, mode: 'widget' | 'refuse' | 'silent' | 'offline' | 'offline-refuse' = 'widget') => {
   await page.addInitScript((mode) => {
-    if (mode === 'offline') Object.defineProperty(navigator, 'onLine', { value: false })
+    if (mode === 'offline' || mode === 'offline-refuse') Object.defineProperty(navigator, 'onLine', { value: false })
     localStorage.setItem('ripple:demo-seeded', '1')
     Reflect.deleteProperty(window, 'showOpenFilePicker')
   }, mode)
   await page.goto(site.app)
-  if (mode !== 'refuse') await page.evaluate(url => localStorage.setItem('test:widget', url), site.widget + (mode === 'silent' ? '/silent' : '/'))
+  if (mode !== 'refuse' && mode !== 'offline-refuse') await page.evaluate(url => localStorage.setItem('test:widget', url), site.widget + (mode === 'silent' ? '/silent' : '/'))
 }
 
 const add = async (page: Page, seconds: number) => {
@@ -53,6 +54,7 @@ test('a file plays in one widget and keeps its name and controls in Ripple', asy
   const video = frame.locator('video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.25)
   await expect(page.locator('main video')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as Host).prepares)).toEqual([['npm:@banou/media-player', { widget: 'player', protocol: 'fkn-video-player@1' }]])
   await expect(page.locator(widget)).toHaveCount(1)
   await expect(page.locator(widget)).toHaveAttribute('referrerpolicy', 'origin')
   await expect(page.locator('.file-name')).toHaveText(name)
@@ -77,7 +79,7 @@ test('a file plays in one widget and keeps its name and controls in Ripple', asy
   await expect(page.locator('video, ' + widget)).toHaveCount(0)
 })
 
-for (const mode of ['refuse', 'silent', 'offline'] as const) {
+for (const mode of ['refuse', 'silent', 'offline-refuse'] as const) {
   test('falls back to one local player when the mount is ' + mode, async ({ page }) => {
     await start(page, mode)
     const { url } = await add(page, 6)
@@ -85,13 +87,23 @@ for (const mode of ['refuse', 'silent', 'offline'] as const) {
     await page.goto(url.href)
     await expect.poll(() => page.locator('main video').evaluate((v: HTMLVideoElement) => v.currentTime, undefined, { timeout: 25_000 }), { timeout: 35_000 }).toBeGreaterThan(0.25)
     if (mode === 'silent') expect(Date.now() - started).toBeGreaterThanOrEqual(11_900)
-    expect(await page.evaluate(() => (window as unknown as Host).mounts ?? 0)).toBe(mode === 'offline' ? 0 : 1)
+    expect(await page.evaluate(() => (window as unknown as Host).mounts ?? 0)).toBe(1)
     await expect(page.locator(widget)).toHaveCount(0)
     await expect(page.locator('main video')).toHaveCount(1)
     await page.keyboard.press('k')
     await expect(page.locator('main video')).toHaveJSProperty('paused', true, { timeout: 2_000 })
   })
 }
+
+test('mounts the cached hosted player while offline without calling prepareWidget', async ({ page }) => {
+  await start(page, 'offline')
+  const { url } = await add(page, 8)
+  await page.goto(url.href)
+  await expect.poll(() => page.frameLocator(widget).locator('video').evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 30_000 }).toBeGreaterThan(0.25)
+  expect(await page.evaluate(() => (window as unknown as Host).mounts ?? 0)).toBe(1)
+  expect(await page.evaluate(() => (window as unknown as Host).prepares ?? [])).toEqual([])
+  await expect(page.locator('main video')).toHaveCount(0)
+})
 
 test('the parent keeps its channel, fullscreen, subtitle replies and episode controls when Ripple changes file', async ({ page }) => {
   test.setTimeout(180_000)
@@ -318,7 +330,9 @@ test('choosing Ripple for FlyHigh persists and switching back restores the widge
   await page.getByRole('button', { name: 'Cadence Settings' }).click()
   await expect(page.locator('.layer-settings section.cadence')).toContainText('FlyHigh')
   await page.goto(site.app + '/settings')
+  expect(await page.evaluate(() => (window as unknown as Host).prepares ?? [])).toEqual([])
   await choice.selectOption('media-player')
+  await expect.poll(() => page.evaluate(() => (window as unknown as Host).prepares)).toEqual([['npm:@banou/media-player', { widget: 'player', protocol: 'fkn-video-player@1' }]])
   await page.goto(url.href)
   await expect(page.frameLocator(widget).locator('video')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('main video')).toHaveCount(0)
