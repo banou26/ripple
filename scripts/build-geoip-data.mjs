@@ -267,7 +267,7 @@ const main = async () => {
       if (!Number.isFinite(prefix) || prefix < 0 || prefix > 128) continue
       const top = ipv6Top32(start)
       // Restrict to global unicast 2000::/3 excluding 2001:db8::/32 documentation
-      if (top < 0x20000000 || top > 0x3fffffff) continue
+      if (top < 0x20000000 || top > 0x3fffffff || top === 0x20010db8) continue
       const blockCount = prefix <= 32 ? 2 ** (32 - prefix) : 1
       const s = prefix <= 32 ? (Math.floor(top / blockCount) * blockCount) >>> 0 : top
       const e = (s + blockCount - 1) >>> 0
@@ -278,6 +278,7 @@ const main = async () => {
   const m4 = mergeRanges(raw4)
   const m6 = mergeRanges(raw6)
   const codes = [...new Set([...m4.map((r) => r[2]), ...m6.map((r) => r[2])])].sort()
+  if (codes.length > 256) throw new Error(`too many country codes for uint8 index: ${codes.length}`)
   const codeIndex = new Map(codes.map((c, i) => [c, i]))
 
   const world = JSON.parse(readFileSync(WORLD_PATH, 'utf8'))

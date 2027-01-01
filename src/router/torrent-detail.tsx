@@ -334,6 +334,8 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
   const [wide, setWide] = useState(false)
   const [mode, setMode] = useState<'list' | 'globe'>('list')
 
+  const hasPeers = peers.length > 0
+
   useLayoutEffect(() => {
     const el = viewRef.current
     if (!el) return
@@ -345,7 +347,7 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [loaded, peers.length])
+  }, [loaded, hasPeers])
 
   if (!loaded) return <p className="none">{intl.formatMessage({ id: 'Asking the engine…', defaultMessage: 'Asking the engine…' })}</p>
   if (!peers.length) return <p className="none">{intl.formatMessage({ id: 'Nobody is connected right now.', defaultMessage: 'Nobody is connected right now.' })}</p>

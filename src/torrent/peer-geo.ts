@@ -203,7 +203,8 @@ const decodeLandDots = (mask: Uint8Array, total: number): Float32Array => {
 }
 
 /**
- * Decodes src/torrent/geoip.bin (NRO Extended Delegated Stats CC-BY-4.0 + Natural Earth 10m Public Domain).
+ * Decodes src/torrent/geoip.bin (NRO Extended Delegated Stats CC-BY-4.0, attribution: nro.net;
+ * Natural Earth 10m Public Domain).
  */
 export const parseGeoipBinary = (raw: Uint8Array): PeerGeoIndex => {
   if (raw.byteLength < 20) throw new Error('geoip data truncated')

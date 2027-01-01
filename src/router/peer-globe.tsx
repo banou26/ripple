@@ -107,10 +107,11 @@ export const PeerGlobe = ({ peers }: { peers: readonly PeerInfo[] }) => {
   const [hoveredCode, setHoveredCode] = useState<string | null>(null)
   const [selectedCode, setSelectedCode] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [userMoved, setUserMoved] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef({ yaw: 0, pitch: 0.35 })
-  const userMovedRef = useRef(false)
+  const hasFocusedRef = useRef(false)
   const dragRef = useRef<{ pointerId: number, x: number, y: number, moved: boolean, yaw: number, pitch: number } | null>(null)
   const projectedRef = useRef<ProjectedCluster[]>([])
   const sizeRef = useRef(220)
@@ -138,7 +139,10 @@ export const PeerGlobe = ({ peers }: { peers: readonly PeerInfo[] }) => {
   }, [])
 
   useEffect(() => {
-    if (!userMovedRef.current && clusters.length > 0) focusBusiest(clusters)
+    if (!hasFocusedRef.current && clusters.length > 0) {
+      hasFocusedRef.current = true
+      focusBusiest(clusters)
+    }
   }, [clusters, focusBusiest])
 
   const activeCluster = useMemo(() => {
@@ -294,24 +298,31 @@ export const PeerGlobe = ({ peers }: { peers: readonly PeerInfo[] }) => {
     ctx.restore()
   }, [index, clusters, activeCode])
 
+  const drawRef = useRef(draw)
+  drawRef.current = draw
+
+  useEffect(() => {
+    draw()
+  }, [draw])
+
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
     const update = () => {
       const next = Math.round(box.clientWidth)
       if (next > 0) sizeRef.current = next
-      draw()
+      drawRef.current()
     }
     update()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(update)
     observer.observe(box)
     return () => observer.disconnect()
-  }, [draw])
+  }, [])
 
-  // Gentle idle spin only while unhovered, unselected, dragging off, visible, and motion allowed
+  // Gentle idle spin only while unhovered, unselected, dragging off, user has not rotated, visible, and motion allowed
   useEffect(() => {
-    if (!clusters.length || dragging || hoveredCode || selectedCode || prefersReducedMotion()) return
+    if (!clusters.length || dragging || userMoved || hoveredCode || selectedCode || prefersReducedMotion()) return
     let raf = 0
     let last = performance.now()
     const step = (now: number) => {
@@ -325,14 +336,15 @@ export const PeerGlobe = ({ peers }: { peers: readonly PeerInfo[] }) => {
     }
     raf = requestAnimationFrame(step)
     return () => cancelAnimationFrame(raf)
-  }, [clusters.length, dragging, hoveredCode, selectedCode, draw])
+  }, [clusters.length, dragging, userMoved, hoveredCode, selectedCode, draw])
 
   const hitTest = (clientX: number, clientY: number): PeerCountryCluster | null => {
     const canvas = canvasRef.current
     if (!canvas) return null
     const rect = canvas.getBoundingClientRect()
-    const x = clientX - rect.left
-    const y = clientY - rect.top
+    const cssSize = Math.max(120, sizeRef.current)
+    const x = (clientX - rect.left) * (cssSize / Math.max(1, rect.width))
+    const y = (clientY - rect.top) * (cssSize / Math.max(1, rect.height))
     let best: ProjectedCluster | null = null
     let bestDist = Infinity
     for (const item of projectedRef.current) {
@@ -367,8 +379,11 @@ export const PeerGlobe = ({ peers }: { peers: readonly PeerInfo[] }) => {
     if (drag && drag.pointerId === event.pointerId) {
       const dx = event.clientX - drag.x
       const dy = event.clientY - drag.y
-      if (!drag.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) drag.moved = true
-      userMovedRef.current = true
+      if (!drag.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
+        drag.moved = true
+        setUserMoved(true)
+      }
+      if (!drag.moved) return
       const sens = Math.PI / Math.max(120, sizeRef.current)
       viewRef.current = {
         yaw: drag.yaw - dx * sens,
@@ -404,27 +419,27 @@ export const PeerGlobe = ({ peers }: { peers: readonly PeerInfo[] }) => {
   const onKeyDown = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      userMovedRef.current = true
+      setUserMoved(true)
       viewRef.current.yaw -= KEY_STEP_RAD
       draw()
     } else if (event.key === 'ArrowRight') {
       event.preventDefault()
-      userMovedRef.current = true
+      setUserMoved(true)
       viewRef.current.yaw += KEY_STEP_RAD
       draw()
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      userMovedRef.current = true
+      setUserMoved(true)
       viewRef.current.pitch = clamp(viewRef.current.pitch + KEY_STEP_RAD, -MAX_PITCH, MAX_PITCH)
       draw()
     } else if (event.key === 'ArrowDown') {
       event.preventDefault()
-      userMovedRef.current = true
+      setUserMoved(true)
       viewRef.current.pitch = clamp(viewRef.current.pitch - KEY_STEP_RAD, -MAX_PITCH, MAX_PITCH)
       draw()
     } else if (event.key === 'Home') {
       event.preventDefault()
-      userMovedRef.current = false
+      setUserMoved(false)
       focusBusiest(clusters)
       draw()
     }

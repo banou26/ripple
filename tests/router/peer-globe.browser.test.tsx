@@ -126,6 +126,12 @@ describe('the Peers 3D globe', () => {
     await userEvent.keyboard('{ArrowRight}')
     await expect.poll(() => Number(canvas.dataset.yaw)).toBeGreaterThan(afterDragYaw)
 
+    // Subsequent peer polls must not snap the user's rotated orientation back to clusters[0]
+    const yawBeforePoll = Number(canvas.dataset.yaw)
+    sendDetail({ handle: 7, peers: [...MIXED_PEERS], trackers: [] })
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    expect(Number(canvas.dataset.yaw)).toBeCloseTo(yawBeforePoll, 3)
+
     // Clicking the center selects the busiest country (Japan, auto-centered before user rotated; press Home to recenter)
     await userEvent.keyboard('{Home}')
     const rect = canvas.getBoundingClientRect()
