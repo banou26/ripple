@@ -470,6 +470,12 @@ const Settings = () => {
             </div>
           </div>
         </div>
+        <div className="folder">
+          <span>{intl.formatMessage({ id: 'System check', defaultMessage: 'System check' })}</span>
+          <button type="button" onClick={() => setCheckOpen(true)}>
+            {intl.formatMessage({ id: 'Run check', defaultMessage: 'Run check' })}
+          </button>
+        </div>
         {folderSupported && (
           <div className="folder">
             <span>{intl.formatMessage({ id: 'Auto-save', defaultMessage: 'Auto-save' })}</span>
@@ -496,12 +502,6 @@ const Settings = () => {
             )}
           </div>
         )}
-        <div className="folder">
-          <span>{intl.formatMessage({ id: 'System check', defaultMessage: 'System check' })}</span>
-          <button type="button" onClick={() => setCheckOpen(true)}>
-            {intl.formatMessage({ id: 'Run check', defaultMessage: 'Run check' })}
-          </button>
-        </div>
         <PluginsSection/>
         <button type="button" className="install" onClick={() => { void onSetupHandlers() }}>
           <MonitorDown aria-hidden="true"/>
