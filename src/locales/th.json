@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "ชื่อไฟล์ยาวเกินกว่าจะคัดลอกได้ การแชร์จะหยุดเมื่อปิดแท็บนี้",
   "A private torrent needs at least one tracker": "ทอร์เรนต์ส่วนตัวต้องมีแทร็กเกอร์อย่างน้อยหนึ่งรายการ",
   "A torrent name cannot contain a slash": "ชื่อทอร์เรนต์ต้องไม่มีเครื่องหมายทับ",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "ขีดจำกัดการดาวน์โหลดที่ต่ำมากอาจทำให้ Ripple ติดต่อเพียร์ได้ไม่ปกติและหยุดการดาวน์โหลด",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "ขีดจำกัดการอัปโหลดที่ต่ำมากอาจทำให้ Ripple ติดต่อเพียร์ได้ไม่ปกติและหยุดการดาวน์โหลด",
   "Account": "บัญชี",
   "Account: {name}": "บัญชี: {name}",
   "Actions": "การดำเนินการ",

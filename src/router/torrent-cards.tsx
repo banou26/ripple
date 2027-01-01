@@ -4,7 +4,7 @@ import { useIntl, type IntlShape } from 'react-intl'
 import { Link } from 'react-router-dom'
 import type { EngineTransport } from '../torrent/vpn-config'
 import { ChevronDown, ChevronRight, CircleDashed, CirclePlay, Clock, Download, Ellipsis, Folder, Pause, Play, Square } from 'lucide-react'
-import { formatLimit, isLimit } from '../torrent/rate-limits'
+import { formatLimit, isLimit, lowLimitWarning } from '../torrent/rate-limits'
 import { watchHref } from '../torrent/watch'
 import { useThumbnail } from '../torrent/use-thumbnails'
 import { getHumanReadableByteString, writePercent } from '../utils/bytes'
@@ -369,16 +369,22 @@ export const TorrentRow = memo(({
                 </span>
               )}
               {/* its own limit only: the session's is in the footer */}
-              {isLimit(t.downloadLimit) && t.downloadLimit > 0 && (
-                <span className="limit">
-                  {intl.formatMessage({ id: '↓ max {limit}', defaultMessage: '↓ max {limit}' }, { limit: formatLimit(t.downloadLimit, intl) })}
-                </span>
-              )}
-              {isLimit(t.uploadLimit) && t.uploadLimit > 0 && (
-                <span className="limit">
-                  {intl.formatMessage({ id: '↑ max {limit}', defaultMessage: '↑ max {limit}' }, { limit: formatLimit(t.uploadLimit, intl) })}
-                </span>
-              )}
+              {isLimit(t.downloadLimit) && t.downloadLimit > 0 && (() => {
+                const warning = lowLimitWarning(t.downloadLimit, 'down', intl)
+                return (
+                  <span className={warning ? 'limit low' : 'limit'} {...hint(warning)}>
+                    {intl.formatMessage({ id: '↓ max {limit}', defaultMessage: '↓ max {limit}' }, { limit: formatLimit(t.downloadLimit, intl) })}
+                  </span>
+                )
+              })()}
+              {isLimit(t.uploadLimit) && t.uploadLimit > 0 && (() => {
+                const warning = lowLimitWarning(t.uploadLimit, 'up', intl)
+                return (
+                  <span className={warning ? 'limit low' : 'limit'} {...hint(warning)}>
+                    {intl.formatMessage({ id: '↑ max {limit}', defaultMessage: '↑ max {limit}' }, { limit: formatLimit(t.uploadLimit, intl) })}
+                  </span>
+                )
+              })()}
               {/* with the VPN off alone: behind the relay, a download with nobody is retried from 2 minutes in, and that line says
                   so */}
               {t.retry

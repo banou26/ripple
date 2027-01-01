@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Nama file terlalu panjang untuk disalin. Berbagi berhenti saat tab ini ditutup.",
   "A private torrent needs at least one tracker": "Torrent pribadi memerlukan setidaknya satu pelacak",
   "A torrent name cannot contain a slash": "Nama torrent tidak boleh berisi garis miring",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Batas unduh yang sangat rendah dapat menghalangi Ripple menghubungi rekanan dengan baik dan menghentikan unduhan.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Batas unggah yang sangat rendah dapat menghalangi Ripple menghubungi rekanan dengan baik dan menghentikan unduhan.",
   "Account": "Akun",
   "Account: {name}": "Akun: {name}",
   "Actions": "Tindakan",

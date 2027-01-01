@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Een bestandsnaam is te lang om te kopiëren. Delen stopt wanneer dit tabblad sluit.",
   "A private torrent needs at least one tracker": "Een privétorrent heeft minstens één tracker nodig",
   "A torrent name cannot contain a slash": "Een torrentnaam mag geen schuine streep bevatten",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Een zeer lage downloadlimiet kan voorkomen dat Ripple peers goed bereikt en downloads stopzetten.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Een zeer lage uploadlimiet kan voorkomen dat Ripple peers goed bereikt en downloads stopzetten.",
   "Account": "Account",
   "Account: {name}": "Account: {name}",
   "Actions": "Acties",

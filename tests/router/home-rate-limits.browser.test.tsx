@@ -64,3 +64,40 @@ it('keeps the footer ceiling on Unlimited down until the worker broadcasts the p
   for (const cb of subscribed.onRateLimits ?? []) cb({ down: 1_500_000, up: 0 })
   await expect.poll(() => downButton()?.textContent).toBe('1.5 MB/s down')
 })
+
+it('marks a low upload ceiling on the footer button with a warning tooltip until raised', async () => {
+  sessionLimitCalls.length = 0
+  syncMocks.recordRateLimitsPatch.mockClear()
+  await render(<IntlRoot><MemoryRouter><Home/></MemoryRouter></IntlRoot>)
+
+  const upButton = () => document.querySelectorAll<HTMLButtonElement>('footer .controls button')[1]
+  await expect.poll(() => upButton()?.textContent).toBe('Unlimited up')
+
+  await userEvent.click(upButton()!)
+  const checkbox = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')
+  const field = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="number"]')
+  const warning = () => document.querySelector<HTMLElement>('[role="dialog"] .warning[role="status"]')
+  const applyButton = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')
+  await expect.poll(checkbox).not.toBeNull()
+
+  await userEvent.click(checkbox()!)
+  await userEvent.fill(field()!, '100')
+  await expect.poll(() => warning()?.textContent).toBe(
+    'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+  )
+  await userEvent.click(applyButton()!)
+  await expect.poll(applyButton).toBeNull()
+
+  expect(sessionLimitCalls).toEqual([{ up: 100_000 }])
+  for (const cb of subscribed.onRateLimits ?? []) cb({ down: 0, up: 100_000 })
+  await expect.poll(() => upButton()?.textContent).toBe('100 kB/s up')
+  expect(upButton()?.classList.contains('low')).toBe(true)
+  expect(upButton()?.getAttribute('data-tooltip-content')).toBe(
+    'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+  )
+
+  for (const cb of subscribed.onRateLimits ?? []) cb({ down: 0, up: 500_000 })
+  await expect.poll(() => upButton()?.textContent).toBe('500 kB/s up')
+  expect(upButton()?.classList.contains('low')).toBe(false)
+  expect(upButton()?.getAttribute('data-tooltip-content')).toBeNull()
+})

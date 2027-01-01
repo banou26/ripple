@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Bir dosya adı kopyalanamayacak kadar uzun. Bu sekme kapanınca paylaşım durur.",
   "A private torrent needs at least one tracker": "Özel bir torrent en az bir izleyici gerektirir",
   "A torrent name cannot contain a slash": "Torrent adı eğik çizgi içeremez",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Çok düşük bir indirme sınırı Ripple’ın kişilerle düzgün iletişim kurmasını engelleyebilir ve indirmeleri durdurabilir.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Çok düşük bir gönderme sınırı Ripple’ın kişilerle düzgün iletişim kurmasını engelleyebilir ve indirmeleri durdurabilir.",
   "Account": "Hesap",
   "Account: {name}": "Hesap: {name}",
   "Actions": "İşlemler",

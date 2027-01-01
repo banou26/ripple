@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Nazwa pliku jest za długa, aby ją skopiować. Udostępnianie zakończy się po zamknięciu tej karty.",
   "A private torrent needs at least one tracker": "Prywatny torrent wymaga co najmniej jednego trackera",
   "A torrent name cannot contain a slash": "Nazwa torrenta nie może zawierać ukośnika",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Bardzo niski limit pobierania może uniemożliwić Ripple prawidłowy kontakt z partnerami i zatrzymać pobieranie.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Bardzo niski limit wysyłania może uniemożliwić Ripple prawidłowy kontakt z partnerami i zatrzymać pobieranie.",
   "Account": "Konto",
   "Account: {name}": "Konto: {name}",
   "Actions": "Działania",

@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Ένα όνομα αρχείου είναι πολύ μεγάλο για αντιγραφή. Ο διαμοιρασμός σταματά όταν κλείσει αυτή η καρτέλα.",
   "A private torrent needs at least one tracker": "Ένα ιδιωτικό torrent χρειάζεται τουλάχιστον έναν tracker",
   "A torrent name cannot contain a slash": "Το όνομα ενός torrent δεν μπορεί να περιέχει κάθετο",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Ένα πολύ χαμηλό όριο λήψης μπορεί να εμποδίσει το Ripple να επικοινωνεί σωστά με τους peers και να σταματήσει τις λήψεις.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Ένα πολύ χαμηλό όριο αποστολής μπορεί να εμποδίσει το Ripple να επικοινωνεί σωστά με τους peers και να σταματήσει τις λήψεις.",
   "Account": "Λογαριασμός",
   "Account: {name}": "Λογαριασμός: {name}",
   "Actions": "Ενέργειες",

@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "एक फ़ाइल का नाम कॉपी करने के लिए बहुत लंबा है। यह टैब बंद होने पर शेयर करना रुक जाएगा।",
   "A private torrent needs at least one tracker": "प्राइवेट टॉरेंट के लिए कम से कम एक ट्रैकर चाहिए",
   "A torrent name cannot contain a slash": "टॉरेंट के नाम में स्लैश नहीं हो सकता",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "बहुत कम डाउनलोड सीमा Ripple को पीयर से सही तरह संपर्क करने से रोक सकती है और डाउनलोड बंद हो सकते हैं।",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "बहुत कम अपलोड सीमा Ripple को पीयर से सही तरह संपर्क करने से रोक सकती है और डाउनलोड बंद हो सकते हैं।",
   "Account": "खाता",
   "Account: {name}": "खाता: {name}",
   "Actions": "कार्रवाइयां",

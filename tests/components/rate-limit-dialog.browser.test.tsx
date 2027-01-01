@@ -140,6 +140,62 @@ describe('saying when the session limit is what really binds', () => {
   })
 })
 
+describe('warning when a typed or saved limit is very low', () => {
+  afterEach(showEnglish)
+
+  it('warns live at 100 kB/s upload without blocking submit, and also warns at 0.1 kB/s', async () => {
+    const { onApply } = apply({ title: 'Total upload rate limit', direction: 'up', value: undefined })
+    await expect.poll(unlimitedBox).not.toBeNull()
+    await userEvent.click(unlimitedBox())
+    await userEvent.fill(field(), '0.1')
+    await expect.poll(() => document.querySelector('.warning[role="status"]')?.textContent).toBe(
+      'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+    )
+    await userEvent.fill(field(), '100')
+    await expect.poll(() => document.querySelector('.warning[role="status"]')?.textContent).toBe(
+      'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+    )
+    expect(submit().disabled).toBe(false)
+    expect(submit().textContent).toBe('Limit to 100 kB/s')
+    await userEvent.click(submit())
+    expect(onApply).toHaveBeenCalledWith(100_000)
+  })
+
+  it('clears the warning at 250 kB/s, 0, Unlimited, or an empty field', async () => {
+    apply({ title: 'Total download rate limit', direction: 'down', value: 100_000 })
+    await expect.poll(() => document.querySelector('.warning[role="status"]')?.textContent).toBe(
+      'A very low download limit can prevent Ripple from contacting peers properly and stop downloads.',
+    )
+
+    await userEvent.fill(field(), '250')
+    await expect.poll(() => document.querySelector('.warning')).toBeNull()
+
+    await userEvent.fill(field(), '100')
+    await expect.poll(() => document.querySelector('.warning')).not.toBeNull()
+
+    await userEvent.fill(field(), '0')
+    await expect.poll(() => document.querySelector('.warning')).toBeNull()
+
+    await userEvent.fill(field(), '')
+    await expect.poll(() => document.querySelector('.problem')).not.toBeNull()
+    expect(document.querySelector('.warning')).toBeNull()
+
+    await userEvent.fill(field(), '100')
+    await expect.poll(() => document.querySelector('.warning')).not.toBeNull()
+
+    await userEvent.click(unlimitedBox())
+    await expect.poll(() => document.querySelector('.warning')).toBeNull()
+  })
+
+  it('renders the warning in French', async () => {
+    await showIn('fr', fr, 'fr-FR')
+    apply({ title: 'Limite totale d’envoi', direction: 'up', value: 100_000 })
+    await expect.poll(() => document.querySelector('.warning[role="status"]')?.textContent).toBe(
+      'Une limite d’envoi très basse peut empêcher Ripple de contacter correctement les pairs et bloquer les téléchargements.',
+    )
+  })
+})
+
 describe('in the language of the page', () => {
   afterEach(showEnglish)
 

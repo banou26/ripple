@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "ファイル名が長すぎるためコピーできません。このタブを閉じると共有は停止します。",
   "A private torrent needs at least one tracker": "プライベート Torrent には少なくとも1つのトラッカーが必要です",
   "A torrent name cannot contain a slash": "Torrent の名前にスラッシュは使えません",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "ダウンロード速度の制限が低すぎると、Ripple がピアと適切に通信できず、ダウンロードが止まることがあります。",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "アップロード速度の制限が低すぎると、Ripple がピアと適切に通信できず、ダウンロードが止まることがあります。",
   "Account": "アカウント",
   "Account: {name}": "アカウント：{name}",
   "Actions": "操作",

@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Un nume de fișier este prea lung pentru a fi copiat. Partajarea se oprește când închideți această filă.",
   "A private torrent needs at least one tracker": "Un torrent privat are nevoie de cel puțin un urmăritor",
   "A torrent name cannot contain a slash": "Numele unui torrent nu poate conține o bară oblică",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "O limită de descărcare foarte mică poate împiedica Ripple să contacteze corect partenerii și poate opri descărcările.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "O limită de încărcare foarte mică poate împiedica Ripple să contacteze corect partenerii și poate opri descărcările.",
   "Account": "Cont",
   "Account: {name}": "Cont: {name}",
   "Actions": "Acțiuni",

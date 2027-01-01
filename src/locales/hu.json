@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Egy fájlnév túl hosszú a másoláshoz. A megosztás leáll, amikor bezárod ezt a lapot.",
   "A private torrent needs at least one tracker": "Egy privát torrenthez legalább egy tracker kell",
   "A torrent name cannot contain a slash": "A torrent neve nem tartalmazhat perjelet",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Egy nagyon alacsony letöltési korlát megakadályozhatja, hogy a Ripple megfelelően elérje a peereket, és leállíthatja a letöltéseket.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Egy nagyon alacsony feltöltési korlát megakadályozhatja, hogy a Ripple megfelelően elérje a peereket, és leállíthatja a letöltéseket.",
   "Account": "Fiók",
   "Account: {name}": "Fiók: {name}",
   "Actions": "Műveletek",

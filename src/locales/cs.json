@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Název souboru je příliš dlouhý na zkopírování. Sdílení skončí, až tuto kartu zavřete.",
   "A private torrent needs at least one tracker": "Soukromý torrent potřebuje alespoň jeden tracker",
   "A torrent name cannot contain a slash": "Název torrentu nesmí obsahovat lomítko",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Velmi nízký limit stahování může Ripple zabránit řádně kontaktovat peery a zastavit stahování.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Velmi nízký limit odesílání může Ripple zabránit řádně kontaktovat peery a zastavit stahování.",
   "Account": "Účet",
   "Account: {name}": "Účet: {name}",
   "Actions": "Akce",

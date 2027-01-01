@@ -878,6 +878,11 @@ export const style = css`
         color: ${TEXT_MUTED};
         background: ${CONTROL_BG};
         border: 1px solid ${BORDER};
+
+        &.low {
+          color: ${WARN};
+          border-color: ${WARN};
+        }
       }
     }
 
@@ -1142,6 +1147,17 @@ export const style = css`
 
         &.on:hover {
           border-color: ${TEXT};
+        }
+
+        &.on.low {
+          background: ${CONTROL_BG};
+          color: ${WARN};
+          border-color: ${WARN};
+        }
+
+        &.on.low:hover {
+          background: ${CONTROL_HOVER_BG};
+          border-color: ${WARN};
         }
       }
     }

@@ -11,15 +11,27 @@ export type RateLimits = {
   up: number
 }
 
+export type RateDirection = 'down' | 'up'
+
 export const RATE_LIMITS_KEY = 'ripple:rate-limits'
 
 export const UNLIMITED = 0
 
 export const NO_LIMITS: RateLimits = { down: UNLIMITED, up: UNLIMITED }
 
+/**
+ * Below this, BitTorrent protocol overhead, ACKs and peer reciprocation compete for the same
+ * token bucket (libtorrent counts IP and uTP overhead against rate limits by default), which
+ * can keep torrents from contacting peers or downloading (observed at 100 kB/s upload).
+ */
+export const LOW_LIMIT = 250_000
+
 /** Strict, since the wasm layer floors and clamps what it is given: the number shown would not be the one in force. */
 export const isLimit = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+export const isLowLimit = (limit: number | undefined): boolean =>
+  isLimit(limit) && limit > UNLIMITED && limit < LOW_LIMIT
 
 export const normalizeLimits = (raw: unknown): RateLimits => {
   const source = (raw ?? {}) as Partial<RateLimits>
@@ -87,4 +99,21 @@ export const limitNote = (own: number | undefined, global: number, intl: IntlSha
   if (!isLimit(own) || own === UNLIMITED) return null
   if (global === UNLIMITED || own <= global) return null
   return intl.formatMessage({ id: 'Capped at {total} by the total limit.', defaultMessage: 'Capped at {total} by the total limit.' }, { total: formatLimit(global, intl) })
+}
+
+export const lowLimitWarning = (
+  limit: number | undefined,
+  direction: RateDirection,
+  intl: IntlShape,
+): string | null => {
+  if (!isLowLimit(limit)) return null
+  return direction === 'up'
+    ? intl.formatMessage({
+      id: 'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+      defaultMessage: 'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+    })
+    : intl.formatMessage({
+      id: 'A very low download limit can prevent Ripple from contacting peers properly and stop downloads.',
+      defaultMessage: 'A very low download limit can prevent Ripple from contacting peers properly and stop downloads.',
+    })
 }

@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "اسم أحد الملفات أطول من أن يُنسخ. تتوقف المشاركة عند إغلاق علامة التبويب هذه.",
   "A private torrent needs at least one tracker": "يحتاج التورنت الخاص إلى متتبع واحد على الأقل",
   "A torrent name cannot contain a slash": "لا يمكن أن يحتوي اسم التورنت على شرطة مائلة",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "قد يمنع حد التنزيل المنخفض جدًا Ripple من التواصل مع القرناء بشكل صحيح ويوقف التنزيلات.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "قد يمنع حد الرفع المنخفض جدًا Ripple من التواصل مع القرناء بشكل صحيح ويوقف التنزيلات.",
   "Account": "الحساب",
   "Account: {name}": "الحساب: {name}",
   "Actions": "الإجراءات",

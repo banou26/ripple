@@ -736,6 +736,9 @@ const optionSurfaces = async (page: Page, width: number, browserName = 'chromium
   await dialog.getByRole('group').nth(browserName === 'webkit' ? 4 : 5).getByRole('button').first().click()
   await expect(dialog.locator('.note')).toBeVisible()
   await read('limit held by the total')
+  await dialog.locator('input[type=number]').fill('100')
+  await expect(dialog.locator('.warning')).toBeVisible()
+  await read('low download limit')
   await dialog.locator('input[type=number]').fill('')
   await expect(dialog.locator('.problem')).toBeVisible()
   await read('limit with no number')
@@ -747,6 +750,15 @@ const optionSurfaces = async (page: Page, width: number, browserName = 'chromium
   await page.locator('footer .folder').first().getByRole('button').first().click()
   await expect(dialog).toBeVisible()
   await read('total limit')
+  await dialog.locator('.actions button').first().click()
+  await expect(dialog).toHaveCount(0)
+
+  await page.locator('footer .folder').first().getByRole('button').nth(1).click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('checkbox').uncheck()
+  await dialog.locator('input[type=number]').fill('100')
+  await expect(dialog.locator('.warning')).toBeVisible()
+  await read('low upload limit')
   await dialog.locator('.actions button').first().click()
   await expect(dialog).toHaveCount(0)
 
@@ -1330,6 +1342,8 @@ const WALKS: Record<string, { draw: (page: Page, width: number, browserName?: st
     english: [
       'Force recheck', 'Force recheck. Not on this device', 'Queue position 3', 'Try again now', 'Unlimited, 5 MB/s in total',
       '8 MB/s, held to 5 MB/s in total', 'Done', 'Capped at 5 MB/s by the total limit.',
+      'A very low download limit can prevent Ripple from contacting peers properly and stop downloads.',
+      'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
       'kB/s', 'Enter a speed in kB/s, or tick Unlimited.', 'Remove limit', 'Cancel', 'Don\'t ask again',
       'Incomplete', 'Incomplete download', 'Incomplete download: options for A.Season.Pack',
       'Not all of this torrent is downloaded. Open options to download the rest.',

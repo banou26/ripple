@@ -90,3 +90,44 @@ test('a second tab sees a ceiling set in the first, without being told directly'
   await first.close()
   await second.close()
 })
+
+test('a very low upload ceiling warns while editing, on the footer after reload, and clears when removed', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(String(error)))
+
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Ripple', exact: true })).toBeVisible()
+
+  await page.locator(upButton).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('checkbox').uncheck()
+  await dialog.getByRole('spinbutton').fill('100')
+
+  const warningText = 'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.'
+  await expect(dialog.locator('.warning[role="status"]')).toHaveText(warningText)
+  await expect(dialog.getByRole('button', { name: 'Limit to 100 kB/s' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Limit to 100 kB/s' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  await expect(page.locator(upButton)).toHaveText('100 kB/s up')
+  await expect(page.locator(upButton)).toHaveClass(/\blow\b/)
+  await expect(page.locator(upButton)).toHaveAttribute('data-tooltip-content', warningText)
+
+  await page.reload()
+  await expect(page.locator(upButton)).toHaveText('100 kB/s up')
+  await expect(page.locator(upButton)).toHaveClass(/\blow\b/)
+  await expect(page.locator(upButton)).toHaveAttribute('data-tooltip-content', warningText)
+
+  await page.locator(upButton).click()
+  await expect(dialog.locator('.warning[role="status"]')).toHaveText(warningText)
+  await dialog.getByRole('checkbox').check()
+  await expect(dialog.locator('.warning')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Remove limit' }).click()
+
+  await expect(page.locator(upButton)).toHaveText('Unlimited up')
+  await expect(page.locator(upButton)).not.toHaveClass(/\blow\b/)
+  await expect(page.locator(upButton)).not.toHaveAttribute('data-tooltip-content')
+
+  expect(pageErrors).toEqual([])
+})

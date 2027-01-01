@@ -1018,6 +1018,7 @@ const Home = () => {
 
       {rateEdit && (rateEdit.scope === 'session' || rateEditTorrent) && (
         <RateLimitDialog
+          direction={rateEdit.direction}
           title={rateEdit.direction === 'down'
             ? (rateEdit.scope === 'session' ? intl.formatMessage({ id: 'Total download rate limit', defaultMessage: 'Total download rate limit' }) : intl.formatMessage({ id: 'Download rate limit', defaultMessage: 'Download rate limit' }))
             : (rateEdit.scope === 'session' ? intl.formatMessage({ id: 'Total upload rate limit', defaultMessage: 'Total upload rate limit' }) : intl.formatMessage({ id: 'Upload rate limit', defaultMessage: 'Upload rate limit' }))}

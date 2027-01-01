@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "파일 이름이 너무 길어서 복사할 수 없어요. 이 탭을 닫으면 공유가 멈춰요.",
   "A private torrent needs at least one tracker": "비공개 토렌트에는 트래커가 하나 이상 필요해요",
   "A torrent name cannot contain a slash": "토렌트 이름에는 슬래시를 쓸 수 없어요",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "다운로드 제한이 너무 낮으면 Ripple이 피어와 제대로 통신하지 못해 다운로드가 멈출 수 있어요.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "업로드 제한이 너무 낮으면 Ripple이 피어와 제대로 통신하지 못해 다운로드가 멈출 수 있어요.",
   "Account": "계정",
   "Account: {name}": "계정: {name}",
   "Actions": "작업",

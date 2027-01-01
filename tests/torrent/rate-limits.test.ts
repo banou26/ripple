@@ -4,14 +4,17 @@ import { intl, startLanguage } from '../../src/i18n'
 import de from '../../src/locales/de.json'
 import {
   BYTES_PER_KB,
+  LOW_LIMIT,
   NO_LIMITS,
   UNLIMITED,
   effectiveLimit,
   formatLimit,
   isLimit,
+  isLowLimit,
   limitInputValue,
   limitLabel,
   limitNote,
+  lowLimitWarning,
   normalizeLimits,
   parseLimit,
 } from '../../src/torrent/rate-limits'
@@ -173,5 +176,37 @@ describe('saying so when the session limit is what really binds', () => {
     expect(limitNote(undefined, 1_000_000, intl)).toBe(null)
     // equal is not exceeded, so there is nothing to explain
     expect(limitNote(1_000_000, 1_000_000, intl)).toBe(null)
+  })
+})
+
+describe('warning when a limit is low enough to starve protocol traffic', () => {
+  afterEach(() => startLanguage({ language: 'en', languages: ['en-US'] }))
+
+  it('flags positive whole limits strictly below 250 kB/s and ignores unlimited or invalid values', () => {
+    expect(LOW_LIMIT).toBe(250_000)
+    for (const low of [1, 100, 100_000, 249_999]) expect(isLowLimit(low)).toBe(true)
+    for (const ok of [undefined, UNLIMITED, 250_000, 500_000, -1, 1.5, NaN]) expect(isLowLimit(ok)).toBe(false)
+  })
+
+  it('returns direction-specific warnings only for low limits', () => {
+    expect(lowLimitWarning(100_000, 'up', intl)).toBe(
+      'A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.',
+    )
+    expect(lowLimitWarning(100_000, 'down', intl)).toBe(
+      'A very low download limit can prevent Ripple from contacting peers properly and stop downloads.',
+    )
+    expect(lowLimitWarning(250_000, 'up', intl)).toBe(null)
+    expect(lowLimitWarning(UNLIMITED, 'up', intl)).toBe(null)
+    expect(lowLimitWarning(undefined, 'down', intl)).toBe(null)
+  })
+
+  it('translates the warning in German', async () => {
+    await startLanguage({ language: 'de', languages: ['de-DE'], catalogues: { '../locales/de.json': async () => de } })
+    expect(lowLimitWarning(100_000, 'up', intl)).toBe(
+      'Ein sehr niedriges Upload-Limit kann verhindern, dass Ripple Peers richtig erreicht, und Downloads stoppen.',
+    )
+    expect(lowLimitWarning(100_000, 'down', intl)).toBe(
+      'Ein sehr niedriges Download-Limit kann verhindern, dass Ripple Peers richtig erreicht, und Downloads stoppen.',
+    )
   })
 })

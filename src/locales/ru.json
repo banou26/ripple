@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Имя файла слишком длинное для копирования. Раздача прекратится, когда вы закроете эту вкладку.",
   "A private torrent needs at least one tracker": "Для частного торрента нужен хотя бы один трекер",
   "A torrent name cannot contain a slash": "Имя торрента не может содержать косую черту",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Слишком низкое ограничение загрузки может помешать Ripple нормально связываться с пирами и остановить загрузки.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Слишком низкое ограничение отдачи может помешать Ripple нормально связываться с пирами и остановить загрузки.",
   "Account": "Аккаунт",
   "Account: {name}": "Аккаунт: {name}",
   "Actions": "Действия",

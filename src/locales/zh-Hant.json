@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "有檔案名稱太長，無法複製。關閉此分頁後將停止分享。",
   "A private torrent needs at least one tracker": "私有 torrent 至少需要一個追蹤者",
   "A torrent name cannot contain a slash": "torrent 名稱不能包含斜線",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "下載限制過低可能會導致 Ripple 無法正常聯繫用戶，進而使下載停止。",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "上傳限制過低可能會導致 Ripple 無法正常聯繫用戶，進而使下載停止。",
   "Account": "帳號",
   "Account: {name}": "帳號：{name}",
   "Actions": "操作",

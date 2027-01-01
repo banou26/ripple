@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Ім’я файлу задовге для копіювання. Роздача припиниться, коли ви закриєте цю вкладку.",
   "A private torrent needs at least one tracker": "Приватному торренту потрібен хоча б один трекер",
   "A torrent name cannot contain a slash": "Назва торрента не може містити скісну риску",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Занадто низьке обмеження завантаження може завадити Ripple нормально зв’язуватися з пірами й зупинити завантаження.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Занадто низьке обмеження віддачі може завадити Ripple нормально зв’язуватися з пірами й зупинити завантаження.",
   "Account": "Обліковий запис",
   "Account: {name}": "Обліковий запис: {name}",
   "Actions": "Дії",

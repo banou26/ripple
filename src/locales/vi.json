@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Tên tệp quá dài để sao chép. Việc chia sẻ dừng khi thẻ này đóng.",
   "A private torrent needs at least one tracker": "Torrent riêng tư cần ít nhất một máy theo dõi",
   "A torrent name cannot contain a slash": "Tên torrent không được chứa dấu gạch chéo",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Giới hạn tải xuống quá thấp có thể khiến Ripple không liên hệ được đúng cách với các máy ngang hàng và làm dừng quá trình tải xuống.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Giới hạn tải lên quá thấp có thể khiến Ripple không liên hệ được đúng cách với các máy ngang hàng và làm dừng quá trình tải xuống.",
   "Account": "Tài khoản",
   "Account: {name}": "Tài khoản: {name}",
   "Actions": "Thao tác",

@@ -5,7 +5,7 @@ import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 
 import { hint } from '../components/hint'
-import { formatLimit } from '../torrent/rate-limits'
+import { formatLimit, lowLimitWarning } from '../torrent/rate-limits'
 
 // a brand and a build, the same in every language
 const GITHUB = 'GitHub'
@@ -25,6 +25,8 @@ export const HomeFooter = ({ sessionLimits, onLimit }: FooterProps) => {
   const upLimit = formatLimit(sessionLimits.up, intl)
   const downWords = intl.formatMessage({ id: '{limit} down', defaultMessage: '{limit} down' }, { limit: downLimit })
   const upWords = intl.formatMessage({ id: '{limit} up', defaultMessage: '{limit} up' }, { limit: upLimit })
+  const downWarning = lowLimitWarning(sessionLimits.down, 'down', intl)
+  const upWarning = lowLimitWarning(sessionLimits.up, 'up', intl)
 
   return (
     <footer>
@@ -54,18 +56,20 @@ export const HomeFooter = ({ sessionLimits, onLimit }: FooterProps) => {
         <div className="folder">
           <span>{intl.formatMessage({ id: 'Speed', defaultMessage: 'Speed' })}</span>
           <button
-            className={sessionLimits.down > 0 ? 'on' : undefined}
+            className={sessionLimits.down > 0 ? (downWarning ? 'on low' : 'on') : undefined}
             aria-label={downWords}
             data-arrow={intl.formatMessage({ id: '↓ {speed}', defaultMessage: '↓ {speed}' }, { speed: downLimit })}
             onClick={() => onLimit('down')}
+            {...hint(downWarning)}
           >
             <span>{downWords}</span>
           </button>
           <button
-            className={sessionLimits.up > 0 ? 'on' : undefined}
+            className={sessionLimits.up > 0 ? (upWarning ? 'on low' : 'on') : undefined}
             aria-label={upWords}
             data-arrow={intl.formatMessage({ id: '↑ {speed}', defaultMessage: '↑ {speed}' }, { speed: upLimit })}
             onClick={() => onLimit('up')}
+            {...hint(upWarning)}
           >
             <span>{upWords}</span>
           </button>

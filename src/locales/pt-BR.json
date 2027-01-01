@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "Um nome de arquivo é longo demais para ser copiado. O compartilhamento para quando esta aba for fechada.",
   "A private torrent needs at least one tracker": "Um torrent privado precisa de pelo menos um rastreador",
   "A torrent name cannot contain a slash": "O nome de um torrent não pode conter uma barra",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "Um limite de download muito baixo pode impedir que o Ripple contate os pares corretamente e parar os downloads.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "Um limite de upload muito baixo pode impedir que o Ripple contate os pares corretamente e parar os downloads.",
   "Account": "Conta",
   "Account: {name}": "Conta: {name}",
   "Actions": "Ações",

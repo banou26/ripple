@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 
 import { Modal } from './modal'
-import { UNLIMITED, formatLimit, limitInputValue, parseLimit } from '../torrent/rate-limits'
+import { UNLIMITED, formatLimit, limitInputValue, lowLimitWarning, parseLimit, type RateDirection } from '../torrent/rate-limits'
 import {
   BORDER,
   BORDER_INTERACTIVE,
@@ -97,7 +97,7 @@ const style = css`
     }
   }
 
-  .note {
+  .note, .warning {
     margin: 12px 0 0;
     font-size: 0.8rem;
     line-height: 1.5;
@@ -170,13 +170,14 @@ const style = css`
 
 export type RateLimitRequest = {
   title: string
+  direction?: RateDirection
   subject?: string
   value?: number
   note?: string | null
 }
 
 export const RateLimitDialog = (
-  { title, subject, value, note, onCancel, onApply }: RateLimitRequest & {
+  { title, direction = 'down', subject, value, note, onCancel, onApply }: RateLimitRequest & {
     onCancel: () => void
     onApply: (bytesPerSecond: number) => void
   },
@@ -191,6 +192,7 @@ export const RateLimitDialog = (
   const problem = parsed === null
     ? intl.formatMessage({ id: 'Enter a speed in kB/s, or tick Unlimited.', defaultMessage: 'Enter a speed in kB/s, or tick Unlimited.' })
     : null
+  const lowWarning = parsed === null ? null : lowLimitWarning(parsed, direction, intl)
 
   const apply = () => {
     if (parsed === null) return
@@ -236,6 +238,7 @@ export const RateLimitDialog = (
             </label>
 
             {!!note && !unlimited && <p className="note">{note}</p>}
+            {!!lowWarning && <p className="warning" role="status">{lowWarning}</p>}
             {!!problem && <p className="problem">{problem}</p>}
 
             <div className="actions">

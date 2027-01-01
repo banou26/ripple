@@ -4,6 +4,8 @@
   "A file name is too long to copy. Sharing stops when this tab closes.": "שם של אחד הקבצים ארוך מכדי להעתיק אותו. השיתוף ייפסק כשהכרטיסייה הזו תיסגר.",
   "A private torrent needs at least one tracker": "טורנט פרטי צריך לפחות עוקבן אחד",
   "A torrent name cannot contain a slash": "שם של טורנט לא יכול להכיל לוכסן",
+  "A very low download limit can prevent Ripple from contacting peers properly and stop downloads.": "מגבלת הורדה נמוכה מאוד עלולה למנוע מ-Ripple ליצור קשר תקין עם עמיתים ולעצור הורדות.",
+  "A very low upload limit can prevent Ripple from contacting peers properly and stop downloads.": "מגבלת העלאה נמוכה מאוד עלולה למנוע מ-Ripple ליצור קשר תקין עם עמיתים ולעצור הורדות.",
   "Account": "חשבון",
   "Account: {name}": "חשבון: {name}",
   "Actions": "פעולות",
