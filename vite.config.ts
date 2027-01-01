@@ -357,6 +357,8 @@ export default defineConfig((env) => ({
       '@banou/ponyfill', '@banou/ponyfill/canvas',
       // its own entry, which the engine worker writes through
       '@banou/ponyfill/file-system',
+      // offline GeoIP range decompression, loaded lazily by the Peers globe
+      'fflate',
       // Same reload, through the engine worker a browser test starts (tests/optimize-deps.test.ts).
       '@fkn/lib/net', '@fkn/lib/dgram', '@fkn/lib/dns', '@fkn/lib/websocket',
       // the plugins' connections

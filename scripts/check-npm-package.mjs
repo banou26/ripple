@@ -16,7 +16,7 @@ import { join, posix, resolve } from 'node:path'
 const ES_MODULE = /(?:^|[\s;}])(?:import|export)\s*[{*"'(]|(?:^|[\s;}])(?:import|export)\s+\w/
 
 /** an origin-absolute path naming a file the package must carry */
-const ABSOLUTE_ASSET = /["'`](\/[A-Za-z0-9_\-./@]*\.(?:js|mjs|wasm|woff2|png|svg|torrent|css))["'`]/g
+const ABSOLUTE_ASSET = /["'`](\/[A-Za-z0-9_\-./@]*\.(?:js|mjs|wasm|woff2|png|svg|torrent|css|bin))["'`]/g
 
 /** static ES module import / re-export specifiers */
 const STATIC_IMPORT = /^\s*(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']/gm

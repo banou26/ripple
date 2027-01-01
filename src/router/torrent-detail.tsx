@@ -8,7 +8,7 @@ import {
   BORDER, BORDER_INTERACTIVE, BORDER_STRONG, CONTROL_ACTIVE_BG, CONTROL_BG, CONTROL_HOVER_BG, DANGER, ELEVATED_BG,
   EMPHASIS, FOCUS_RING, OK, SUNKEN_BG, TEXT, TEXT_MUTED, WARN,
 } from '../theme'
-import { Children, useCallback, useEffect, useRef, useState } from 'react'
+import { Children, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defineMessages, useIntl, type IntlShape } from 'react-intl'
 
 import { PEER_FLAG, PEER_SOURCE } from 'libtorrent-wasm'
@@ -37,6 +37,7 @@ import { hint, typedHint } from '../components/hint'
 import { useBack } from '../components/use-back'
 import { unavailableLine } from '../torrent/unavailable'
 import { DetailButtons, FileButtons } from '../plugins/plugin-buttons'
+import { PeerGlobe } from './peer-globe'
 
 const TABS = ['general', 'files', 'peers', 'trackers'] as const
 type Tab = (typeof TABS)[number]
@@ -325,12 +326,31 @@ const peerTags = (p: PeerInfo, intl: IntlShape): string[] => {
   return tags
 }
 
+const WIDE_PEERS_PX = 1060
+
 const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
   const intl = useIntl()
+  const viewRef = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(false)
+  const [mode, setMode] = useState<'list' | 'globe'>('list')
+
+  useLayoutEffect(() => {
+    const el = viewRef.current
+    if (!el) return
+    const measure = () => {
+      if (el.clientWidth > 0) setWide(el.clientWidth >= WIDE_PEERS_PX)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [loaded, peers.length])
+
   if (!loaded) return <p className="none">{intl.formatMessage({ id: 'Asking the engine…', defaultMessage: 'Asking the engine…' })}</p>
   if (!peers.length) return <p className="none">{intl.formatMessage({ id: 'Nobody is connected right now.', defaultMessage: 'Nobody is connected right now.' })}</p>
   const sorted = [...peers].sort((a, b) => (b.downloadRate + b.uploadRate) - (a.downloadRate + a.uploadRate))
-  return (
+  const list = (
     <div className="rows peers">
       <div className="row head">
         <span className="name">{intl.formatMessage({ id: 'Address', defaultMessage: 'Address' })}</span>
@@ -357,6 +377,41 @@ const Peers = ({ peers, loaded }: { peers: PeerInfo[], loaded: boolean }) => {
           <span className="num wide">{p.totalUpload ? bytes(p.totalUpload) : UNKNOWN}</span>
         </div>
       ))}
+    </div>
+  )
+
+  return (
+    <div ref={viewRef} className="peers-view">
+      {wide ? (
+        <div className="peers-layout">
+          {list}
+          <div className="globe-side">
+            <PeerGlobe peers={peers}/>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="peers-switch" role="group" aria-label={intl.formatMessage({ id: 'Peers', defaultMessage: 'Peers' })}>
+            <button
+              type="button"
+              data-on={mode === 'list' || undefined}
+              aria-pressed={mode === 'list'}
+              onClick={() => setMode('list')}
+            >
+              {intl.formatMessage({ id: 'List', defaultMessage: 'List' })}
+            </button>
+            <button
+              type="button"
+              data-on={mode === 'globe' || undefined}
+              aria-pressed={mode === 'globe'}
+              onClick={() => setMode('globe')}
+            >
+              {intl.formatMessage({ id: 'Globe', defaultMessage: 'Globe' })}
+            </button>
+          </div>
+          {mode === 'list' ? list : <PeerGlobe peers={peers}/>}
+        </>
+      )}
     </div>
   )
 }
@@ -681,6 +736,51 @@ export const dockStyle = css`
       grid-column: 1 / -1;
       display: grid;
       grid-template-columns: subgrid;
+    }
+  }
+
+  .peers-view {
+    min-width: 0;
+  }
+
+  .peers-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 256px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .globe-side {
+    position: sticky;
+    top: 0;
+  }
+
+  .peers-switch {
+    display: flex;
+    gap: 4px;
+    margin-block-end: 8px;
+    padding: 3px;
+    border-radius: 6px;
+    background: ${SUNKEN_BG};
+    width: fit-content;
+
+    button {
+      border: none;
+      border-radius: 4px;
+      background: none;
+      color: ${TEXT_MUTED};
+      padding: 3px 12px;
+      font-size: 0.72rem;
+      font-weight: 700;
+
+      &:hover {
+        color: ${TEXT};
+      }
+
+      &[data-on] {
+        background: ${CONTROL_ACTIVE_BG};
+        color: ${TEXT};
+      }
     }
   }
 

@@ -36,6 +36,8 @@ const lateEntries: Record<string, string> = {
   '@banou/ponyfill/canvas': '../src/torrent/thumbnail-store.ts',
   // the engine worker writes through it
   '@banou/ponyfill/file-system': '../src/torrent/opfs-storage.ts',
+  // offline GeoIP range decompression, loaded lazily by the Peers globe
+  'fflate': '../src/torrent/peer-geo.ts',
   // the engine worker's WebRTC half ("dependencies optimized: libtorrent-wasm/webrtc, libtorrent-wasm/webtorrent",
   // then two files failed on the reload, 2026-11-14)
   'libtorrent-wasm/webtorrent': '../src/torrent/webrtc-peers.ts',
