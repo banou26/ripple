@@ -17,6 +17,9 @@ import {
   normalizeSeedingPolicy, onSeedingPolicyChange, parseSeedMinutes, parseSeedRatio, readSeedingPolicy, sameSeedingPolicy,
 } from '../torrent/seeding-policy'
 import type { SeedingPolicy } from '../torrent/seeding-policy'
+import {
+  normalizeNetworkSettings, onNetworkSettingsChange, readNetworkSettings, sameNetworkSettings, type NetworkSettings,
+} from '../torrent/network-settings'
 import { onSettingApplied, setSetting } from '../torrent/settings-sync'
 import { useFolder } from '../torrent/use-folder'
 import { usePersistentStorage } from '../torrent/use-persistent-storage'
@@ -231,6 +234,7 @@ const players = { 'media-player': 'Media Player', ripple: 'Ripple (FlyHigh)' }
 const Settings = () => {
   const intl = useIntl()
   const seedingHeadingId = useId()
+  const peersHeadingId = useId()
   const [said, setSaid] = useState<string | null>(null)
   const persistence = usePersistentStorage()
   const { supported: folderSupported, folder, permitted, pick: pickFolder, allow: allowFolder, clear: clearFolder } = useFolder()
@@ -240,6 +244,7 @@ const Settings = () => {
     try { return readGlobalDefault((k) => localStorage.getItem(k)) } catch { return 'browser' }
   })
   const [seedingPolicy, setSeedingPolicy] = useState<SeedingPolicy>(() => readSeedingPolicy())
+  const [networkSettings, setNetworkSettings] = useState<NetworkSettings>(() => readNetworkSettings())
   const [ratioText, setRatioText] = useState(() => String(seedingPolicy.ratio ?? DEFAULT_SEED_RATIO))
   const [minutesText, setMinutesText] = useState(() => String(seedingPolicy.minutes ?? DEFAULT_SEED_MINUTES))
   const skipRatioCommit = useRef(false)
@@ -253,13 +258,21 @@ const Settings = () => {
     const offAdd = onSettingApplied('addDialog', setAddDialog)
     const offWaits = onSettingApplied('waitForWifi', () => setWaits(waitForWifi()))
     const offLoc = onSettingApplied('saveLocation', setDefaultLocation)
-    return () => { offSeeding(); offAdd(); offWaits(); offLoc() }
+    const offNetChange = onNetworkSettingsChange(setNetworkSettings)
+    const offNetApplied = onSettingApplied('networkSettings', setNetworkSettings)
+    return () => { offSeeding(); offAdd(); offWaits(); offLoc(); offNetChange(); offNetApplied() }
   }, [])
   const applySeedingPolicy = (next: SeedingPolicy) => {
     const normalized = normalizeSeedingPolicy(next)
     if (sameSeedingPolicy(seedingPolicy, normalized)) return
     setSeedingPolicy(normalized)
     void setSetting('seedingPolicy', normalized)
+  }
+  const applyNetworkSettings = (next: NetworkSettings) => {
+    const normalized = normalizeNetworkSettings(next)
+    if (sameNetworkSettings(networkSettings, normalized)) return
+    setNetworkSettings(normalized)
+    void setSetting('networkSettings', normalized)
   }
   const commitRatio = () => {
     if (skipRatioCommit.current) { skipRatioCommit.current = false; return }
@@ -427,6 +440,31 @@ const Settings = () => {
                 />
                 <span className="unit">{intl.formatMessage({ id: 'min', defaultMessage: 'min' })}</span>
               </div>
+            </div>
+          </div>
+        </div>
+        <div className="folder">
+          <span id={peersHeadingId}>{intl.formatMessage({ id: 'Finding peers', defaultMessage: 'Finding peers' })}</span>
+          <div className="seeding-limits" role="group" aria-labelledby={peersHeadingId}>
+            <div className="seeding-limit">
+              <label className="seeding-check">
+                <input
+                  type="checkbox"
+                  checked={networkSettings.disableDht}
+                  onChange={(event) => applyNetworkSettings({ ...networkSettings, disableDht: event.currentTarget.checked })}
+                />
+                <span>{intl.formatMessage({ id: 'Disable DHT', defaultMessage: 'Disable DHT' })}</span>
+              </label>
+            </div>
+            <div className="seeding-limit">
+              <label className="seeding-check">
+                <input
+                  type="checkbox"
+                  checked={networkSettings.disablePex}
+                  onChange={(event) => applyNetworkSettings({ ...networkSettings, disablePex: event.currentTarget.checked })}
+                />
+                <span>{intl.formatMessage({ id: 'Disable PeX', defaultMessage: 'Disable PeX' })}</span>
+              </label>
             </div>
           </div>
         </div>

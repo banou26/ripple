@@ -44,6 +44,7 @@ vi.mock('@fkn/lib/cloud/fs', () => ({
 
 const clientMocks = vi.hoisted(() => ({
   setVpn: vi.fn(),
+  setNetworkSettings: vi.fn(),
   setSeedingPolicy: vi.fn(),
   setSessionLimits: vi.fn(),
   latestRateLimits: vi.fn(() => ({ down: 0, up: 0 })),
@@ -52,6 +53,7 @@ const clientMocks = vi.hoisted(() => ({
 vi.mock('../../src/torrent/client', () => ({
   setVpn: clientMocks.setVpn,
   runningTorrentClient: () => ({
+    setNetworkSettings: clientMocks.setNetworkSettings,
     setSeedingPolicy: clientMocks.setSeedingPolicy,
     setSessionLimits: clientMocks.setSessionLimits,
     latestRateLimits: clientMocks.latestRateLimits,
@@ -64,6 +66,7 @@ const { storeVpn } = await import('../../src/torrent/vpn-setting')
 const { IntlRoot, startLanguage } = await import('../../src/i18n')
 const { keepPlayerVolume, PLAYER_VOLUME_KEY } = await import('../../src/router/player-volume')
 const { RATE_LIMITS_KEY } = await import('../../src/torrent/rate-limits')
+const { NETWORK_SETTINGS_KEY } = await import('../../src/torrent/network-settings')
 const { SEEDING_POLICY_KEY } = await import('../../src/torrent/seeding-policy')
 const {
   SETTINGS_SYNC_KEY, SETTINGS_SYNC_PATH, syncSettings,
@@ -102,6 +105,7 @@ beforeEach(async () => {
   clearAllSettings()
   await del(SETTINGS_SYNC_KEY).catch(() => {})
   await del(RATE_LIMITS_KEY).catch(() => {})
+  await del(NETWORK_SETTINGS_KEY).catch(() => {})
   await del(SEEDING_POLICY_KEY).catch(() => {})
   cloudState.available = true
   cloudState.account = 'alice'
@@ -110,6 +114,7 @@ beforeEach(async () => {
   cloudState.accountListeners.clear()
   cloudState.unlockCalls = 0
   clientMocks.setVpn.mockReset().mockImplementation(async (on: boolean) => { storeVpn(on) })
+  clientMocks.setNetworkSettings.mockReset()
   clientMocks.setSeedingPolicy.mockReset()
   clientMocks.setSessionLimits.mockReset()
   await startLanguage({ language: 'en' })
@@ -161,6 +166,7 @@ describe('SettingsCloudSync', () => {
         vpn: { value: true, updatedAt: clock },
         language: { value: 'de', updatedAt: clock - 3_000 },
         seedingPolicy: { value: { ratio: 1.5, minutes: 30 }, updatedAt: clock },
+        networkSettings: { value: { disableDht: true, disablePex: false }, updatedAt: clock },
         rateLimits: { value: { down: 2_000_000, up: 500_000 }, updatedAt: clock },
         playerVolume: { value: { volume: 0.4, muted: true }, updatedAt: clock },
       }))
@@ -169,6 +175,8 @@ describe('SettingsCloudSync', () => {
       await expect.element(sw).toHaveAttribute('aria-checked', 'true')
       expect(vpnStorageKeys()).toEqual([])
       expect(JSON.parse(localStorage.getItem('ripple:seeding-policy')!)).toEqual({ ratio: 1.5, minutes: 30 })
+      expect(JSON.parse(localStorage.getItem(NETWORK_SETTINGS_KEY)!)).toEqual({ disableDht: true, disablePex: false })
+      expect(clientMocks.setNetworkSettings).toHaveBeenCalledWith({ disableDht: true, disablePex: false })
       expect(clientMocks.setSeedingPolicy).toHaveBeenCalledWith({ ratio: 1.5, minutes: 30 })
       expect(clientMocks.setSessionLimits).toHaveBeenCalledWith({ down: 2_000_000, up: 500_000 })
       await vi.waitFor(() => {

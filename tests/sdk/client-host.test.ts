@@ -156,6 +156,7 @@ const createMockTorrentClient = (options?: { storageUnavailable?: boolean }) => 
     moveInQueue: () => {},
     setLimits: () => {},
     setSessionLimits: () => {},
+    setNetworkSettings: () => {},
     setSeedingPolicy: () => {},
     onRateLimits: () => () => {},
     latestRateLimits: () => null,

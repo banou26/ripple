@@ -36,8 +36,9 @@ import { removeFromListOrder, saveListOrder, useListOrder } from '../torrent/lis
 import { filterCounts, NO_COLLAPSED, toggleCollapsed } from '../torrent/list-view'
 import { hexInfoHash, readMagnets, sameInfoHash } from '../torrent/magnet'
 import { limitNote, NO_LIMITS } from '../torrent/rate-limits'
+import { onNetworkSettingsChange, readNetworkSettings, type NetworkSettings } from '../torrent/network-settings'
 import { mirrorsToFolder } from '../torrent/save-location'
-import { recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
+import { onSettingApplied, recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
 import { storageRelief } from '../torrent/storage-relief'
 import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { buildTorrentOptions, removalWords } from '../torrent/torrent-options'
@@ -117,6 +118,13 @@ const Home = () => {
     toastTimer.current = window.setTimeout(() => setToast(null), 2600)
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
+
+  const [networkSettings, setNetworkSettings] = useState<NetworkSettings>(() => readNetworkSettings())
+  useEffect(() => {
+    const offChange = onNetworkSettingsChange(setNetworkSettings)
+    const offApplied = onSettingApplied('networkSettings', setNetworkSettings)
+    return () => { offChange(); offApplied() }
+  }, [])
 
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine)
@@ -385,6 +393,7 @@ const Home = () => {
       folderName: folder?.name,
       folderReady: !!folder && permitted,
       sessionLimits,
+      networkSettings,
       transport,
       groups: t.infoHash ? holding([t.infoHash]) : undefined,
     }

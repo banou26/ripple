@@ -1,6 +1,7 @@
 import type { Torrent } from './types'
 import type { SaveLocation } from './library'
 import type { EngineTransport } from './vpn-config'
+import type { NetworkSettings } from './network-settings'
 
 import { TORRENT_FLAG } from 'libtorrent-wasm'
 
@@ -72,6 +73,8 @@ export interface TorrentOptionContext {
   folderReady?: boolean
   /** In bytes per second, 0 for unlimited. libtorrent accepts a torrent's own limit above these and never reaches it. */
   sessionLimits?: { down: number, up: number }
+  /** Global discovery overrides from Settings. */
+  networkSettings?: NetworkSettings
   /** Absent until the engine has said. */
   transport?: EngineTransport | null
   /** Absent leaves the Groups part out. */
@@ -428,16 +431,20 @@ export const buildTorrentOptions = (
           kind: 'toggle',
           id: 'dht',
           label: intl.formatMessage({ id: 'Disable DHT for this torrent', defaultMessage: 'Disable DHT for this torrent' }),
-          checked: has(t, TORRENT_FLAG.disableDht),
-          disabled: ghost,
+          checked: Boolean(context.networkSettings?.disableDht) || has(t, TORRENT_FLAG.disableDht),
+          disabled: ghost ?? (context.networkSettings?.disableDht
+            ? intl.formatMessage({ id: 'Disabled in Settings', defaultMessage: 'Disabled in Settings' })
+            : undefined),
           apply: (on) => a.setFlags(on ? TORRENT_FLAG.disableDht : 0, TORRENT_FLAG.disableDht),
         },
         {
           kind: 'toggle',
           id: 'pex',
           label: intl.formatMessage({ id: 'Disable PeX for this torrent', defaultMessage: 'Disable PeX for this torrent' }),
-          checked: has(t, TORRENT_FLAG.disablePex),
-          disabled: ghost,
+          checked: Boolean(context.networkSettings?.disablePex) || has(t, TORRENT_FLAG.disablePex),
+          disabled: ghost ?? (context.networkSettings?.disablePex
+            ? intl.formatMessage({ id: 'Disabled in Settings', defaultMessage: 'Disabled in Settings' })
+            : undefined),
           apply: (on) => a.setFlags(on ? TORRENT_FLAG.disablePex : 0, TORRENT_FLAG.disablePex),
         },
         // with the VPN off only WebSocket trackers are in reach, and none of those can be asked before its time

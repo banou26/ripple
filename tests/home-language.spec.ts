@@ -1282,7 +1282,7 @@ type Walked = { words: Record<string, string[]>, cut: string[] }
 const WALKS: Record<string, { draw: (page: Page, width: number, browserName?: string) => Promise<Walked>, english: string[], kept?: string[], arabic?: Record<string, RegExp> }> = {
   'the library, Settings and the table': {
     draw: everySurface,
-    english: ['Seeding', 'Stop', 'Stop A.Season.Pack', 'Completed', 'Start', 'Start Watched.Film', 'Powered by FKN'],
+    english: ['Seeding', 'Disable DHT', 'Disable PeX', 'Stop', 'Stop A.Season.Pack', 'Completed', 'Start', 'Start Watched.Film', 'Powered by FKN'],
     // Apple ICU omits the space before narrow Arabic duration units ('4د 18ث' vs Linux ICU '4 د 18 ث')
     arabic: { count: /\d\u2069 قرينًا/u, size: /\d [كمغ]\.ب(?!\/)/u, speed: /\d [كمغ]\.ب\/ث/u, percent: /\d\u200e%/u, time: /\d\s?د \d+\s?ث/u },
   },
@@ -1445,7 +1445,7 @@ test.describe('in every language', () => {
 
 // Only Chromium exposes the network type with the test browsers' launch settings.
 const englishSettings = (browserName: string) =>
-  ['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Player', 'Drive', 'Storage', 'Seeding', 'Auto-save']
+  ['Language', 'On add', ...(browserName === 'chromium' ? ['Mobile data'] : []), 'Player', 'Drive', 'Storage', 'Seeding', 'Finding peers', 'Auto-save']
 
 test.describe('the Language setting', () => {
   const select = (page: Page) => page.locator('main .folder').first().locator('select')
@@ -1486,7 +1486,7 @@ test.describe('the Language setting', () => {
     await select(page).selectOption('fr')
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
     await expect(page.locator('main .folder > span')).toHaveText([
-      'Langue', 'À l’ajout', ...(browserName === 'chromium' ? ['Données mobiles'] : []), 'Lecteur', 'Drive', 'Stockage', 'Partage', 'Sauvegarde auto',
+      'Langue', 'À l’ajout', ...(browserName === 'chromium' ? ['Données mobiles'] : []), 'Lecteur', 'Drive', 'Stockage', 'Partage', 'Recherche de pairs', 'Sauvegarde auto',
     ])
     await expect(page.getByRole('switch', { name: 'Enregistrer les téléchargements terminés dans Drive' })).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('ripple:language'))).toBe('fr')

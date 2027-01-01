@@ -5,6 +5,7 @@ import * as cloudFs from '@fkn/lib/cloud/fs'
 
 import type { ListFilter, ListGroup, SortDir, SortKey, ViewMode } from './list-view'
 import type { RateLimits } from './rate-limits'
+import type { NetworkSettings } from './network-settings'
 import type { SeedingPolicy } from './seeding-policy'
 
 import { OFFERED, pickLanguage, readPickedLanguage } from '../i18n'
@@ -22,6 +23,9 @@ import {
   readView, writeCollapsed, writeExpandedGroups, writeSort,
 } from './list-view'
 import { NO_LIMITS, RATE_LIMITS_KEY, isLimit, normalizeLimits } from './rate-limits'
+import {
+  DEFAULT_NETWORK_SETTINGS, NETWORK_SETTINGS_KEY, readNetworkSettings, sameNetworkSettings, writeNetworkSettings,
+} from './network-settings'
 import { SAVE_LOCATION_KEY, readGlobalDefault } from './save-location'
 import {
   DEFAULT_SEEDING_POLICY, SEEDING_POLICY_KEY, isSeedMinutes, isSeedRatio, readSeedingPolicy, sameSeedingPolicy,
@@ -57,6 +61,7 @@ export type SettingsValues = {
   /** Null until the person has said it, and only what was said goes to their other devices. */
   waitForWifi: boolean | null
   seedingPolicy: SeedingPolicy
+  networkSettings: NetworkSettings
   rateLimits: RateLimits
   saveLocation: 'browser' | 'folder'
   confirmRemove: boolean
@@ -259,6 +264,25 @@ const SETTINGS_SPEC: { [K in SettingKey]: SettingSpec<K> } = {
         return saved
       }
       return set(SEEDING_POLICY_KEY, saved).catch(() => {}).then(() => saved)
+    },
+  },
+  networkSettings: {
+    default: DEFAULT_NETWORK_SETTINGS,
+    parse: (raw) => (
+      isRecord(raw) && typeof raw.disableDht === 'boolean' && typeof raw.disablePex === 'boolean'
+        ? { disableDht: raw.disableDht, disablePex: raw.disablePex }
+        : undefined
+    ),
+    equal: sameNetworkSettings,
+    read: () => readNetworkSettings(safeGetItem),
+    write: (val) => {
+      const saved = writeNetworkSettings(val)
+      const client = clientApi.runningTorrentClient?.()
+      if (client) {
+        client.setNetworkSettings(saved)
+        return saved
+      }
+      return set(NETWORK_SETTINGS_KEY, saved).catch(() => {}).then(() => saved)
     },
   },
   rateLimits: {

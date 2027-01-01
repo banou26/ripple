@@ -7,6 +7,7 @@ import { NO_TOTALS, accumulate, sessionTotals, worthWriting } from './uptime'
 import { TRICKLE_BYTES_PER_SECOND } from './window-plan'
 import { isLimit } from './rate-limits'
 import type { RateLimits } from './rate-limits'
+import { DEFAULT_NETWORK_SETTINGS, normalizeNetworkSettings, type NetworkSettings } from './network-settings'
 import { session, handles, byHandle, handleSet, infoHashByHandle, post, planByHandle } from './worker-state'
 import { addedTrackersKey, loadList, patchEntries } from './worker-list'
 
@@ -18,6 +19,28 @@ export let sessionLimits: RateLimits = { down: 0, up: 0 }
 export const setSessionLimits = (live: Session, next: RateLimits) => {
   sessionLimits = next
   live.setRateLimits({ download: next.down, upload: next.up })
+}
+
+export let networkSettings: NetworkSettings = DEFAULT_NETWORK_SETTINGS
+
+export const applyDiscoveryFlags = (h: number) => {
+  const dhtFlag = TORRENT_FLAG.disableDht ?? 0
+  const pexFlag = TORRENT_FLAG.disablePex ?? 0
+  const discoveryMask = dhtFlag | pexFlag
+  if (!discoveryMask) return
+  const own = switchesByHandle.get(h) ?? 0
+  const flags = (networkSettings.disableDht || Boolean(own & dhtFlag) ? dhtFlag : 0)
+    | (networkSettings.disablePex || Boolean(own & pexFlag) ? pexFlag : 0)
+  session?.setFlags(h, flags, discoveryMask)
+}
+
+export const setNetworkSettings = (live: Session | null, next: NetworkSettings) => {
+  networkSettings = normalizeNetworkSettings(next)
+  if (!live) return
+  // libtorrent-wasm 0.3.39 adds live setDhtEnabled; older builds only honor enableDht at createSession.
+  const setDht = Reflect.get(live, 'setDhtEnabled')
+  if (typeof setDht === 'function') (setDht as (on: boolean) => void).call(live, !networkSettings.disableDht)
+  for (const h of handles) applyDiscoveryFlags(h)
 }
 
 // kept because the engine's limits are write-only and a trickle or prepare cap sits on top of them
@@ -135,9 +158,21 @@ const applyLimits = (h: number) => {
 }
 
 export const setSwitches = (h: number, flags: number, mask: number) => {
-  session?.setFlags(h, flags, mask)
-  const kept = mask & (TORRENT_FLAG.sequentialDownload | TORRENT_FLAG.disableDht | TORRENT_FLAG.disablePex | TORRENT_FLAG.superSeeding)
+  const dhtFlag = TORRENT_FLAG.disableDht ?? 0
+  const pexFlag = TORRENT_FLAG.disablePex ?? 0
+  const kept = mask & (TORRENT_FLAG.sequentialDownload | dhtFlag | pexFlag | TORRENT_FLAG.superSeeding)
   if (kept) switchesByHandle.set(h, ((switchesByHandle.get(h) ?? 0) & ~kept) | (flags & kept))
+  let effectiveFlags = flags
+  let effectiveMask = mask
+  if (networkSettings.disableDht && dhtFlag) {
+    effectiveFlags |= dhtFlag
+    effectiveMask |= dhtFlag
+  }
+  if (networkSettings.disablePex && pexFlag) {
+    effectiveFlags |= pexFlag
+    effectiveMask |= pexFlag
+  }
+  session?.setFlags(h, effectiveFlags, effectiveMask)
 }
 
 /** The engine forgets with the torrent what its entry holds, and a saved state brings back only a part. */
@@ -147,6 +182,7 @@ export const applyEntry = (h: number, e: Partial<Persisted> | undefined) => {
   planByHandle.set(h, { wanted: e?.wantedFiles, firstLast: e?.firstLast })
   wantLimits(h, { down: e?.downloadLimit, up: e?.uploadLimit })
   if (e?.switches) setSwitches(h, e.switches, e.switches)
+  if (networkSettings.disableDht || networkSettings.disablePex) applyDiscoveryFlags(h)
   if (e?.infoHash) void get<string[]>(addedTrackersKey(e.infoHash)).then((urls) => {
     if (urls?.length && handles.includes(h)) session?.addTrackers(h, urls)
   }).catch(() => {})

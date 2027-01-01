@@ -979,6 +979,29 @@ describe('in the language of the page', () => {
     expect(find(torrent({ state: 'missing', lost: [] }), 'find-files')!.label).toBe('Rechercher les fichiers')
   })
 
+  it('disables and checks DHT/PeX toggles when disabled globally in Settings', async () => {
+    const groups = buildTorrentOptions(torrent({ flags: 0 }), actions(), {
+      savedToUserStorage: false,
+      networkSettings: { disableDht: true, disablePex: true },
+    })
+    const peersGroup = groups.find((g) => g.id === 'peers')!
+    const dht = peersGroup.items.find((i) => i.id === 'dht')!
+    const pex = peersGroup.items.find((i) => i.id === 'pex')!
+    expect(dht.kind === 'toggle' && dht.checked).toBe(true)
+    expect(dht.disabled).toBe('Disabled in Settings')
+    expect(pex.kind === 'toggle' && pex.checked).toBe(true)
+    expect(pex.disabled).toBe('Disabled in Settings')
+
+    await startLanguage({ language: 'fr', languages: ['fr-FR'], catalogues: { '../locales/fr.json': async () => fr } })
+    const frGroups = buildTorrentOptions(torrent({ flags: 0 }), actions(), {
+      savedToUserStorage: false,
+      networkSettings: { disableDht: true, disablePex: false },
+    })
+    const frPeers = frGroups.find((g) => g.id === 'peers')!
+    expect(frPeers.items.find((i) => i.id === 'dht')!.disabled).toBe('Désactivé dans Paramètres')
+    expect(frPeers.items.find((i) => i.id === 'pex')!.disabled).toBeUndefined()
+  })
+
   it('includes Custom list-order Move up and Move down actions only when supplied', () => {
     expect(find(torrent(), 'list-move-up')).toBeUndefined()
     expect(find(torrent(), 'list-move-down')).toBeUndefined()

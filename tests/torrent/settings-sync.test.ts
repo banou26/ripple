@@ -30,6 +30,7 @@ describe('parseSettingsSync', () => {
       vpn: { value: false, updatedAt: 100 },
       language: { value: 'ja', updatedAt: 200 },
       seedingPolicy: { value: { ratio: 1.5, minutes: 30 }, updatedAt: 300 },
+      networkSettings: { value: { disableDht: true, disablePex: false }, updatedAt: 350 },
       rateLimits: { value: { down: 500_000, up: -1 }, updatedAt: 400 },
       playerVolume: { value: { volume: 1.5, muted: false }, updatedAt: 500 },
       listView: { value: 'table', updatedAt: -1 },
@@ -42,6 +43,7 @@ describe('parseSettingsSync', () => {
         vpn: { value: false, updatedAt: 100 },
         language: { value: 'ja', updatedAt: 200 },
         seedingPolicy: { value: { ratio: 1.5, minutes: 30 }, updatedAt: 300 },
+        networkSettings: { value: { disableDht: true, disablePex: false }, updatedAt: 350 },
         dockHeight: { value: 420, updatedAt: 600 },
       },
       extra: {
@@ -286,6 +288,7 @@ describe('createSettingsSyncController', () => {
     expect(await stubEmbed.setSetting('vpn', false)).toBe('synced')
     expect(await stubEmbed.setSetting('normalizeVolume', false)).toBe('synced')
     expect(await ripple.setSetting('seedingPolicy', { ratio: 1.5, minutes: 30 })).toBe('synced')
+    expect(await ripple.setSetting('networkSettings', { disableDht: true, disablePex: false })).toBe('synced')
     expect(await ripple.setSetting('dockHeight', 480)).toBe('synced')
 
     expect(await stubEmbed.controller.sync()).toBe('synced')
@@ -298,6 +301,7 @@ describe('createSettingsSyncController', () => {
     expect(stubEmbed.getLocal().vpn).toBe(false)
     expect(stubEmbed.getLocal().normalizeVolume).toBe(false)
     expect(stubEmbed.getLocal().seedingPolicy).toEqual({ ratio: 1.5, minutes: 30 })
+    expect(stubEmbed.getLocal().networkSettings).toEqual({ disableDht: true, disablePex: false })
     expect(stubEmbed.getLocal().dockHeight).toBe(480)
   })
 

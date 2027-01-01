@@ -7,6 +7,7 @@ import type { InboundNow } from './inbound'
 import { NO_INBOUND } from './inbound'
 
 import { normalizeLimits } from './rate-limits'
+import { normalizeNetworkSettings, type NetworkSettings } from './network-settings'
 import type { Removal, SaveLocation } from './library'
 import type { Chunk, Offer } from './handover'
 import type { Transport, TransportFactory, TransportHost } from './engine-protocol'
@@ -115,6 +116,7 @@ export type TorrentClient = {
   setLimits: (handle: number, limits: { down?: number, up?: number }) => void
   /** Bytes per second, 0 for unlimited; an omitted side is left alone. {@link onRateLimits} says what is in force. */
   setSessionLimits: (limits: { down?: number, up?: number }) => void
+  setNetworkSettings: (settings: NetworkSettings) => void
   setSeedingPolicy: (policy: SeedingPolicy) => void
   onRateLimits: (cb: (limits: RateLimits) => void) => () => void
   latestRateLimits: () => RateLimits | null
@@ -596,6 +598,7 @@ export const createTorrentClient = (): EngineClient => {
     moveInQueue: (handle, where) => send({ type: 'queue-move', handle, where }),
     setLimits: (handle, limits) => send({ type: 'set-limits', handle, ...limits }),
     setSessionLimits: (limits) => send({ type: 'set-session-limits', ...limits }),
+    setNetworkSettings: (settings) => send({ type: 'set-network-settings', settings: normalizeNetworkSettings(settings) }),
     setSeedingPolicy: (policy) => send({ type: 'set-seeding-policy', policy: normalizeSeedingPolicy(policy) }),
     onRateLimits: (cb) => { rateLimitsCbs.add(cb); if (lastRateLimits) cb(lastRateLimits); return () => { rateLimitsCbs.delete(cb) } },
     onOwnership: (cb) => { ownershipCbs.add(cb); cb(owned); return () => { ownershipCbs.delete(cb) } },

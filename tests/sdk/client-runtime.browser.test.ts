@@ -90,6 +90,7 @@ describe('Ripple SDK browser runtime over MessageChannel + osra', () => {
       moveInQueue: () => {},
       setLimits: () => {},
       setSessionLimits: () => {},
+      setNetworkSettings: () => {},
       setSeedingPolicy: () => {},
       onRateLimits: () => () => {},
       latestRateLimits: () => null,

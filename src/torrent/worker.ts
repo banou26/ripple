@@ -10,6 +10,7 @@ import { ASKS } from './engine-protocol'
 import { cacheSavePathFor, isCacheSavePath, ownsItsDirectory, resumeKey, savePathFor, torrentKey } from './library'
 import { createHybridStorage, isGrantedSavePath, isNativeSavePath } from './hybrid-storage'
 import { RATE_LIMITS_KEY, isLimit, normalizeLimits } from './rate-limits'
+import { NETWORK_SETTINGS_KEY, normalizeNetworkSettings } from './network-settings'
 import { SEEDING_POLICY_KEY, normalizeSeedingPolicy, sameSeedingPolicy } from './seeding-policy'
 import { forPage } from '../i18n/said'
 import {
@@ -26,7 +27,7 @@ import {
   addedTrackersKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, keepUnkept,
   removeFromList, clearList,
 } from './worker-list'
-import { sessionLimits, setSessionLimits, switchesByHandle, startTotals, writeTotals, wantLimits, setSwitches } from './worker-entry'
+import { applyDiscoveryFlags, networkSettings, sessionLimits, setNetworkSettings, setSessionLimits, switchesByHandle, startTotals, writeTotals, wantLimits, setSwitches } from './worker-entry'
 import { resumeSaved, keepTorrentFile, isPrivateEntry, resumeInFlight, persistResume, saveChanged, saveDownloads, saveFinished } from './worker-resume'
 import { reading, READ_LEASE_MS, dropReader, readMagnet } from './worker-magnet'
 import { pollPeers, withWebrtcTrackers, webrtc, closeSockets, findWebrtcPeers, observeSwarms } from './worker-peers'
@@ -51,7 +52,7 @@ export type { PeerInfo } from './plugin-peers'
 export type { TorrentDetail, TorrentSnapshot } from './worker-report'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'save-progress', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'save-progress', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-network-settings', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
 
 let readyPosted = false
 
@@ -95,16 +96,23 @@ const init = async () => {
     get(RATE_LIMITS_KEY).catch(() => undefined),
     new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2_000)),
   ])
+  const storedNetworkSettings = Promise.race([
+    get(NETWORK_SETTINGS_KEY).catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2_000)),
+  ])
   const storedSeedingPolicy = Promise.race([
     get(SEEDING_POLICY_KEY).catch(() => undefined),
     new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2_000)),
   ])
+
+  const initialNetwork = normalizeNetworkSettings(await storedNetworkSettings)
 
   // persistent storage is asked for on the page (use-persistent-storage.ts): a worker's StorageManager has no persist
   const storage = createHybridStorage(createResilientStorage(admit), () => folders, (savePath) => sourceHandles.get(savePath) ?? null, cache, (savePath) => placesByPath.get(savePath), doesWithout, asChecked, () => { keepUnkept(); retryRefused() })
   setStorage(storage)
   const session = await createSession({
     net: sockets.net, dgram: sockets.dgram, dnsLookup: sockets.lookup, storage, utpReceiveBufferBytes: 4_194_304,
+    ...(initialNetwork.disableDht ? { enableDht: false } : {}),
     // with the VPN off nobody can dial in, and a browser that refuses the engine every socket must not hold up its start
     reserveListenPort: vpn,
   })
@@ -113,6 +121,7 @@ const init = async () => {
 
   // before the restore adds anything, so a stored ceiling holds from the first byte
   setSessionLimits(session, normalizeLimits(await storedLimits))
+  setNetworkSettings(session, initialNetwork)
   setSeedingPolicy(normalizeSeedingPolicy(await storedSeedingPolicy))
 
   await restoreList(session)
@@ -315,6 +324,7 @@ const handleMessage = async (session: Session, m: Message) => {
       const h = session.addTorrentWithResume(m.resume, savePath)
       if (addFailed(h)) { post({ type: 'add-failed', message: forPage.formatMessage({ id: 'That torrent could not be read', defaultMessage: 'That torrent could not be read' }) }); return }
       track(h, m.magnet, ih, savePath)
+      if (networkSettings.disableDht || networkSettings.disablePex) applyDiscoveryFlags(h)
       needsPriorityReset.add(h)
       // the blob carries the player's own limit, a window's trickle included
       wantLimits(h, { down: 0 })
@@ -466,6 +476,10 @@ const handleMessage = async (session: Session, m: Message) => {
       await set(RATE_LIMITS_KEY, { ...next }).catch(() => {})
       setSessionLimits(session, next)
       postState()
+    } else if (m.type === 'set-network-settings') {
+      const next = normalizeNetworkSettings(m.settings)
+      await set(NETWORK_SETTINGS_KEY, next).catch(() => {})
+      setNetworkSettings(session, next)
     } else if (m.type === 'set-seeding-policy') {
       const next = normalizeSeedingPolicy(m.policy)
       if (!sameSeedingPolicy(seedingPolicy, next)) await endAllowances('seedBypass')

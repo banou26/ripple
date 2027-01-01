@@ -26,7 +26,7 @@ import {
   loadList, firstList, changeList, changeRemovals, tellList, upsertList, patchEntries, patchList, keepQueueOrder, touchUsed, keepPlaces, forgetPlaces,
   forgetStored,
 } from './worker-list'
-import { switchesByHandle, totalsStored, totalsAtWrite, readingOf, storedTotals, totalsOf, setSwitches, applyEntry } from './worker-entry'
+import { applyDiscoveryFlags, networkSettings, switchesByHandle, totalsStored, totalsAtWrite, readingOf, storedTotals, totalsOf, setSwitches, applyEntry } from './worker-entry'
 import { dropReader } from './worker-magnet'
 import { findWebrtcPeers } from './worker-peers'
 import { reserveStorage, runStorageBudget } from './worker-space'
@@ -74,6 +74,7 @@ const addSource = (
   const h = live.addTorrentFile(bytes, savePath)
   if (addFailed(h)) { sourceHandles.delete(savePath); return null }
   track(h, magnet, infoHash, savePath, ephemeral)
+  if (networkSettings.disableDht || networkSettings.disablePex) applyDiscoveryFlags(h)
   live.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
   if (paused) { setStopReason(h, 'user'); wantPause(h) }
   else if (seedStopped) { setStopReason(h, 'seed-policy'); wantPause(h) }
@@ -509,6 +510,7 @@ export const addFromFile = async (session: Session, m: Message) => {
   // its hashes alone, from the first state on: the page draws a torrent without them beside its own entry, as two
   let made = file?.magnet.replace(/&dn=.*/, '') ?? ''
   track(h, made, named, savePath, m.ephemeral === true)
+  if (networkSettings.disableDht || networkSettings.disablePex) applyDiscoveryFlags(h)
   // The add dialog's answers. Held in upload mode until the pump writes the plan: a .torrent has its layout from
   // the add, so libtorrent would ask for pieces before that pump, which is also where the pause lands.
   if (wanted || firstLast || m.paused === true) {
