@@ -22,6 +22,8 @@ import { ListToolbar } from '../components/list-toolbar'
 import { ContextMenu } from '../components/menu'
 import { RateLimitDialog } from '../components/rate-limit-dialog'
 import { SampleOffer } from '../components/sample-offer'
+import { SetupCheckDialog } from '../components/setup-check-dialog'
+import { SetupCheckOffer } from '../components/setup-check-offer'
 import { ShareLinkDialog } from '../components/share-link-dialog'
 import { StorageWarning } from '../components/storage-warning'
 import { toastStyle } from '../components/toast'
@@ -39,6 +41,7 @@ import { limitNote, NO_LIMITS } from '../torrent/rate-limits'
 import { onNetworkSettingsChange, readNetworkSettings, type NetworkSettings } from '../torrent/network-settings'
 import { mirrorsToFolder } from '../torrent/save-location'
 import { onSettingApplied, recordRateLimitsPatch, setSetting } from '../torrent/settings-sync'
+import { markSetupCheckSeen, readSetupCheckSeen, shouldOfferSetupCheck } from '../torrent/setup-check'
 import { storageRelief } from '../torrent/storage-relief'
 import { saveSyncedTorrentFile } from '../torrent/torrent-file-sync'
 import { buildTorrentOptions, removalWords } from '../torrent/torrent-options'
@@ -84,6 +87,7 @@ import { useRowDrag } from './use-row-drag'
 import { shareSubjectOf, useShareDialog } from './use-share-dialog'
 import { useTorrentFiles } from './use-torrent-files'
 import { DriveContext, DriveNotice, useDriveActions } from './drive'
+import { isFramed } from '../utils/framed'
 
 /** The search and the place in the list, kept for the visit: who comes back from a film or the settings finds the list as it was. */
 const left = { input: '', top: 0 }
@@ -97,6 +101,10 @@ const Home = () => {
   useEffect(() => { left.input = input }, [input])
   const [toast, setToast] = useState<string | null>(null)
   const [offline, setOffline] = useState(() => navigator.onLine === false)
+  const [firstVisit, setFirstVisit] = useState(false)
+  const [setupCheckSeen, setSetupCheckSeen] = useState(readSetupCheckSeen)
+  const [setupCheckOpen, setSetupCheckOpen] = useState(false)
+  useEffect(() => { if (sampleOffered) setFirstVisit(true) }, [sampleOffered])
   const toastTimer = useRef<number | undefined>(undefined)
   const { confirm, confirmElement, confirmOpen } = useConfirm()
   const navigate = useNavigate()
@@ -642,6 +650,27 @@ const Home = () => {
     if (relief.kind === 'move') chooseDefaultLocation('folder')
   }
 
+  const hasDirectLaunch = params.has('magnet') || params.has('add') || params.has('group') || params.has('torrent') || !!pendingAdd || !!received
+  const showSetupCheck = shouldOfferSetupCheck({
+    listRead,
+    torrentCount: torrents.length,
+    firstVisit,
+    seen: setupCheckSeen,
+    framed: isFramed(),
+    storageUnavailable,
+    workerError,
+    hasDirectLaunch,
+  })
+  const dismissSetupCheck = () => {
+    markSetupCheckSeen()
+    setSetupCheckSeen(true)
+  }
+  const openSetupCheck = () => {
+    markSetupCheckSeen()
+    setSetupCheckSeen(true)
+    setSetupCheckOpen(true)
+  }
+
   const target = dropTarget({
     dragging,
     overField: fieldDrag,
@@ -846,6 +875,7 @@ const Home = () => {
 
       <main ref={listRef} onScroll={(e) => { left.top = e.currentTarget.scrollTop }} {...interaction}>
         {sampleOffered && torrents.length === 0 && <SampleOffer onAnswer={answerSample}/>}
+        {showSetupCheck && <SetupCheckOffer onRun={openSetupCheck} onDismiss={dismissSetupCheck}/>}
         {torrents.length === 0
           ? listRead && (
             <div className="empty">
@@ -1047,6 +1077,13 @@ const Home = () => {
             )}
           onCancel={() => setRateEdit(null)}
           onApply={applyRateEdit}
+        />
+      )}
+
+      {setupCheckOpen && (
+        <SetupCheckDialog
+          storageUnavailable={storageUnavailable}
+          onClose={() => setSetupCheckOpen(false)}
         />
       )}
 

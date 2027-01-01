@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { hint } from '../components/hint'
 import { LanguageSelect } from '../components/language-select'
 import { PersistControl } from '../components/persist-control'
+import { SetupCheckDialog } from '../components/setup-check-dialog'
 import { PluginsSection } from '../plugins/plugins-section'
 import { dialogEnabled } from '../torrent/add-options'
 import { readGlobalDefault } from '../torrent/save-location'
@@ -236,6 +237,7 @@ const Settings = () => {
   const seedingHeadingId = useId()
   const peersHeadingId = useId()
   const [said, setSaid] = useState<string | null>(null)
+  const [checkOpen, setCheckOpen] = useState(false)
   const persistence = usePersistentStorage()
   const { supported: folderSupported, folder, permitted, pick: pickFolder, allow: allowFolder, clear: clearFolder } = useFolder()
   const [addDialog, setAddDialog] = useState(() => dialogEnabled((k) => localStorage.getItem(k)))
@@ -494,12 +496,19 @@ const Settings = () => {
             )}
           </div>
         )}
+        <div className="folder">
+          <span>{intl.formatMessage({ id: 'System check', defaultMessage: 'System check' })}</span>
+          <button type="button" onClick={() => setCheckOpen(true)}>
+            {intl.formatMessage({ id: 'Run check', defaultMessage: 'Run check' })}
+          </button>
+        </div>
         <PluginsSection/>
         <button type="button" className="install" onClick={() => { void onSetupHandlers() }}>
           <MonitorDown aria-hidden="true"/>
           {intl.formatMessage({ id: 'Open torrents with Ripple', defaultMessage: 'Open torrents with Ripple' })}
         </button>
         {said && <p role="status">{said}</p>}
+        {checkOpen && <SetupCheckDialog onClose={() => setCheckOpen(false)}/>}
       </main>
     </div>
   )

@@ -972,6 +972,54 @@ export const style = css`
     padding: 0 12px;
   }
 
+  .setup-check {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+
+    .title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: ${TEXT};
+      font-size: 0.9rem;
+
+      svg {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        color: ${TEXT_MUTED};
+      }
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+
+      button {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 6px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        border: 1px solid ${BORDER};
+        background: ${CONTROL_BG};
+        color: ${TEXT};
+
+        &:hover {
+          background: ${CONTROL_HOVER_BG};
+          border-color: ${BORDER_STRONG};
+        }
+      }
+    }
+  }
+
   .link {
     border: none;
     background: none;
