@@ -18,6 +18,10 @@
     "embed": [
       "*"
     ],
+    "allow": [
+      "microphone",
+      "speaker-selection"
+    ],
     "backgroundRun": { "page": "/background" },
     "background": "store/background.webp",
     "cover": "store/cover.webp",
@@ -82,9 +86,9 @@
   },
   "dependencies": {
     "@banou/media-player": "^0.10.86",
-    "@banou/ponyfill": "^0.0.27",
+    "@banou/ponyfill": "^0.0.29",
     "@emotion/react": "^11.14.0",
-    "@fkn/lib": "^0.9.122",
+    "@fkn/lib": "^0.9.123",
     "@formatjs/icu-messageformat-parser": "^3.5.22",
     "fflate": "^0.8.3",
     "idb-keyval": "^6.2.1",

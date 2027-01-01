@@ -105,6 +105,17 @@ describe('walking a picked folder', () => {
     expect(skipped.map(wordsOf).sort()).toEqual(['.DS_Store', 'Subs/Thumbs.db'])
   })
 
+  it('skips Chromium temporary .crswap files without listing them as skipped', async () => {
+    const root = dirHandle('Pack', {
+      'E01.mkv': { bytes: bytes(10) },
+      'E01.mkv.crswap': { bytes: bytes(5) },
+      Subs: { 'E01.ass': { bytes: bytes(4) }, 'E01.ass.1.crswap': { bytes: bytes(2) } },
+    })
+    const { files, skipped } = await walkDirectory(root)
+    expect(files.map((f) => f.path.join('/')).sort()).toEqual(['E01.mkv', 'Subs/E01.ass'])
+    expect(skipped).toEqual([])
+  })
+
   it('skips one unreadable file with a reason rather than failing the whole walk', async () => {
     const root = dirHandle('Pack', {
       'ok.mkv': { bytes: bytes(3) },

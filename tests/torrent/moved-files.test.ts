@@ -73,14 +73,14 @@ it('tells of a film back at its path, as another may have taken its name since i
 
 it('goes through the folders once for all the films of a search, and for one search at a time', async () => {
   const folder = personFolder({ 'Dune (2021).mkv': sized(700), 'Arrival (2016).mkv': sized(800) })
-  const { values } = folder.handle as unknown as { values: () => AsyncIterable<unknown> }
+  const { entries } = folder.handle as unknown as { entries: () => AsyncIterable<[string, unknown]> }
   let [walks, now, most] = [0, 0, 0]
   Object.assign(folder.handle, {
-    values: async function* () {
+    entries: async function* () {
       walks++
       most = Math.max(most, ++now)
       await new Promise((resolve) => setTimeout(resolve, 5))
-      yield* values()
+      yield* entries()
       now--
     },
   })
@@ -92,8 +92,8 @@ it('goes through the folders once for all the films of a search, and for one sea
 it('ends in a folder with a link back to itself', async () => {
   const folder = personFolder({ 'Dune (2021).mkv': sized(700) })
   let entered = 0
-  const link = { kind: 'directory', values: async function* (): AsyncGenerator<unknown> { if (++entered < 100) yield link } }
-  Object.assign(folder.handle, { values: async function* () { yield link; yield await folder.handle.getFileHandle('Dune (2021).mkv') } })
+  const link = { kind: 'directory', entries: async function* (): AsyncGenerator<[string, unknown]> { if (++entered < 100) yield ['loop', link] } }
+  Object.assign(folder.handle, { entries: async function* () { yield ['loop', link]; yield ['Dune (2021).mkv', await folder.handle.getFileHandle('Dune (2021).mkv')] } })
   expect(await search([folder], film(['Dune.mkv', 700]))).toEqual([{ 0: 'Dune (2021).mkv' }])
   expect(entered).toBeLessThan(20)
 })

@@ -1,3 +1,5 @@
+import { entries as dirEntries } from '@banou/ponyfill/file-system'
+
 import type { Said } from '../i18n/said'
 import type { SourceFile } from './make-torrent'
 
@@ -73,10 +75,9 @@ export const walkDirectory = async (
       skipped.push(forPage.formatMessage({ id: '{path} (nested too deep)', defaultMessage: '{path} (nested too deep)' }, { path: prefix.join('/') }))
       return
     }
-    const entries = (dir as DirectoryEntries).entries
-    if (!entries) throw new Error('this browser cannot list a picked folder')
+    if (typeof (dir as DirectoryEntries).entries !== 'function') throw new Error('this browser cannot list a picked folder')
 
-    for await (const [name, handle] of entries.call(dir)) {
+    for await (const [name, handle] of dirEntries(dir)) {
       if (signal?.aborted) throw new WalkCancelled()
       if (files.length >= MAX_FILES) { truncated = true; return }
       const path = [...prefix, name]

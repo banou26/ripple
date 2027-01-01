@@ -2,7 +2,7 @@ import { describe, expect, it, test } from 'vitest'
 
 import { DEMO_MAGNET } from '../../src/torrent/constants'
 import { magnetInfoHash } from '../../src/torrent/magnet'
-import { isAbsent } from '../../src/torrent/cloud-errors'
+import { isAbsent, isLocked, isUnreadable } from '../../src/torrent/cloud-errors'
 import { backupOf, classifyAvailability } from '../../src/torrent/use-cloud-backup'
 import type { Persisted } from '../../src/torrent/library'
 
@@ -125,6 +125,13 @@ describe('recognising an absent backup', () => {
   it('does not fire on a 404 that is part of some other number', () => {
     expect(isAbsent(new Error('storage: read failed (4040)'))).toBe(false)
     expect(isAbsent(new Error('read 404040 bytes'))).toBe(false)
+  })
+
+  it('treats storage transfer failures as transient connection errors', () => {
+    const err = new Error('storage: transfer failed')
+    expect(isAbsent(err)).toBe(false)
+    expect(isUnreadable(err)).toBe(false)
+    expect(isLocked(err)).toBe(false)
   })
 })
 

@@ -65,6 +65,7 @@ export const personFolder = (files: Record<string, Uint8Array> = {}): PersonFold
       kind: 'directory',
       keys: async function* () { allowed(at); yield* names() },
       values: async function* () { allowed(at); for (const name of names()) yield open(name) },
+      entries: async function* () { allowed(at); for (const name of names()) yield [name, open(name)] },
       getDirectoryHandle: async (name: string) => {
         allowed(under + name)
         if (isDirectory(under + name)) return directory(under + name)

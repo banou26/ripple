@@ -34,6 +34,8 @@ const CLAIM = {
   // every app may add the package; fkn.app reads this list off the signed package.json, and @fkn/sign 0.0.16 is the
   // first to check it
   embed: ['*'],
+  // Media Player's "Sound output" row (BAN-118) needs both features once FKN-273 turns on runtime policy checks
+  allow: ['microphone', 'speaker-selection'],
 }
 
 it('claims Ripple with its listing, permissions and one continuous background page', () => {

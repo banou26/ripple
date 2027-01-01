@@ -1,3 +1,5 @@
+import { entries } from '@banou/ponyfill/file-system'
+
 import { fileInFolder } from './folder-file'
 import { MAX_DEPTH } from './walk-source'
 
@@ -36,15 +38,13 @@ export const locate = async (
   return null
 }
 
-type Entries = { values: () => AsyncIterable<FileSystemDirectoryHandle | FileSystemFileHandle> }
-
 /** Leaves out the files Chrome writes to, and what cannot be read. */
 async function* filesUnder (folder: FileSystemDirectoryHandle, depth = 0): AsyncGenerator<FileSystemFileHandle> {
   if (depth > MAX_DEPTH) return
   try {
-    for await (const entry of (folder as unknown as Entries).values()) {
+    for await (const [, entry] of entries(folder)) {
       if (entry.kind === 'directory') yield* filesUnder(entry, depth + 1)
-      else if (!entry.name.endsWith('.crswap')) yield entry
+      else yield entry
     }
   } catch { /* the folder itself is asked again once the walk is over */ }
 }
