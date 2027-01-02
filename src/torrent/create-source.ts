@@ -17,7 +17,9 @@ import {
   plan,
 } from './make-torrent'
 import { intl } from '../i18n'
-import { enginePart, readTorrentFile } from './torrent-file'
+import { enginePart, normalizeWebSeeds, readTorrentFile } from './torrent-file'
+
+export { normalizeWebSeeds }
 
 /** What the dialog offers. With none, a torrent is found only through the DHT. */
 export const DEFAULT_TRACKERS = [
@@ -70,16 +72,6 @@ export const optionsError = (
   }
   return null
 }
-
-/**
- * BEP 19: a multi-file torrent's url names a directory and needs its trailing slash, a single file's names the file and
- * must not have one. With the wrong one the web seed silently gives nothing.
- */
-export const normalizeWebSeeds = (urls: string[], single: boolean): string[] =>
-  urls
-    .map((url) => url.trim())
-    .filter(Boolean)
-    .map((url) => (single ? url.replace(/\/+$/, '') : url.endsWith('/') ? url : url + '/'))
 
 export type Built = {
   /** What the library and the save paths key on: the v1 hash, or the v2 one for a v2-only torrent. */

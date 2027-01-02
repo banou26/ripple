@@ -2,7 +2,9 @@ import type { TorrentFiles, TorrentStatus, TrackerInfo } from 'libtorrent-wasm'
 import type { RecoveryState } from './recovery'
 import type { Totals, Uptime } from './uptime'
 import type { PeerInfo } from './plugin-peers'
-import { transport, session, plugins, storage, handles, magnetByHandle, recovery, post, ephemeralHandles, isRefused } from './worker-state'
+import type { WebSeedInfo } from './nzb-peers'
+import { magnetExtras } from './torrent-export'
+import { transport, session, plugins, nzb, storage, handles, magnetByHandle, initialWebSeedsByHandle, recovery, post, ephemeralHandles, isRefused } from './worker-state'
 import { isUserPaused, stopReasonOf } from './worker-control'
 import { sessionLimits, totalsOf, sessionUptimeOf } from './worker-entry'
 import { noPeersSince, unavailableSince, TRACKER_POLL_MS, inboundNow, dhtNodes, withWebrtcTrackers } from './worker-peers'
@@ -49,6 +51,8 @@ export type TorrentDetail = {
   handle: number
   peers: PeerInfo[]
   trackers: TrackerInfo[]
+  webSeeds?: WebSeedInfo[]
+  canEditWebSeeds?: boolean
   /** Bytes it takes in browser storage, absent before the first measure and for a torrent in a folder. */
   storageBytes?: number
   /**
@@ -56,6 +60,24 @@ export type TorrentDetail = {
    * while libtorrent keeps no count: for a torrent that has every piece, or one checking its files. Transferred.
    */
   availability?: Uint16Array
+}
+
+export const webSeedsOf = (handle: number, peers: readonly PeerInfo[]): { webSeeds: WebSeedInfo[], canEditWebSeeds: boolean } => {
+  const live = session
+  const readLive = live ? Reflect.get(live, 'urlSeeds') : undefined
+  const canEditWebSeeds = typeof readLive === 'function' && typeof Reflect.get(live!, 'addUrlSeed') === 'function'
+  const urls = canEditWebSeeds
+    ? (readLive as (h: number) => string[]).call(live, handle)
+    : [...new Set([...(initialWebSeedsByHandle.get(handle) ?? []), ...magnetExtras(magnetByHandle.get(handle) ?? '').webSeeds])]
+  const urlActive = urls.length === 1 && peers.some((p) => p.connectionType === 1 || p.connectionType === 2)
+  const urlRows: WebSeedInfo[] = urls.map((url) => ({
+    url,
+    kind: 'url',
+    protocol: /^https:/i.test(url) ? 'https' : 'http',
+    active: urlActive,
+    removable: canEditWebSeeds,
+  }))
+  return { webSeeds: [...urlRows, ...nzb.list(handle)], canEditWebSeeds }
 }
 
 const snapshot = (): TorrentSnapshot[] =>
@@ -129,11 +151,15 @@ const inspectDetail = (now: number): TorrentDetail | null => {
     void measureInspected(handle).catch(() => {})
   }
   const own = session!.lastTrackers(handle)
+  const peers = plugins.mark(session!.lastPeers(handle))
   const availability = session?.pieceAvailability(handle)
+  const seeds = webSeedsOf(handle, peers)
   return {
     handle,
-    peers: plugins.mark(session!.lastPeers(handle)),
+    peers,
     trackers: withWebrtcTrackers(handle, own),
+    webSeeds: seeds.webSeeds,
+    canEditWebSeeds: seeds.canEditWebSeeds,
     storageBytes: inspectedBytes?.handle === handle ? inspectedBytes.bytes ?? undefined : undefined,
     ...(availability?.length ? { availability } : {}),
   }

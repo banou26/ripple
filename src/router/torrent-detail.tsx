@@ -1,5 +1,5 @@
 import type { Torrent, TorrentFile, TorrentStats } from '../torrent/types'
-import type { PeerInfo, TrackerInfo } from '../torrent/worker'
+import type { NntpServerConfig, PeerInfo, TrackerInfo, WebSeedInfo } from '../torrent/worker'
 import type { PieceBitfield } from 'libtorrent-wasm'
 
 import { css } from '@emotion/react'
@@ -315,14 +315,18 @@ const TRANSPORT_TAG = { tcp: 'TCP', utp: 'uTP', webrtc: 'WebRTC' }
 const peerTags = (p: PeerInfo, intl: IntlShape): string[] => {
   const tags: string[] = []
   // both through inbound.ts, which the strip's inbound count uses too, so the two never disagree
-  tags.push(p.plugin ? intl.formatMessage({ id: 'Plugin', defaultMessage: 'Plugin' }) : TRANSPORT_TAG[peerTransport(p)])
-  if (isInbound(p)) tags.push(intl.formatMessage({ id: 'incoming', defaultMessage: 'incoming' }))
+  if (p.nzb) tags.push(intl.formatMessage({ id: 'Usenet', defaultMessage: 'Usenet' }))
+  else if (p.plugin) tags.push(intl.formatMessage({ id: 'Plugin', defaultMessage: 'Plugin' }))
+  else if (p.connectionType === 1) tags.push(intl.formatMessage({ id: 'Web seed', defaultMessage: 'Web seed' }))
+  else if (p.connectionType === 2) tags.push(intl.formatMessage({ id: 'HTTP seed', defaultMessage: 'HTTP seed' }))
+  else tags.push(TRANSPORT_TAG[peerTransport(p)])
+  if (!p.nzb && !p.connectionType && isInbound(p)) tags.push(intl.formatMessage({ id: 'incoming', defaultMessage: 'incoming' }))
   if (p.flags & (PEER_FLAG.rc4Encrypted | PEER_FLAG.plaintextEncrypted)) tags.push(intl.formatMessage({ id: 'encrypted', defaultMessage: 'encrypted' }))
   if (p.flags & PEER_FLAG.seed) tags.push(intl.formatMessage({ id: 'seed', defaultMessage: 'seed' }))
   if (p.source & PEER_SOURCE.dht) tags.push('DHT')
   else if (p.source & PEER_SOURCE.pex) tags.push('PEX')
   // the engine takes every stream it is handed for a peer that a tracker named, a plugin's too
-  else if (p.source & PEER_SOURCE.tracker && !p.plugin) tags.push(intl.formatMessage({ id: 'tracker', defaultMessage: 'tracker' }))
+  else if (p.source & PEER_SOURCE.tracker && !p.plugin && !p.nzb) tags.push(intl.formatMessage({ id: 'tracker', defaultMessage: 'tracker' }))
   return tags
 }
 
@@ -483,6 +487,189 @@ const AddTrackers = ({ onAdd }: { onAdd: (urls: string[]) => Promise<string[]> }
       <button type="submit" disabled={busy || !urls.length}>{intl.formatMessage({ id: 'Add trackers', defaultMessage: 'Add trackers' })}</button>
       {refused.length > 0 && <p className="refused">{intl.formatMessage({ id: 'Not added: {urls}', defaultMessage: 'Not added: {urls}' }, { urls: refused.join(', ') })}</p>}
     </form>
+  )
+}
+
+const AddWebSeeds = ({ onAdd }: { onAdd: (urls: string[]) => Promise<string[]> }) => {
+  const intl = useIntl()
+  const [text, setText] = useState('')
+  const [refused, setRefused] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const urls = text.split('\n').map((line) => line.trim()).filter(Boolean)
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    const left = await onAdd(urls).catch(() => urls)
+    setBusy(false)
+    setRefused(left)
+    setText(left.join('\n'))
+  }
+  return (
+    <form className="add-trackers" onSubmit={add}>
+      <label>
+        <span>{intl.formatMessage({ id: 'Web seeds, one per line', defaultMessage: 'Web seeds, one per line' })}</span>
+        <textarea value={text} onChange={(event) => setText(event.target.value)}/>
+      </label>
+      <button type="submit" disabled={busy || !urls.length}>{intl.formatMessage({ id: 'Add web seeds', defaultMessage: 'Add web seeds' })}</button>
+      {refused.length > 0 && <p className="refused">{intl.formatMessage({ id: 'Not added: {urls}', defaultMessage: 'Not added: {urls}' }, { urls: refused.join(', ') })}</p>}
+    </form>
+  )
+}
+
+const AttachNzb = ({
+  onAttach, loadServer,
+}: {
+  onAttach: (req: { name: string, xml: string, server: NntpServerConfig }) => Promise<{ matchedFiles: number }>
+  loadServer: () => Promise<Omit<NntpServerConfig, 'password' | 'tls'> | null>
+}) => {
+  const intl = useIntl()
+  const [open, setOpen] = useState(false)
+  const [file, setFile] = useState<{ name: string, xml: string } | null>(null)
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState('119')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [connections, setConnections] = useState('2')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const prefilled = useRef(false)
+
+  useEffect(() => {
+    if (!open || prefilled.current) return
+    prefilled.current = true
+    void loadServer().then((saved) => {
+      if (!saved) return
+      setHost((cur) => cur || saved.host)
+      setPort((cur) => (cur === '119' ? String(saved.port) : cur))
+      if (saved.username) setUsername((cur) => cur || saved.username!)
+      if (saved.connections) setConnections((cur) => (cur === '2' ? String(saved.connections) : cur))
+    }).catch(() => {})
+  }, [open, loadServer])
+
+  const pickFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0]
+    event.target.value = ''
+    if (!selected) return
+    if (selected.size > 16 * 1024 * 1024) {
+      setFile(null)
+      setError('NZB file is too large')
+      return
+    }
+    const xml = await selected.text().catch(() => '')
+    setFile(xml ? { name: selected.name, xml } : null)
+    setError(null)
+  }
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!file) return
+    setBusy(true)
+    setError(null)
+    try {
+      await onAttach({
+        name: file.name,
+        xml: file.xml,
+        server: {
+          host,
+          port: Number(port),
+          ...(username ? { username } : {}),
+          ...(password ? { password } : {}),
+          connections: Number(connections),
+        },
+      })
+      setFile(null)
+      setPassword('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <details className="nzb-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{intl.formatMessage({ id: 'Add NZB web seed', defaultMessage: 'Add NZB web seed' })}</summary>
+      <form className="nzb-form" onSubmit={submit}>
+        <label className="nzb-wide">
+          <span>{intl.formatMessage({ id: 'NZB file', defaultMessage: 'NZB file' })}</span>
+          <input type="file" accept=".nzb,application/x-nzb,text/xml" onChange={(event) => void pickFile(event)}/>
+          {file && <span className="seed-file mono" dir="auto">{file.name}</span>}
+        </label>
+        <label className="nzb-wide">
+          <span>{intl.formatMessage({ id: 'NNTP host', defaultMessage: 'NNTP host' })}</span>
+          <input type="text" value={host} onChange={(e) => setHost(e.target.value)} autoComplete="off"/>
+        </label>
+        <label>
+          <span>{intl.formatMessage({ id: 'Port', defaultMessage: 'Port' })}</span>
+          <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)}/>
+        </label>
+        <label>
+          <span>{intl.formatMessage({ id: 'Connections', defaultMessage: 'Connections' })}</span>
+          <input type="number" min={1} max={4} value={connections} onChange={(e) => setConnections(e.target.value)}/>
+        </label>
+        <label>
+          <span>{intl.formatMessage({ id: 'Username', defaultMessage: 'Username' })}</span>
+          <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off"/>
+        </label>
+        <label>
+          <span>{intl.formatMessage({ id: 'Password', defaultMessage: 'Password' })}</span>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off"/>
+        </label>
+        <button type="submit" disabled={busy || !file || !host.trim()}>{intl.formatMessage({ id: 'Attach NZB', defaultMessage: 'Attach NZB' })}</button>
+        {error && <p className="refused" role="alert">{error}</p>}
+      </form>
+    </details>
+  )
+}
+
+const WebSeeds = ({
+  webSeeds, canEdit, handle, onAdd, onRemove, onAttachNzb, onRemoveNzb, loadNntpServer,
+}: {
+  webSeeds: WebSeedInfo[]
+  canEdit: boolean
+  handle: number | null
+  onAdd: (urls: string[]) => Promise<string[]>
+  onRemove: (url: string) => Promise<boolean>
+  onAttachNzb: (req: { name: string, xml: string, server: NntpServerConfig }) => Promise<{ matchedFiles: number }>
+  onRemoveNzb: (uri: string) => Promise<boolean>
+  loadNntpServer: () => Promise<Omit<NntpServerConfig, 'password' | 'tls'> | null>
+}) => {
+  const intl = useIntl()
+  const [busyUrl, setBusyUrl] = useState<string | null>(null)
+  const remove = async (seed: WebSeedInfo) => {
+    setBusyUrl(seed.url)
+    try {
+      await (seed.kind === 'nzb' ? onRemoveNzb(seed.url) : onRemove(seed.url))
+    } finally {
+      setBusyUrl(null)
+    }
+  }
+  return (
+    <section className="web-seeds">
+      <h3>{intl.formatMessage({ id: 'Web seeds', defaultMessage: 'Web seeds' })}</h3>
+      {webSeeds.length === 0 ? (
+        <p className="seed-none">{intl.formatMessage({ id: 'No web seeds.', defaultMessage: 'No web seeds.' })}</p>
+      ) : (
+        <div className="seed-list">
+          {webSeeds.map((seed) => (
+            <div className="seed-row" key={`${seed.kind}:${seed.url}`}>
+              <span className={seed.kind === 'url' ? 'seed-url mono' : 'seed-url'} dir="auto" {...typedHint(seed.kind === 'nzb' ? seed.name ?? seed.url : seed.url)}>
+                {seed.kind === 'nzb' ? seed.name ?? seed.url : seed.url}
+              </span>
+              <span className="tag">{seed.protocol.toUpperCase()}</span>
+              {seed.active && <span className="tag ok">{intl.formatMessage({ id: 'Active', defaultMessage: 'Active' })}</span>}
+              {seed.removable && handle != null && (
+                <button type="button" disabled={busyUrl === seed.url} onClick={() => void remove(seed)}>
+                  {intl.formatMessage({ id: 'Remove', defaultMessage: 'Remove' })}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {handle != null && canEdit && <AddWebSeeds onAdd={onAdd}/>}
+      {handle != null && <AttachNzb onAttach={onAttachNzb} loadServer={loadNntpServer}/>}
+    </section>
   )
 }
 
@@ -999,6 +1186,165 @@ export const dockStyle = css`
     }
   }
 
+  .web-seeds {
+    margin-block-start: 16px;
+    padding-block-start: 12px;
+    border-top: 1px solid ${BORDER};
+  }
+
+  .seed-none {
+    margin: 6px 0 2px;
+    color: ${TEXT_MUTED};
+    font-size: 0.8rem;
+  }
+
+  .seed-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .seed-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block: 6px;
+    border-top: 1px solid ${BORDER};
+    font-size: 0.78rem;
+
+    &:first-of-type {
+      border-top: none;
+    }
+
+    .seed-url {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: ${TEXT};
+    }
+
+    .tag {
+      flex: none;
+      border-radius: 2px;
+      padding: 1px 7px;
+      font-size: 0.62rem;
+      font-weight: 700;
+      color: ${TEXT_MUTED};
+      background: ${CONTROL_HOVER_BG};
+
+      &.ok {
+        color: ${OK};
+      }
+    }
+
+    button {
+      flex: none;
+      border: 1px solid ${BORDER};
+      border-radius: 4px;
+      background: ${CONTROL_BG};
+      color: ${TEXT};
+      padding: 3px 12px;
+      font-size: 0.75rem;
+
+      &:hover {
+        background: ${CONTROL_HOVER_BG};
+        border-color: ${BORDER_STRONG};
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+    }
+  }
+
+  .nzb-panel {
+    margin-block-start: 10px;
+    font-size: 0.78rem;
+
+    summary {
+      cursor: pointer;
+      color: ${TEXT_MUTED};
+      font-weight: 600;
+      width: fit-content;
+
+      &:hover {
+        color: ${TEXT};
+      }
+    }
+  }
+
+  .nzb-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px 12px;
+    align-items: end;
+    margin-block-start: 8px;
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: ${TEXT_MUTED};
+      min-width: 0;
+
+      &.nzb-wide {
+        grid-column: span 2;
+      }
+    }
+
+    .seed-file {
+      color: ${TEXT};
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    input[type='text'],
+    input[type='number'],
+    input[type='password'] {
+      padding: 5px 8px;
+      border: 1px solid ${BORDER_INTERACTIVE};
+      border-radius: 4px;
+      background: ${SUNKEN_BG};
+      color: ${TEXT};
+      font-size: 0.8rem;
+
+      &:focus-visible {
+        outline: 2px solid ${FOCUS_RING};
+        outline-offset: 1px;
+      }
+    }
+
+    button {
+      border: 1px solid ${BORDER};
+      border-radius: 4px;
+      background: ${CONTROL_BG};
+      color: ${TEXT};
+      padding: 5px 12px;
+      font-size: 0.75rem;
+      justify-self: start;
+
+      &:hover {
+        background: ${CONTROL_HOVER_BG};
+        border-color: ${BORDER_STRONG};
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+    }
+
+    .refused {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: ${DANGER};
+      overflow-wrap: anywhere;
+    }
+  }
+
   @media (max-width: 700px) {
     .general {
       grid-template-columns: 1fr;
@@ -1160,6 +1506,19 @@ export const TorrentDetailDock = ({
         {tab === 'peers' && <Peers peers={detail.peers} loaded={detail.loaded}/>}
         {tab === 'trackers' && <Trackers trackers={detail.trackers} loaded={detail.loaded}/>}
         {tab === 'trackers' && handle != null && <AddTrackers key={t.id} onAdd={(urls) => client.addTrackers(handle, urls)}/>}
+        {tab === 'trackers' && (
+          <WebSeeds
+            key={`ws:${t.id}`}
+            webSeeds={detail.webSeeds}
+            canEdit={detail.canEditWebSeeds}
+            handle={handle}
+            onAdd={(urls) => client.addWebSeeds(handle!, urls)}
+            onRemove={(url) => client.removeWebSeed(handle!, url)}
+            onAttachNzb={(req) => client.addNzbWebSeed(handle!, req)}
+            onRemoveNzb={(uri) => client.removeNzbWebSeed(handle!, uri)}
+            loadNntpServer={() => client.getNntpServer()}
+          />
+        )}
       </div>
     </section>
   )

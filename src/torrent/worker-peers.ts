@@ -7,7 +7,7 @@ import { NO_INBOUND, countInbound } from './inbound'
 import type { WebrtcPeers } from './webrtc-peers'
 import { WEBRTC_PEERS } from './vpn-config'
 import { directPeers, relayPeers } from './webrtc-peers'
-import { vpn, sockets, deviceSockets, transport, session, plugins, handles, byHandle, recovery, post, ephemeralHandles, planByHandle, viewers } from './worker-state'
+import { vpn, sockets, deviceSockets, transport, session, plugins, nzb, handles, byHandle, recovery, post, ephemeralHandles, planByHandle, viewers } from './worker-state'
 import { isStoppedOnPurpose, run } from './worker-control'
 import { reading } from './worker-magnet'
 import { activeViewers } from './worker-viewing'
@@ -56,6 +56,7 @@ export let closing = false
 export const closeSockets = async () => {
   closing = true
   webrtc?.close()
+  nzb.closeAll()
   await sockets.close()
 }
 

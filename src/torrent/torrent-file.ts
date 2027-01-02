@@ -210,6 +210,47 @@ const trackers = (root: Map<string, Bencode>): string[] => {
   return [...new Set(out)]
 }
 
+const isHttpUrl = (url: string | undefined): url is string =>
+  !!url && /^https?:\/\/[^\s/]+/i.test(url) && !/[\x00-\x20\x7f]/.test(url)
+
+const normalizeScheme = (url: string): string =>
+  url.replace(/^(https?):\/\//i, (scheme) => scheme.toLowerCase())
+
+/** BEP 19 `url-list` URLs from a .torrent or resume blob, matching `url_seeds()`. Never throws. */
+export const readTorrentWebSeeds = (bytes: Uint8Array): string[] => {
+  try {
+    const [root] = decode(bytes, 0)
+    if (!(root instanceof Map)) return []
+    const out: string[] = []
+    const value = root.get('url-list')
+    if (value instanceof Uint8Array) {
+      const url = text(value)?.trim()
+      if (isHttpUrl(url)) out.push(normalizeScheme(url))
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        const url = text(item)?.trim()
+        if (isHttpUrl(url)) out.push(normalizeScheme(url))
+      }
+    }
+    return [...new Set(out)]
+  } catch {
+    return []
+  }
+}
+
+/**
+ * BEP 19: a multi-file torrent's url names a directory and needs its trailing slash, a single file's names the file and
+ * must not have one. With the wrong one the web seed silently gives nothing.
+ */
+export const normalizeWebSeeds = (urls: string[], single: boolean): string[] =>
+  urls
+    .map((url) => url.trim())
+    .filter(Boolean)
+    .map((url) => normalizeScheme(url))
+    .map((url) => (single
+      ? url.replace(/\/+$/, '')
+      : url.includes('?') || url.includes('#') || url.endsWith('/') ? url : url + '/'))
+
 /** Null for anything that is not a torrent; the caller shows its own message. */
 export const readTorrentFile = async (bytes: Uint8Array): Promise<ShareSubject | null> => {
   try {

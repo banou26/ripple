@@ -18,12 +18,20 @@ export type PluginServe = {
    */
   port: MessagePort
 }
+export type ReaderServe = {
+  handle: number
+  uri: string
+  name: string
+  files?: number[]
+  kind: 'nzb'
+  read: (file: number, offset: number, length: number, signal: AbortSignal) => Promise<Uint8Array | undefined>
+}
 export type PluginRead = { id: number, file: number, offset: number, length: number } | { id: number, abort: true }
 /** `data` is left out when the plugin did not send the bytes. */
 export type PluginAnswer = { id: number, data?: Uint8Array }
 
-/** `plugin` marks a row that is a plugin, which its name cannot: a stranger picks its own. */
-export type PeerInfo = EnginePeer & { plugin?: true }
+/** `plugin` marks a plugin peer; `nzb` marks a Usenet/NZB webseed stream. */
+export type PeerInfo = EnginePeer & { plugin?: true, nzb?: true }
 
 // the peer protocol's messages: BEP 3, 6 (reject) and 10 (extended)
 const MSG = { choke: 0, unchoke: 1, bitfield: 5, request: 6, piece: 7, cancel: 8, reject: 16, extended: 20 }
@@ -249,7 +257,8 @@ const endpointOf = (address: string) =>
   `webrtc:${address.split('.').reduce((number, part) => number * 256 + Number(part), 0) % 2 ** 22}`
 
 type Peer = {
-  command: PluginServe
+  command: { handle: number, uri: string, name: string, files?: number[] }
+  kind: 'plugin' | 'nzb'
   read: Read
   address?: string
   end?: () => void
@@ -262,15 +271,15 @@ type Peer = {
 }
 
 /**
- * Plugins as peers of the engine's torrents, one stream at a time for each plugin and torrent while the torrent
- * downloads. `refresh` goes after the pump of each state pass, and `hear` takes every alert the engine posts.
+ * Plugins and NZB readers as peers of the engine's torrents, one stream at a time for each source and torrent while
+ * the torrent downloads. `refresh` goes after the pump of each state pass, and `hear` takes every alert the engine posts.
  */
 export const pluginPeers = () => {
   const peers = new Map<string, Peer>()
   /** Those that sent bytes that are not the torrent's, for as long as this engine runs. */
   const wrong = new Set<string>()
   /** The rows of all streams so far, since the engine lists one for a moment after it ended, and gives no address twice. */
-  const rows = new Set<string>()
+  const rows = new Map<string, 'plugin' | 'nzb'>()
 
   const forget = (key: string) => {
     const peer = peers.get(key)
@@ -281,7 +290,7 @@ export const pluginPeers = () => {
 
   const open = (session: Session, peer: Peer, layout: TorrentFiles) => {
     peer.address = session.addPeerStream(peer.command.handle, streamOf(peer, layout)).address
-    rows.add(endpointOf(peer.address))
+    rows.set(endpointOf(peer.address), peer.kind)
   }
 
   const refresh = (session: Session) => {
@@ -308,6 +317,7 @@ export const pluginPeers = () => {
       if (wrong.has(key)) return
       const peer: Peer = {
         command,
+        kind: 'plugin',
         // the one before says it is gone too, and maybe after this one came
         read: readsOver(command.port, () => { if (peers.get(key) === peer) forget(key) }),
         endedAt: 0,
@@ -318,6 +328,27 @@ export const pluginPeers = () => {
       peers.set(key, peer)
       refresh(session)
     },
+    serveReader: (session: Session, command: ReaderServe) => {
+      const key = `${command.handle}:${command.uri}`
+      forget(key)
+      if (wrong.has(key)) return
+      const peer: Peer = {
+        command: { handle: command.handle, uri: command.uri, name: command.name, files: command.files },
+        kind: command.kind,
+        read: command.read,
+        endedAt: 0,
+        wait: RETRY_MS,
+        sent: new Set(),
+        suspect: false,
+      }
+      peers.set(key, peer)
+      refresh(session)
+    },
+    stop: (handle: number, uri: string) => forget(`${handle}:${uri}`),
+    stopHandle: (handle: number) => {
+      for (const key of [...peers.keys()]) if (key.startsWith(`${handle}:`)) forget(key)
+    },
+    active: (handle: number, uri: string) => !!peers.get(`${handle}:${uri}`)?.end,
     hear: (alerts: readonly Alert[]) => {
       for (const { type, message } of alerts) {
         for (const [key, peer] of peers) {
@@ -329,6 +360,11 @@ export const pluginPeers = () => {
       }
     },
     on: (handle: number) => [...peers.values()].filter(({ command, end }) => end && command.handle === handle).length,
-    mark: (list: readonly EnginePeer[]): PeerInfo[] => list.map((row) => rows.has(row.endpoint) ? { ...row, plugin: true } : row),
+    mark: (list: readonly EnginePeer[]): PeerInfo[] => list.map((row) => {
+      const kind = rows.get(row.endpoint)
+      if (kind === 'nzb') return { ...row, nzb: true }
+      if (kind === 'plugin') return { ...row, plugin: true }
+      return row
+    }),
   }
 }

@@ -7,6 +7,7 @@ import type { SourceRef } from './walk-source'
 import type { Said } from '../i18n/said'
 import type { EngineTransport } from './vpn-config'
 import { pluginPeers } from './plugin-peers'
+import { nzbPeers } from './nzb-peers'
 import { WEBRTC_PEERS } from './vpn-config'
 import { ownSockets, relaySockets } from './relay-sockets'
 import { forPage } from '../i18n/said'
@@ -20,6 +21,7 @@ export const transport = (): EngineTransport => !deviceSockets ? 'relay' : devic
 export let session: Session | null = null
 export const setSession = (live: Session) => { session = live }
 export const plugins = pluginPeers()
+export const nzb = nzbPeers(plugins, sockets.net)
 export let storage: MeasurableStorage | null = null
 export const setStorage = (backend: MeasurableStorage) => { storage = backend }
 
@@ -50,6 +52,8 @@ export const handleSet = () => { const set = new Set<number>(); perHandle.push(s
 export const magnetByHandle = byHandle<string>()
 export const infoHashByHandle = byHandle<string>()
 export const savePathByHandle = byHandle<string>()
+export const initialWebSeedsByHandle = byHandle<string[]>()
+export const webSeedsVersion = byHandle<number>()
 
 // a torrent that finds no WebRTC peer is ordinary where there are no others, and kicking it only tells its trackers stopped
 export const recovery = createRecoveryTracker(() => transport() !== 'direct')
@@ -91,6 +95,8 @@ export const track = (h: number, magnet: string, ih: string | null, savePath: st
 }
 export const untrack = (h: number) => {
   const i = handles.indexOf(h); if (i >= 0) handles.splice(i, 1)
+  nzb.stopHandle(h)
+  plugins.stopHandle(h)
   recovery.forget(h)
   for (const kept of perHandle) kept.delete(h)
 }

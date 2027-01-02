@@ -20,8 +20,12 @@ import { render } from 'vitest-browser-react'
 const inspected: (number | null)[] = []
 const planned: [number, { wanted?: number[], firstLast?: boolean }][] = []
 const trackersAdded: [number, string[]][] = []
+const webSeedsAdded: [number, string[]][] = []
+const webSeedsRemoved: [number, string][] = []
+const nzbRemoved: [number, string][] = []
 // what the engine answers an add of trackers with: the urls it refused
 let refusing: (urls: string[]) => Promise<string[]> = async () => []
+let refusingWebSeeds: (urls: string[]) => Promise<string[]> = async () => []
 let detailCb: ((detail: any) => void) | null = null
 
 // one client, as the page has: a new one per render would subscribe again on every render, and empty the panel each time
@@ -31,6 +35,11 @@ vi.mock('../../src/torrent/client', () => {
     onDetail: (cb: (d: any) => void) => { detailCb = cb; return () => { detailCb = null } },
     setPlan: (handle: number, plan: { wanted?: number[], firstLast?: boolean }) => { planned.push([handle, plan]) },
     addTrackers: (handle: number, urls: string[]) => { trackersAdded.push([handle, urls]); return refusing(urls) },
+    addWebSeeds: (handle: number, urls: string[]) => { webSeedsAdded.push([handle, urls]); return refusingWebSeeds(urls) },
+    removeWebSeed: async (handle: number, url: string) => { webSeedsRemoved.push([handle, url]); return true },
+    addNzbWebSeed: async () => ({ uri: 'nzb:1', matchedFiles: 1 }),
+    removeNzbWebSeed: async (handle: number, uri: string) => { nzbRemoved.push([handle, uri]); return true },
+    getNntpServer: async () => null,
   }
   return { getTorrentClient: () => client, runningTorrentClient: () => null }
 })
@@ -636,7 +645,7 @@ describe('the docked torrent details', () => {
     await screen.rerender(<Probe handle={8}/>)
     const next = seen.filter(([handle]) => handle === 8).map(([, view]) => view)
     expect(next.length).toBeGreaterThan(0)
-    expect(next).toEqual(next.map(() => ({ peers: [], trackers: [], loaded: false })))
+    expect(next).toEqual(next.map(() => ({ peers: [], trackers: [], webSeeds: [], canEditWebSeeds: false, loaded: false })))
   })
 
   it('lists peers busiest first, with their transport and where they came from', async () => {
@@ -1227,6 +1236,66 @@ describe('the docked torrent details', () => {
     it('waits while the file is being saved', async () => {
       const screen = await content(abc(), 7, { 1: 0.3 })
       expect(deletes(screen).map((button) => button!.disabled)).toEqual([false, true, false])
+    })
+  })
+
+  describe('web seeds and peer tags', () => {
+    it('labels web seed, HTTP seed, and Usenet peers distinctly in Peers tab', async () => {
+      const screen = await mount()
+      tabButton(screen, 'Peers').click()
+      send({
+        peers: [
+          peer({ endpoint: '198.51.100.10:80', connectionType: 1, flags: 0, source: 0 }),
+          peer({ endpoint: '198.51.100.11:443', connectionType: 2, flags: 0, source: 0 }),
+          peer({ endpoint: 'webrtc:42', transport: 'webrtc', nzb: true, flags: 0, source: PEER_SOURCE.tracker }),
+        ],
+        trackers: [],
+      })
+      await expect.poll(() => rowsOf(screen).length).toBe(4)
+      const tags = [...screen.container.querySelectorAll('.peers .row:not(.head) .tags')].map((el) => textsOf(el))
+      expect(tags).toEqual(['Web seed', 'HTTP seed', 'Usenet'])
+    })
+
+    it('lists web seeds, hides live URL form when canEditWebSeeds is false, and supports add and remove when true', async () => {
+      webSeedsAdded.length = 0
+      webSeedsRemoved.length = 0
+      nzbRemoved.length = 0
+      refusingWebSeeds = async (urls) => urls.filter((u) => !u.startsWith('http'))
+      const screen = await mount()
+      tabButton(screen, 'Trackers').click()
+      send({
+        peers: [],
+        trackers: [],
+        canEditWebSeeds: false,
+        webSeeds: [{ url: 'https://cdn.example.test/file.mkv', kind: 'url', protocol: 'https', active: true, removable: false }],
+      })
+      await expect.poll(() => screen.container.querySelectorAll('.seed-row').length).toBe(1)
+      expect(screen.container.querySelector('.web-seeds .add-trackers')).toBeNull()
+      expect(textsOf(screen.container.querySelector('.seed-row')!)).toBe('https://cdn.example.test/file.mkv | HTTPS | Active')
+
+      send({
+        peers: [],
+        trackers: [],
+        canEditWebSeeds: true,
+        webSeeds: [
+          { url: 'https://cdn.example.test/file.mkv', kind: 'url', protocol: 'https', active: true, removable: true },
+          { url: 'nzb:1', kind: 'nzb', protocol: 'nntp', name: 'show.nzb', active: false, removable: true },
+        ],
+      })
+      await expect.poll(() => screen.container.querySelectorAll('.seed-row').length).toBe(2)
+      const form = screen.container.querySelector('.web-seeds .add-trackers')!
+      expect(form).not.toBeNull()
+      const textarea = form.querySelector('textarea')!
+      await userEvent.fill(textarea, 'https://mirror.example.test/file.mkv\nftp://bad.example.test/file.mkv')
+      form.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+      await expect.poll(() => webSeedsAdded).toEqual([[7, ['https://mirror.example.test/file.mkv', 'ftp://bad.example.test/file.mkv']]])
+      await expect.poll(() => form.querySelector('.refused')?.textContent).toBe('Not added: ftp://bad.example.test/file.mkv')
+
+      const removeButtons = [...screen.container.querySelectorAll<HTMLButtonElement>('.seed-row button')]
+      removeButtons[0]!.click()
+      removeButtons[1]!.click()
+      await expect.poll(() => webSeedsRemoved).toEqual([[7, 'https://cdn.example.test/file.mkv']])
+      await expect.poll(() => nzbRemoved).toEqual([[7, 'nzb:1']])
     })
   })
 })

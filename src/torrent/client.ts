@@ -1,6 +1,7 @@
 import type { Persisted, Reachability as EngineReachability, TorrentDetail, TorrentSnapshot as WorkerTorrentSnapshot } from './worker'
 import type { TrackerInfo } from 'libtorrent-wasm'
 import type { PeerInfo, PluginServe } from './plugin-peers'
+import type { NntpServerConfig, StoredNntpServer, WebSeedInfo } from './worker'
 import type { RateLimits } from './rate-limits'
 import type { InboundNow } from './inbound'
 
@@ -111,6 +112,11 @@ export type TorrentClient = {
    * Rejects when the engine was replaced before it was asked.
    */
   addTrackers: (handle: number, urls: string[]) => Promise<string[]>
+  addWebSeeds: (handle: number, urls: string[]) => Promise<string[]>
+  removeWebSeed: (handle: number, url: string) => Promise<boolean>
+  addNzbWebSeed: (handle: number, req: { name: string, xml: string, server: NntpServerConfig }) => Promise<{ uri: string, matchedFiles: number }>
+  removeNzbWebSeed: (handle: number, uri: string) => Promise<boolean>
+  getNntpServer: () => Promise<StoredNntpServer | null>
   moveInQueue: (handle: number, where: 'top' | 'up' | 'down' | 'bottom') => void
   /** Bytes per second, 0 for unlimited; an omitted side is left alone. Kept across reloads. */
   setLimits: (handle: number, limits: { down?: number, up?: number }) => void
@@ -590,11 +596,16 @@ export const createTorrentClient = (): EngineClient => {
     onTransport: (cb) => { transportCbs.add(cb); if (lastTransport) cb(lastTransport); return () => { transportCbs.delete(cb) } },
     onDetail: (cb) => { detailCbs.add(cb); return () => { detailCbs.delete(cb) } },
     inspect: (handle) => send({ type: 'inspect', handle }),
-    torrentDetail: (handle) => ask({ type: 'torrent-detail', handle }) as Promise<{ peers: PeerInfo[], trackers: TrackerInfo[] } | null>,
+    torrentDetail: (handle) => ask({ type: 'torrent-detail', handle }) as Promise<{ peers: PeerInfo[], trackers: TrackerInfo[], webSeeds?: WebSeedInfo[], canEditWebSeeds?: boolean } | null>,
     serve: (serve) => send({ type: 'serve', ...serve }, [serve.port]),
     setFlags: (handle, flags, mask) => send({ type: 'set-flags', handle, flags, mask }),
     reannounce: (handle) => send({ type: 'reannounce', handle }),
     addTrackers: (handle, urls) => ask({ type: 'add-trackers', handle, urls }) as Promise<string[]>,
+    addWebSeeds: (handle, urls) => ask({ type: 'add-web-seeds', handle, urls }) as Promise<string[]>,
+    removeWebSeed: (handle, url) => ask({ type: 'remove-web-seed', handle, url }) as Promise<boolean>,
+    addNzbWebSeed: (handle, req) => ask({ type: 'add-nzb-webseed', handle, ...req }) as Promise<{ uri: string, matchedFiles: number }>,
+    removeNzbWebSeed: (handle, uri) => ask({ type: 'remove-nzb-webseed', handle, uri }) as Promise<boolean>,
+    getNntpServer: () => ask({ type: 'get-nntp-server' }) as Promise<StoredNntpServer | null>,
     moveInQueue: (handle, where) => send({ type: 'queue-move', handle, where }),
     setLimits: (handle, limits) => send({ type: 'set-limits', handle, ...limits }),
     setSessionLimits: (limits) => send({ type: 'set-session-limits', ...limits }),

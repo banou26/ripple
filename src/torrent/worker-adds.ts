@@ -12,11 +12,11 @@ import {
 import { isGrantedSavePath, isNativeSavePath, nativeSavePathFor, sourceSavePathFor } from './hybrid-storage'
 import { findFilms } from './moved-files'
 import { resumeHasPrivateInfo } from './torrent-export'
-import { isPrivateTorrent, readTorrentFile } from './torrent-file'
+import { isPrivateTorrent, readTorrentFile, readTorrentWebSeeds } from './torrent-file'
 import type { SourceRef } from './walk-source'
 import { forPage } from '../i18n/said'
 import {
-  session, folders, placesByPath, writtenByPath, sourceHandles, handles, magnetByHandle, infoHashByHandle, recovery, addFailed,
+  session, folders, placesByPath, writtenByPath, sourceHandles, handles, magnetByHandle, infoHashByHandle, initialWebSeedsByHandle, recovery, addFailed,
   NOT_ADDED, addMagnet, post, pumpAlerts, ephemeralHandles, track, untrack, handleOf, planByHandle, TORRENT_REMOVED,
   TORRENT_PAUSED, failReads, inLane,
 } from './worker-state'
@@ -74,6 +74,8 @@ const addSource = (
   const h = live.addTorrentFile(bytes, savePath)
   if (addFailed(h)) { sourceHandles.delete(savePath); return null }
   track(h, magnet, infoHash, savePath, ephemeral)
+  const seeds = readTorrentWebSeeds(bytes)
+  if (seeds.length) initialWebSeedsByHandle.set(h, seeds)
   if (networkSettings.disableDht || networkSettings.disablePex) applyDiscoveryFlags(h)
   live.setFlags(h, TORRENT_FLAG.uploadMode, TORRENT_FLAG.uploadMode)
   if (paused) { setStopReason(h, 'user'); wantPause(h) }
@@ -128,6 +130,11 @@ export const restoreList = async (session: Session) => {
         return
       }
       track(h, e.magnet, e.infoHash, savePath, e.ephemeral === true)
+      const seeds = [...new Set([
+        ...(bytes?.byteLength ? readTorrentWebSeeds(bytes) : []),
+        ...(safeResume ? readTorrentWebSeeds(safeResume) : []),
+      ])]
+      if (seeds.length) initialWebSeedsByHandle.set(h, seeds)
       if (resumed) cameBack(h)
       if (isNativeSavePath(savePath)) {
         folderUnchecked.add(h)
@@ -211,6 +218,10 @@ export const startEntries = async (session: Session, infoHashes: unknown[], plac
     // Pressing Download keeps the torrent. Left temporary, it would download straight back into the front of the
     // eviction queue. A Start it had as cache goes too, as the entry of an evicted one still carries `resumed`.
     track(h, e.magnet, e.infoHash, savePath, false)
+    if (bytes?.byteLength) {
+      const seeds = readTorrentWebSeeds(bytes)
+      if (seeds.length) initialWebSeedsByHandle.set(h, seeds)
+    }
     const wantedFiles = keptChoice(e, false)
     applyEntry(h, { ...e, wantedFiles })
     needsPriorityReset.add(h)
@@ -510,6 +521,8 @@ export const addFromFile = async (session: Session, m: Message) => {
   // its hashes alone, from the first state on: the page draws a torrent without them beside its own entry, as two
   let made = file?.magnet.replace(/&dn=.*/, '') ?? ''
   track(h, made, named, savePath, m.ephemeral === true)
+  const fileSeeds = readTorrentWebSeeds(bytes)
+  if (fileSeeds.length) initialWebSeedsByHandle.set(h, fileSeeds)
   if (networkSettings.disableDht || networkSettings.disablePex) applyDiscoveryFlags(h)
   // The add dialog's answers. Held in upload mode until the pump writes the plan: a .torrent has its layout from
   // the add, so libtorrent would ask for pieces before that pump, which is also where the pause lands.

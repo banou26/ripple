@@ -8,8 +8,9 @@ import { TRICKLE_BYTES_PER_SECOND } from './window-plan'
 import { isLimit } from './rate-limits'
 import type { RateLimits } from './rate-limits'
 import { DEFAULT_NETWORK_SETTINGS, normalizeNetworkSettings, type NetworkSettings } from './network-settings'
-import { session, handles, byHandle, handleSet, infoHashByHandle, post, planByHandle } from './worker-state'
-import { addedTrackersKey, loadList, patchEntries } from './worker-list'
+import { session, handles, byHandle, handleSet, infoHashByHandle, initialWebSeedsByHandle, webSeedsVersion, magnetByHandle, post, planByHandle } from './worker-state'
+import { addedTrackersKey, addedWebSeedsKey, loadList, patchEntries, removedWebSeedsKey } from './worker-list'
+import { magnetExtras } from './torrent-export'
 
 /**
  * The session-wide ceilings in force, and the only record of them: the engine's getters would deadlock this thread. The
@@ -186,4 +187,28 @@ export const applyEntry = (h: number, e: Partial<Persisted> | undefined) => {
   if (e?.infoHash) void get<string[]>(addedTrackersKey(e.infoHash)).then((urls) => {
     if (urls?.length && handles.includes(h)) session?.addTrackers(h, urls)
   }).catch(() => {})
+  if (e?.infoHash) {
+    const ih = e.infoHash
+    const version = webSeedsVersion.get(h) ?? 0
+    void Promise.all([
+      get<string[]>(addedWebSeedsKey(ih)).catch(() => undefined),
+      get<string[]>(removedWebSeedsKey(ih)).catch(() => undefined),
+    ]).then(([added, removed]) => {
+      if (!handles.includes(h) || infoHashByHandle.get(h) !== ih || !session) return
+      if ((webSeedsVersion.get(h) ?? 0) !== version) return
+      const dropped = new Set(removed ?? [])
+      const base = [...(initialWebSeedsByHandle.get(h) ?? []), ...magnetExtras(magnetByHandle.get(h) ?? '').webSeeds, ...(added ?? [])]
+      const merged = [...new Set(base)].filter((url) => !dropped.has(url))
+      initialWebSeedsByHandle.set(h, merged)
+      const addUrlSeeds = Reflect.get(session, 'addUrlSeeds')
+      const removeUrlSeed = Reflect.get(session, 'removeUrlSeed')
+      if (typeof addUrlSeeds === 'function' && added?.length) {
+        const keep = added.filter((url) => !dropped.has(url))
+        if (keep.length) (addUrlSeeds as (handle: number, urls: string[]) => string[]).call(session, h, keep)
+      }
+      if (typeof removeUrlSeed === 'function' && dropped.size) {
+        for (const url of dropped) (removeUrlSeed as (handle: number, url: string) => boolean).call(session, h, url)
+      }
+    }).catch(() => {})
+  }
 }

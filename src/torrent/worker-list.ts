@@ -16,6 +16,10 @@ const sourceKey = (ih: string) => 'ripple:source:' + ih
  * has none. Never in the synced list: a tracker url can carry a private passkey.
  */
 export const addedTrackersKey = (ih: string) => 'ripple:trackers:' + ih
+export const addedWebSeedsKey = (ih: string) => 'ripple:webseeds:' + ih
+export const removedWebSeedsKey = (ih: string) => 'ripple:webseeds-removed:' + ih
+/** Local NNTP server defaults (host, port, username, connections). Never cloud-synced and never holds passwords. */
+export const NNTP_SERVER_KEY = 'ripple:nntp-server'
 
 // Firefox closes the IndexedDB connection after a QuotaExceededError abort, so the next write, before idb-keyval drops
 // its handle in `onclose`, throws InvalidStateError
@@ -174,6 +178,8 @@ export const forgetStored = async (ih: string) => {
   await del(torrentKey(ih)).catch(() => {})
   await del(sourceKey(ih)).catch(() => {})
   await del(addedTrackersKey(ih)).catch(() => {})
+  await del(addedWebSeedsKey(ih)).catch(() => {})
+  await del(removedWebSeedsKey(ih)).catch(() => {})
   // the page drops it on a Remove too, but a row taken by another device's removal has no page action
   await del(thumbnailKey(ih)).catch(() => {})
   await del(copiedKey(ih)).catch(() => {})

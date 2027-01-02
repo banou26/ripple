@@ -7,11 +7,11 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { css } from '@emotion/react'
 import { defineMessage, useIntl } from 'react-intl'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Activity, ArrowDown, ArrowUp, Download, ExternalLink, Info, Shield, ShieldOff, Users } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Cast, Download, ExternalLink, Info, Shield, ShieldOff, Users } from 'lucide-react'
 import { MediaPlayer } from '@banou/media-player'
 import normalizerWorkletUrl from '@banou/media-player/volume-normalizer-worklet.js?no-inline&url'
 
-import { PAGE_BG, TEXT, VIDEO_SCRIM, VIDEO_TEXT_SHADOW, WARN } from '../theme'
+import { EMPHASIS, PAGE_BG, TEXT, VIDEO_SCRIM, VIDEO_TEXT_SHADOW, WARN } from '../theme'
 import { getHumanReadableByteString, getHumanReadableSpeed } from '../utils/bytes'
 import { isFramed } from '../utils/framed'
 import { isRightToLeft, latinDigits, readPickedLanguage } from '../i18n'
@@ -41,6 +41,7 @@ import { normalizeVolumeSaved } from './normalize-volume'
 import { OwnPlayer } from './own-player'
 import { prefersBuiltInPlayer } from './player-choice'
 import { keepPlayerVolume } from './player-volume'
+import { useRemotePlayback } from './remote-playback'
 import { usePlayingTitle } from './playing-title'
 import { OFF, savedLanguages, startLanguages, type TrackLanguages } from './track-languages'
 import { Route, getRoutePath, linkParams, linkPath } from './path'
@@ -216,6 +217,11 @@ const overlayStyle = css`
         outline: 2px solid ${TEXT};
         outline-offset: 2px;
       }
+
+      &[data-state='connecting'],
+      &[data-state='connected'] {
+        color: ${EMPHASIS};
+      }
     }
 
     svg {
@@ -287,6 +293,11 @@ const overlayStyle = css`
       &:focus-visible {
         outline: 2px solid ${TEXT};
         outline-offset: 2px;
+      }
+
+      &[data-state='connecting'],
+      &[data-state='connected'] {
+        color: ${EMPHASIS};
       }
     }
 
@@ -390,15 +401,24 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   // again: a Document Picture-in-Picture window takes the node out of the box.
   const box = useRef<HTMLDivElement>(null)
   const video = useRef<Pick<HTMLMediaElement, 'currentTime'> | null>(null)
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
   const setClock = useCallback((media: Pick<HTMLMediaElement, 'currentTime'> | null) => { video.current = media }, [])
   useEffect(() => {
-    if (!local) return
+    if (!local) {
+      setVideoElement(null)
+      return
+    }
     const element = box.current?.querySelector('video')
-    if (!element) return
+    if (!element) {
+      setVideoElement(null)
+      return
+    }
     video.current = element
+    setVideoElement(element)
     const release = keepPlayerVolume(element)
-    return () => { release(); video.current = null }
+    return () => { release(); video.current = null; setVideoElement(null) }
   }, [local, played])
+  const remote = useRemotePlayback(local ? videoElement : null)
   const transport = useEngineTransport()
   const vpn = useVpnSwitch(useReachability(), transport, useQuota(vpnOffAvailable()))
   const vpnAnchor = useId()
@@ -549,6 +569,11 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
   }, [magnet, unreadable, params, origin, selectedFile, fileIndex])
 
   const openInRipple = intl.formatMessage({ id: 'Open this torrent in Ripple', defaultMessage: 'Open this torrent in Ripple' })
+  const castLabel = remote.state === 'connected'
+    ? intl.formatMessage({ id: 'Casting', defaultMessage: 'Casting' })
+    : remote.state === 'connecting'
+      ? intl.formatMessage({ id: 'Connecting…', defaultMessage: 'Connecting…' })
+      : intl.formatMessage({ id: 'Cast', defaultMessage: 'Cast' })
   const downloadLabel = fileName
     ? intl.formatMessage({ id: 'Download {name}#a file', defaultMessage: 'Download {name}', description: 'a file' }, { name: fileName })
     : intl.formatMessage({ id: 'Download this torrent', defaultMessage: 'Download this torrent' })
@@ -573,6 +598,27 @@ const Player = ({ linked }: { linked: LinkLanguages }) => {
       <div className="file-name" dir="auto">{fileName}</div>
       <div className="player-links">
         <div ref={setPluginOverlay} style={{ display: 'contents' }}/>
+        {(remote.available || remote.state !== 'disconnected') && (
+          <TooltipDisplay
+            id="remote-playback"
+            tooltipPlace="bottom-end"
+            text={
+              <button
+                type="button"
+                className="item link"
+                data-testid="remote-playback"
+                data-state={remote.state}
+                aria-pressed={remote.state !== 'disconnected'}
+                aria-label={castLabel}
+                onClick={() => void remote.prompt()}
+                onKeyDown={(event) => { if (event.key === ' ') event.stopPropagation() }}
+              >
+                <Cast />
+              </button>
+            }
+            toolTipText={<span>{castLabel}</span>}
+          />
+        )}
         {libraryHref && (
           <TooltipDisplay
             id="open-in-ripple"

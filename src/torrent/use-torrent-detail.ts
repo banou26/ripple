@@ -1,4 +1,4 @@
-import type { PeerInfo, TrackerInfo } from './worker'
+import type { PeerInfo, TrackerInfo, WebSeedInfo } from './worker'
 
 import { useEffect, useState } from 'react'
 
@@ -7,6 +7,8 @@ import { getTorrentClient } from './client'
 export interface TorrentDetailView {
   peers: PeerInfo[]
   trackers: TrackerInfo[]
+  webSeeds: WebSeedInfo[]
+  canEditWebSeeds: boolean
   /** Bytes it takes in browser storage, absent until measured and for a torrent in a folder. */
   storageBytes?: number
   /** How many connected peers have each piece, absent while the engine keeps no count. */
@@ -15,7 +17,7 @@ export interface TorrentDetailView {
   loaded: boolean
 }
 
-const EMPTY: TorrentDetailView = { peers: [], trackers: [], loaded: false }
+const EMPTY: TorrentDetailView = { peers: [], trackers: [], webSeeds: [], canEditWebSeeds: false, loaded: false }
 
 /** Peers and trackers of one torrent, or of none with null. The engine reports these for one torrent at a time. */
 export const useTorrentDetail = (handle: number | null): TorrentDetailView => {
@@ -36,7 +38,16 @@ export const useTorrentDetail = (handle: number | null): TorrentDetailView => {
         if (document.visibilityState === 'visible') client.inspect(handle)
         return
       }
-      setView({ handle, peers: detail.peers, trackers: detail.trackers, storageBytes: detail.storageBytes, availability: detail.availability, loaded: true })
+      setView({
+        handle,
+        peers: detail.peers,
+        trackers: detail.trackers,
+        webSeeds: detail.webSeeds ?? [],
+        canEditWebSeeds: detail.canEditWebSeeds === true,
+        storageBytes: detail.storageBytes,
+        availability: detail.availability,
+        loaded: true,
+      })
     })
     return () => {
       off()

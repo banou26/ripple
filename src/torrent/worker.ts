@@ -14,8 +14,8 @@ import { NETWORK_SETTINGS_KEY, normalizeNetworkSettings } from './network-settin
 import { SEEDING_POLICY_KEY, normalizeSeedingPolicy, sameSeedingPolicy } from './seeding-policy'
 import { forPage } from '../i18n/said'
 import {
-  vpn, sockets, session, setSession, plugins, setStorage, folders, setFolders, placesByPath, sourceHandles, handles, magnetByHandle,
-  infoHashByHandle, savePathByHandle, recovery, addFailed, post, pumpAlerts, ephemeralHandles, track, untrack, handleOf,
+  vpn, sockets, transport, session, setSession, plugins, nzb, setStorage, folders, setFolders, placesByPath, sourceHandles, handles, magnetByHandle,
+  infoHashByHandle, initialWebSeedsByHandle, webSeedsVersion, savePathByHandle, recovery, addFailed, post, pumpAlerts, ephemeralHandles, track, untrack, handleOf,
   planByHandle, TORRENT_REMOVED, TORRENT_PAUSED, failReads, inLane, retryRefused,
 } from './worker-state'
 import type { Message } from './worker-state'
@@ -24,9 +24,11 @@ import {
   wantPaused, wantStarted, wantPause, wantStart, settlePauses, COMPLETE_STATES, skipsQueue, run, wake, holdingUpload,
 } from './worker-control'
 import {
-  addedTrackersKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, keepUnkept,
-  removeFromList, clearList,
+  NNTP_SERVER_KEY, addedTrackersKey, addedWebSeedsKey, loadList, firstList, upsertList, patchEntries, patchList, keepLayouts, keepQueueOrder, keepUnkept,
+  removeFromList, removedWebSeedsKey, clearList,
 } from './worker-list'
+import { sanitizeNntpServer, validateNntpConfig, type StoredNntpServer } from './nntp'
+import { normalizeWebSeeds } from './torrent-file'
 import { applyDiscoveryFlags, networkSettings, sessionLimits, setNetworkSettings, setSessionLimits, switchesByHandle, startTotals, writeTotals, wantLimits, setSwitches } from './worker-entry'
 import { resumeSaved, keepTorrentFile, isPrivateEntry, resumeInFlight, persistResume, saveChanged, saveDownloads, saveFinished } from './worker-resume'
 import { reading, READ_LEASE_MS, dropReader, readMagnet } from './worker-magnet'
@@ -42,17 +44,19 @@ import {
   watch, resetPriorities, tendViewing, unwatch, anchorSequential,
 } from './worker-viewing'
 import { folderUnchecked, nextLook, asChecked, doesWithout, tendOwnFiles, movesDue, moveUnread } from './worker-own-files'
-import { inspect, pollTrackersSoon, postState } from './worker-report'
+import { inspect, pollTrackersSoon, postState, webSeedsOf } from './worker-report'
 import { pumpWhileWaiting, resumingCommands, read, cancelRead } from './worker-reads'
 import { restoreList, startEntries, startFromFolders, answerAdd, addFromMagnet, createSource, startSource, addFromFile, importList } from './worker-adds'
 
 export type { Persisted } from './library'
 export type { Reachability, TrackerInfo } from 'libtorrent-wasm'
 export type { PeerInfo } from './plugin-peers'
+export type { WebSeedInfo } from './nzb-peers'
+export type { NntpServerConfig, StoredNntpServer } from './nntp'
 export type { TorrentDetail, TorrentSnapshot } from './worker-report'
 
 // the message channel is shared with @fkn/lib's socket relay, so a type missing here is dropped in silence
-const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'save-progress', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'queue-move', 'set-limits', 'set-session-limits', 'set-network-settings', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
+const OWN = new Set(['add-magnet', 'add-torrent-file', 'create-source', 'reserve-storage', 'start-source', 'read', 'cancel-read', 'remove', 'relocate', 'set-location', 'set-folders', 'set-folder', 'find-files', 'set-plan', 'delete-file', 'delete-local-files', 'remove-missing', 'watch', 'unwatch', 'unwatch-owner', 'pause', 'resume', 'force-start', 'recheck', 'import-list', 'clear-list', 'start', 'start-many', 'retry', 'retry-now', 'flush-resume', 'save-progress', 'inspect', 'torrent-detail', 'set-flags', 'reannounce', 'add-trackers', 'add-web-seeds', 'remove-web-seed', 'add-nzb-webseed', 'remove-nzb-webseed', 'get-nntp-server', 'queue-move', 'set-limits', 'set-session-limits', 'set-network-settings', 'set-seeding-policy', 'wait-for-wifi', 'set-temporary', 'export-start', 'export-chunk', 'export-end', 'import-start', 'import', 'read-magnet', 'serve', 'close-sockets'])
 
 let readyPosted = false
 
@@ -450,6 +454,60 @@ const handleMessage = async (session: Session, m: Message) => {
       // nothing else would, as they are no part of what tells a blob from the one before it
       void saveChanged(m.handle)
       post({ type: 'answer', id: m.id, value: refused })
+    } else if (m.type === 'add-web-seeds') {
+      const rawUrls = (Array.isArray(m.urls) ? m.urls : []).map((u: unknown) => String(u).trim()).filter(Boolean)
+      const addUrlSeeds = Reflect.get(session, 'addUrlSeeds')
+      if (typeof addUrlSeeds !== 'function') {
+        post({ type: 'answer', id: m.id, value: rawUrls })
+        return
+      }
+      const files = session.files(m.handle)
+      const realCount = files?.files.filter((f) => !f.pad).length ?? 0
+      const normalized = realCount > 0 ? normalizeWebSeeds(rawUrls, realCount === 1) : rawUrls
+      const refused = (addUrlSeeds as (h: number, urls: string[]) => string[]).call(session, m.handle, normalized)
+      const refusedSet = new Set(refused)
+      const taken = normalized.filter((url) => !refusedSet.has(url))
+      const ih = infoHashByHandle.get(m.handle)
+      if (taken.length) {
+        webSeedsVersion.set(m.handle, (webSeedsVersion.get(m.handle) ?? 0) + 1)
+        initialWebSeedsByHandle.set(m.handle, [...new Set([...(initialWebSeedsByHandle.get(m.handle) ?? []), ...taken])])
+        if (ih) {
+          await update<string[]>(addedWebSeedsKey(ih), (prev) => [...new Set([...prev ?? [], ...taken])]).catch(() => {})
+          await update<string[]>(removedWebSeedsKey(ih), (prev) => (prev ?? []).filter((url) => !taken.includes(url))).catch(() => {})
+        }
+        void saveChanged(m.handle)
+      }
+      post({ type: 'answer', id: m.id, value: refused })
+    } else if (m.type === 'remove-web-seed') {
+      const url = String(m.url ?? '').trim()
+      const removeUrlSeed = Reflect.get(session, 'removeUrlSeed')
+      if (!url || typeof removeUrlSeed !== 'function') {
+        post({ type: 'answer', id: m.id, value: false })
+        return
+      }
+      const ok = (removeUrlSeed as (h: number, seed: string) => boolean).call(session, m.handle, url)
+      if (ok) {
+        webSeedsVersion.set(m.handle, (webSeedsVersion.get(m.handle) ?? 0) + 1)
+        initialWebSeedsByHandle.set(m.handle, (initialWebSeedsByHandle.get(m.handle) ?? []).filter((u) => u !== url))
+        const ih = infoHashByHandle.get(m.handle)
+        if (ih) {
+          await update<string[]>(addedWebSeedsKey(ih), (prev) => (prev ?? []).filter((u) => u !== url)).catch(() => {})
+          await update<string[]>(removedWebSeedsKey(ih), (prev) => [...new Set([...prev ?? [], url])]).catch(() => {})
+        }
+        void saveChanged(m.handle)
+      }
+      post({ type: 'answer', id: m.id, value: ok })
+    } else if (m.type === 'add-nzb-webseed') {
+      if (transport() === 'direct') throw new Error('Connect VPN or FKN Desktop to use NNTP')
+      const serverError = validateNntpConfig(m.server)
+      if (serverError) throw new Error(serverError)
+      const added = nzb.add(session, m.handle, String(m.name ?? ''), String(m.xml ?? ''), m.server)
+      await set(NNTP_SERVER_KEY, sanitizeNntpServer(m.server)).catch(() => {})
+      post({ type: 'answer', id: m.id, value: added })
+    } else if (m.type === 'remove-nzb-webseed') {
+      post({ type: 'answer', id: m.id, value: nzb.remove(m.handle, String(m.uri ?? '')) })
+    } else if (m.type === 'get-nntp-server') {
+      post({ type: 'answer', id: m.id, value: (await get<StoredNntpServer>(NNTP_SERVER_KEY).catch(() => undefined)) ?? null })
     } else if (m.type === 'queue-move') {
       session.moveInQueue(m.handle, m.where)
       await keepQueueOrder(session)
@@ -502,7 +560,9 @@ const handleMessage = async (session: Session, m: Message) => {
         if (!handles.includes(m.handle)) {
           post({ type: 'answer', id: m.id, value: null })
         } else {
-          post({ type: 'answer', id: m.id, value: { peers: plugins.mark(peers), trackers: withWebrtcTrackers(m.handle, own) } })
+          const marked = plugins.mark(peers)
+          const seeds = webSeedsOf(m.handle, marked)
+          post({ type: 'answer', id: m.id, value: { peers: marked, trackers: withWebrtcTrackers(m.handle, own), webSeeds: seeds.webSeeds, canEditWebSeeds: seeds.canEditWebSeeds } })
         }
       }
     } else if (m.type === 'read-magnet') {
@@ -538,7 +598,7 @@ const handleMessage = async (session: Session, m: Message) => {
 // reads, as playback must never wait behind a list change; read-magnet and find-files, which can take minutes; serve,
 // which touches no list; set-folders, so that a find-files sent after it looks in the folders it names; and wait-for-wifi,
 // as every second a command holds it back uses mobile data.
-const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder', 'serve', 'wait-for-wifi'])
+const UNQUEUED = new Set(['read', 'cancel-read', 'add-torrent-file', 'export-chunk', 'torrent-detail', 'read-magnet', 'find-files', 'set-folders', 'set-folder', 'serve', 'wait-for-wifi', 'get-nntp-server'])
 
 self.addEventListener('message', (e: MessageEvent) => {
   const m = e.data
