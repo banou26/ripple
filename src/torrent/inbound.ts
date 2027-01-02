@@ -20,6 +20,25 @@ export type InboundNow = {
 
 export const NO_INBOUND: InboundNow = { total: 0, byTransport: {} }
 
+// libtorrent-wasm <= 0.3.38 emitted libtorrent 2.x's raw connection_type bitfield (1=bt, 2=web_seed, 4=http_seed);
+// 0.3.39+ (which exposes urlSeeds) emits the documented 0/1/2 enum.
+export const normalizePeerConnectionType = (raw: number, hasEnumFix: boolean): number => {
+  if (hasEnumFix) return raw
+  if (raw === 1) return 0
+  if (raw === 2) return 1
+  if (raw === 4) return 2
+  return raw
+}
+
+export const normalizePeers = <T extends PeerInfo>(live: object, peers: readonly T[]): T[] => {
+  const hasEnumFix = typeof Reflect.get(live, 'urlSeeds') === 'function'
+  if (hasEnumFix) return peers as T[]
+  return peers.map((p) => {
+    const connectionType = normalizePeerConnectionType(p.connectionType, false)
+    return connectionType === p.connectionType ? p : { ...p, connectionType }
+  })
+}
+
 /** Connections, not distinct peers: one address on three torrents counts three times. */
 export const countInbound = (lists: Iterable<readonly PeerInfo[]>): InboundNow => {
   const byTransport: Record<string, number> = {}

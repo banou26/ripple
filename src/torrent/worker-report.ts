@@ -3,6 +3,7 @@ import type { RecoveryState } from './recovery'
 import type { Totals, Uptime } from './uptime'
 import type { PeerInfo } from './plugin-peers'
 import type { WebSeedInfo } from './nzb-peers'
+import { normalizePeers } from './inbound'
 import { magnetExtras } from './torrent-export'
 import { transport, session, plugins, nzb, storage, handles, magnetByHandle, initialWebSeedsByHandle, recovery, post, ephemeralHandles, isRefused } from './worker-state'
 import { isUserPaused, stopReasonOf } from './worker-control'
@@ -151,7 +152,7 @@ const inspectDetail = (now: number): TorrentDetail | null => {
     void measureInspected(handle).catch(() => {})
   }
   const own = session!.lastTrackers(handle)
-  const peers = plugins.mark(session!.lastPeers(handle))
+  const peers = plugins.mark(normalizePeers(session!, session!.lastPeers(handle)))
   const availability = session?.pieceAvailability(handle)
   const seeds = webSeedsOf(handle, peers)
   return {

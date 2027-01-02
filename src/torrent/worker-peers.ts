@@ -3,7 +3,7 @@ import type { SwarmSession } from 'libtorrent-wasm/webtorrent'
 import type { ObservedStatus } from './recovery'
 import { ACTIVE_STATES } from './recovery'
 import { hasMissingWantedPiece } from './missing-pieces'
-import { NO_INBOUND, countInbound } from './inbound'
+import { NO_INBOUND, countInbound, normalizePeers } from './inbound'
 import type { WebrtcPeers } from './webrtc-peers'
 import { WEBRTC_PEERS } from './vpn-config'
 import { directPeers, relayPeers } from './webrtc-peers'
@@ -34,7 +34,7 @@ export const pollPeers = (live: Session, now: number) => {
     peersPolledAt = now
     for (const h of handles) void live.peers(h)
   }
-  inboundNow = countInbound(handles.map((h) => live.lastPeers(h)))
+  inboundNow = countInbound(handles.map((h) => normalizePeers(live, live.lastPeers(h))))
   if (now - dhtReadAt >= 1_000) {
     dhtReadAt = now
     dhtNodes = live.dhtNodes()

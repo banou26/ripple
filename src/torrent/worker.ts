@@ -44,6 +44,7 @@ import {
   watch, resetPriorities, tendViewing, unwatch, anchorSequential,
 } from './worker-viewing'
 import { folderUnchecked, nextLook, asChecked, doesWithout, tendOwnFiles, movesDue, moveUnread } from './worker-own-files'
+import { normalizePeers } from './inbound'
 import { inspect, pollTrackersSoon, postState, webSeedsOf } from './worker-report'
 import { pumpWhileWaiting, resumingCommands, read, cancelRead } from './worker-reads'
 import { restoreList, startEntries, startFromFolders, answerAdd, addFromMagnet, createSource, startSource, addFromFile, importList } from './worker-adds'
@@ -560,7 +561,7 @@ const handleMessage = async (session: Session, m: Message) => {
         if (!handles.includes(m.handle)) {
           post({ type: 'answer', id: m.id, value: null })
         } else {
-          const marked = plugins.mark(peers)
+          const marked = plugins.mark(normalizePeers(session, peers))
           const seeds = webSeedsOf(m.handle, marked)
           post({ type: 'answer', id: m.id, value: { peers: marked, trackers: withWebrtcTrackers(m.handle, own), webSeeds: seeds.webSeeds, canEditWebSeeds: seeds.canEditWebSeeds } })
         }
